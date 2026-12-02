@@ -1,0 +1,604 @@
+mod clipboard;
+mod db;
+mod models;
+mod win32_helper;
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use tauri::{
+    menu::{Menu, MenuItem, PredefinedMenuItem},
+    tray::TrayIconBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WindowEvent,
+};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+use crate::db::Database;
+use crate::models::{AppSettings, ClipboardItem, Pinboard};
+use crate::win32_helper::platform;
+
+struct AppState {
+    db: Arc<Database>,
+    quicklook_item: Mutex<Option<ClipboardItem>>,
+}
+
+const SETTINGS_LOGICAL_WIDTH: f64 = 580.0;
+const SETTINGS_LOGICAL_HEIGHT: f64 = 640.0;
+
+fn apply_frameless_polish(window: &tauri::WebviewWindow, round_corners: bool, alpha: u8) {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(hwnd) = window.hwnd() {
+            platform::remove_window_border_artifacts(hwnd.0 as isize, round_corners);
+        }
+        let _ = window_vibrancy::apply_acrylic(window, Some((18, 20, 26, alpha)));
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (window, round_corners, alpha);
+    }
+}
+
+fn apply_shelf_geometry(app: &AppHandle, settings: &AppSettings) {
+    if let Some(window) = app.get_webview_window("main") {
+        if let Some(work) = platform::get_cursor_monitor_work_area() {
+            let logical_h = (settings.shelf_height.clamp(240, 560)) as f64;
+            let width_pct = (settings.shelf_width_percent.clamp(55, 100)) as f64 / 100.0;
+
+            let shelf_h = ((logical_h * work.scale_factor).round() as i32)
+                .min((work.height as f64 * 0.72) as i32)
+                .max(220);
+            let shelf_w = ((work.width as f64 * width_pct).round() as i32)
+                .min(work.width)
+                .max((560.0 * work.scale_factor) as i32);
+
+            let x = work.x + (work.width - shelf_w) / 2;
+            let y = work.y + work.height - shelf_h;
+            let target_pos = PhysicalPosition::new(x, y);
+            let target_size = PhysicalSize::new(shelf_w as u32, shelf_h as u32);
+
+            let _ = window.set_position(target_pos);
+            let _ = window.set_size(target_size);
+            let _ = window.set_position(target_pos);
+        }
+    }
+}
+
+fn show_shelf_on_active_monitor(app: &AppHandle) {
+    platform::capture_foreground_hwnd();
+    let settings = app
+        .try_state::<AppState>()
+        .map(|s| s.db.get_settings())
+        .unwrap_or_default();
+    apply_shelf_geometry(app, &settings);
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.set_focus();
+        let _ = app.emit("shelf-shown", ());
+    }
+}
+
+fn show_settings_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("settings") {
+        if let Some(work) = platform::get_cursor_monitor_work_area() {
+            let w = ((SETTINGS_LOGICAL_WIDTH * work.scale_factor).round() as i32)
+                .min(work.width - 40)
+                .max(420);
+            let h = ((SETTINGS_LOGICAL_HEIGHT * work.scale_factor).round() as i32)
+                .min(work.height - 40)
+                .max(440);
+            let x = work.x + (work.width - w) / 2;
+            let y = work.y + (work.height - h) / 2;
+            let target_pos = PhysicalPosition::new(x, y);
+            let target_size = PhysicalSize::new(w as u32, h as u32);
+
+            let _ = win.set_position(target_pos);
+            let _ = win.set_size(target_size);
+            let _ = win.set_position(target_pos);
+        }
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
+fn hide_shelf_and_quicklook(app: &AppHandle) {
+    if let Some(ql) = app.get_webview_window("quicklook") {
+        let _ = ql.hide();
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
+    }
+    let _ = app.emit("shelf-hidden", ());
+    platform::trim_working_set();
+}
+
+fn toggle_shelf(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let visible = window.is_visible().unwrap_or(false);
+        if visible {
+            hide_shelf_and_quicklook(app);
+        } else {
+            show_shelf_on_active_monitor(app);
+        }
+    }
+}
+
+fn sync_global_shortcuts(app: &AppHandle, settings: &AppSettings) -> Result<(), String> {
+    let _ = app.global_shortcut().unregister_all();
+
+    let toggle_sc = settings.shortcut.trim();
+    if !toggle_sc.is_empty() {
+        let app_handle = app.clone();
+        app.global_shortcut()
+            .on_shortcut(toggle_sc, move |_app, _sc, event| {
+                if event.state == ShortcutState::Pressed {
+                    toggle_shelf(&app_handle);
+                }
+            })
+            .map_err(|e| format!("呼出快捷键 '{toggle_sc}' 注册失败: {e}"))?;
+    }
+
+    let paste_next_sc = settings.paste_next_shortcut.trim();
+    if !paste_next_sc.is_empty() && paste_next_sc != toggle_sc {
+        let app_handle = app.clone();
+        app.global_shortcut()
+            .on_shortcut(paste_next_sc, move |_app, _sc, event| {
+                if event.state == ShortcutState::Pressed {
+                    platform::capture_foreground_hwnd();
+                    let _ = app_handle.emit("trigger-paste-next", ());
+                }
+            })
+            .map_err(|e| format!("连续粘贴快捷键 '{paste_next_sc}' 注册失败: {e}"))?;
+    }
+
+    let pause_sc = settings.pause_shortcut.trim();
+    if !pause_sc.is_empty() && pause_sc != toggle_sc && pause_sc != paste_next_sc {
+        let app_handle = app.clone();
+        app.global_shortcut()
+            .on_shortcut(pause_sc, move |_app, _sc, event| {
+                if event.state == ShortcutState::Pressed {
+                    if let Some(state) = app_handle.try_state::<AppState>() {
+                        let mut cur = state.db.get_settings();
+                        cur.paused = !cur.paused;
+                        let _ = state.db.save_settings(&cur);
+                        let _ = app_handle.emit("settings-updated", cur);
+                    }
+                }
+            })
+            .map_err(|e| format!("暂停监听快捷键 '{pause_sc}' 注册失败: {e}"))?;
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+fn list_items(
+    state: State<AppState>,
+    query: Option<String>,
+    pinboard_id: Option<i64>,
+    content_type: Option<String>,
+    limit: Option<usize>,
+    offset: Option<usize>,
+) -> Result<Vec<ClipboardItem>, String> {
+    state.db.list_items(
+        query,
+        pinboard_id,
+        content_type,
+        limit.unwrap_or(50),
+        offset.unwrap_or(0),
+    )
+}
+
+#[tauri::command]
+fn delete_item(state: State<AppState>, id: i64) -> Result<(), String> {
+    state.db.delete_item(id)
+}
+
+#[tauri::command]
+fn clear_unpinned(app: AppHandle, state: State<AppState>) -> Result<(), String> {
+    state.db.clear_unpinned()?;
+    let _ = app.emit("clipboard-cleared", ());
+    Ok(())
+}
+
+#[tauri::command]
+fn list_pinboards(state: State<AppState>) -> Result<Vec<Pinboard>, String> {
+    state.db.list_pinboards()
+}
+
+#[tauri::command]
+fn create_pinboard(state: State<AppState>, name: String, color: String) -> Result<Pinboard, String> {
+    state.db.create_pinboard(name, color)
+}
+
+#[tauri::command]
+fn delete_pinboard(state: State<AppState>, id: i64) -> Result<(), String> {
+    state.db.delete_pinboard(id)
+}
+
+#[tauri::command]
+fn update_pinboard(
+    state: State<AppState>,
+    id: i64,
+    name: String,
+    color: String,
+) -> Result<Pinboard, String> {
+    state.db.update_pinboard(id, name, color)
+}
+
+#[tauri::command]
+fn reorder_pinboards(state: State<AppState>, ordered_ids: Vec<i64>) -> Result<(), String> {
+    state.db.reorder_pinboards(ordered_ids)
+}
+
+#[tauri::command]
+fn assign_item_to_pinboard(
+    state: State<AppState>,
+    item_id: i64,
+    pinboard_id: i64,
+) -> Result<Vec<i64>, String> {
+    state.db.assign_item_to_pinboard(item_id, pinboard_id)
+}
+
+#[tauri::command]
+fn toggle_item_pinboard(
+    state: State<AppState>,
+    item_id: i64,
+    pinboard_id: i64,
+) -> Result<Vec<i64>, String> {
+    state.db.toggle_item_pinboard(item_id, pinboard_id)
+}
+
+#[tauri::command]
+fn reorder_pinboard_items(
+    state: State<AppState>,
+    pinboard_id: i64,
+    ordered_item_ids: Vec<i64>,
+) -> Result<(), String> {
+    state.db.reorder_pinboard_items(pinboard_id, ordered_item_ids)
+}
+
+#[tauri::command]
+fn get_settings(state: State<AppState>) -> AppSettings {
+    let mut s = state.db.get_settings();
+    s.launch_at_startup = platform::is_launch_at_startup_enabled();
+    s
+}
+
+#[tauri::command]
+fn save_settings(
+    app: AppHandle,
+    state: State<AppState>,
+    settings: AppSettings,
+) -> Result<(), String> {
+    sync_global_shortcuts(&app, &settings)?;
+    platform::set_launch_at_startup(settings.launch_at_startup)?;
+    state.db.save_settings(&settings)?;
+    if let Some(main) = app.get_webview_window("main") {
+        if main.is_visible().unwrap_or(false) {
+            apply_shelf_geometry(&app, &settings);
+        }
+    }
+    let _ = app.emit("settings-updated", settings);
+    Ok(())
+}
+
+#[tauri::command]
+fn resize_shelf_height(
+    app: AppHandle,
+    state: State<AppState>,
+    height: u32,
+    persist: bool,
+) -> Result<(), String> {
+    let clamped = height.clamp(240, 560);
+    let mut settings = state.db.get_settings();
+    settings.shelf_height = clamped;
+    apply_shelf_geometry(&app, &settings);
+    if persist {
+        state.db.save_settings(&settings)?;
+        let _ = app.emit("settings-updated", settings);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn open_settings(app: AppHandle) {
+    show_settings_window(&app);
+}
+
+#[tauri::command]
+fn close_settings(app: AppHandle) {
+    if let Some(win) = app.get_webview_window("settings") {
+        let _ = win.hide();
+    }
+    platform::trim_working_set();
+}
+
+#[tauri::command]
+fn open_quicklook(app: AppHandle, state: State<AppState>, item: ClipboardItem) -> Result<(), String> {
+    if let Ok(mut slot) = state.quicklook_item.lock() {
+        *slot = Some(item.clone());
+    }
+    if let Some(ql) = app.get_webview_window("quicklook") {
+        let settings = state.db.get_settings();
+        if let Some(work) = platform::get_cursor_monitor_work_area() {
+            let logical_shelf_h = (settings.shelf_height.clamp(240, 560)) as f64;
+            let shelf_h = ((logical_shelf_h * work.scale_factor).round() as i32)
+                .min((work.height as f64 * 0.72) as i32)
+                .max(220);
+            let margin = (32.0 * work.scale_factor).round() as i32;
+            let desired_w = (settings.quick_look_width.clamp(480, 1400) as f64 * work.scale_factor).round() as i32;
+            let desired_h = (settings.quick_look_height.clamp(340, 960) as f64 * work.scale_factor).round() as i32;
+
+            let w = desired_w.min(work.width - margin * 2).max((420.0 * work.scale_factor) as i32);
+            let avail_top_h = (work.height - shelf_h - margin).max(280);
+            let h = desired_h.min(avail_top_h).max((260.0 * work.scale_factor) as i32);
+
+            let x = work.x + (work.width - w) / 2;
+            let y = work.y + ((work.height - shelf_h - h) / 2).max(margin / 2);
+
+            let target_pos = PhysicalPosition::new(x, y);
+            let target_size = PhysicalSize::new(w as u32, h as u32);
+
+            let _ = ql.set_position(target_pos);
+            let _ = ql.set_size(target_size);
+            let _ = ql.set_position(target_pos);
+        }
+        let _ = ql.emit("quicklook-item", item);
+        let _ = ql.show();
+        let _ = ql.set_focus();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn get_quicklook_item(state: State<AppState>) -> Option<ClipboardItem> {
+    state.quicklook_item.lock().ok().and_then(|s| s.clone())
+}
+
+#[tauri::command]
+fn update_quicklook_item(app: AppHandle, state: State<AppState>, item: ClipboardItem) {
+    if let Ok(mut slot) = state.quicklook_item.lock() {
+        *slot = Some(item.clone());
+    }
+    if let Some(ql) = app.get_webview_window("quicklook") {
+        let _ = ql.emit("quicklook-item", item);
+    }
+}
+
+#[tauri::command]
+fn navigate_quicklook(app: AppHandle, delta: i32) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.emit("quicklook-navigate", delta);
+    }
+}
+
+#[tauri::command]
+fn close_quicklook(app: AppHandle) {
+    if let Some(ql) = app.get_webview_window("quicklook") {
+        let _ = ql.hide();
+    }
+    if let Some(main) = app.get_webview_window("main") {
+        if main.is_visible().unwrap_or(false) {
+            let _ = main.set_focus();
+        }
+    }
+}
+
+#[tauri::command]
+fn paste_item(
+    app: AppHandle,
+    text: String,
+    plain_text: bool,
+    auto_paste: bool,
+) -> Result<(), String> {
+    let _ = plain_text;
+    clipboard::suppress_next_event();
+    platform::write_clipboard_text(&text)?;
+
+    hide_shelf_and_quicklook(&app);
+
+    if auto_paste {
+        std::thread::spawn(|| {
+            platform::restore_focus_and_paste();
+        });
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn paste_image_item(
+    app: AppHandle,
+    image_path: String,
+    auto_paste: bool,
+) -> Result<(), String> {
+    clipboard::suppress_next_event();
+    platform::write_clipboard_image_from_file(Path::new(&image_path))?;
+
+    hide_shelf_and_quicklook(&app);
+
+    if auto_paste {
+        std::thread::spawn(|| {
+            platform::restore_focus_and_paste();
+        });
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn hide_shelf(app: AppHandle) {
+    hide_shelf_and_quicklook(&app);
+}
+
+fn guess_image_mime(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("bmp") => "image/bmp",
+        Some("ico") => "image/x-icon",
+        Some("svg") => "image/svg+xml",
+        Some("tif") | Some("tiff") => "image/tiff",
+        _ => "image/png",
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .register_uri_scheme_protocol("likepaste-img", |ctx, request| {
+            let raw_path = request.uri().path().trim_start_matches('/');
+            // Sanitize to basename only so it cannot escape images_dir
+            let file_name = Path::new(raw_path)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("");
+
+            let res = if !file_name.is_empty() {
+                ctx.app_handle()
+                    .path()
+                    .app_data_dir()
+                    .ok()
+                    .map(|d| d.join("images").join(file_name))
+                    .and_then(|p| std::fs::read(&p).ok().map(|bytes| (p, bytes)))
+            } else {
+                None
+            };
+
+            match res {
+                Some((p, bytes)) => tauri::http::Response::builder()
+                    .status(200)
+                    .header("Content-Type", guess_image_mime(&p))
+                    .header("Cache-Control", "public, max-age=31536000")
+                    .header("Access-Control-Allow-Origin", "*")
+                    .body(bytes)
+                    .unwrap(),
+                None => tauri::http::Response::builder()
+                    .status(404)
+                    .body(Vec::new())
+                    .unwrap(),
+            }
+        })
+        .setup(|app| {
+            let app_data = app
+                .path()
+                .app_data_dir()
+                .expect("failed to resolve app data dir");
+            let db_path = app_data.join("likepaste.db");
+            let images_dir = app_data.join("images");
+            let db = Arc::new(Database::open(&db_path, images_dir).expect("failed to open sqlite db"));
+
+            let initial_settings = db.get_settings();
+            app.manage(AppState {
+                db: db.clone(),
+                quicklook_item: Mutex::new(None),
+            });
+
+            if let Some(window) = app.get_webview_window("main") {
+                apply_frameless_polish(&window, false, 185);
+
+                let app_handle = app.handle().clone();
+                window.on_window_event(move |event| {
+                    if let WindowEvent::Focused(false) = event {
+                        let ql_visible = app_handle
+                            .get_webview_window("quicklook")
+                            .and_then(|w| w.is_visible().ok())
+                            .unwrap_or(false);
+                        let settings_visible = app_handle
+                            .get_webview_window("settings")
+                            .and_then(|w| w.is_visible().ok())
+                            .unwrap_or(false);
+                        if !ql_visible && !settings_visible {
+                            hide_shelf_and_quicklook(&app_handle);
+                        }
+                    }
+                });
+            }
+
+            if let Some(ql) = app.get_webview_window("quicklook") {
+                apply_frameless_polish(&ql, true, 220);
+                let app_handle = app.handle().clone();
+                ql.on_window_event(move |event| {
+                    if let WindowEvent::Focused(false) = event {
+                        if let Some(w) = app_handle.get_webview_window("quicklook") {
+                            let _ = w.hide();
+                        }
+                    }
+                });
+            }
+
+            if let Some(settings_win) = app.get_webview_window("settings") {
+                apply_frameless_polish(&settings_win, true, 230);
+                let app_handle = app.handle().clone();
+                settings_win.on_window_event(move |event| {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        if let Some(w) = app_handle.get_webview_window("settings") {
+                            let _ = w.hide();
+                        }
+                    }
+                });
+            }
+
+            let _ = sync_global_shortcuts(app.handle(), &initial_settings);
+
+            // Windows System Tray right-click menu (Show / Settings / Quit)
+            let show_item = MenuItem::with_id(app, "show", "打开 LikePaste", true, None::<&str>)?;
+            let settings_item = MenuItem::with_id(app, "settings", "偏好设置...", true, None::<&str>)?;
+            let sep = PredefinedMenuItem::separator(app)?;
+            let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_item, &settings_item, &sep, &quit_item])?;
+
+            let mut tray_builder = TrayIconBuilder::new()
+                .menu(&menu)
+                .tooltip("LikePaste v1.0.0")
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => show_shelf_on_active_monitor(app),
+                    "settings" => show_settings_window(app),
+                    "quit" => app.exit(0),
+                    _ => {}
+                });
+
+            if let Some(icon) = app.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone());
+            }
+            let _tray = tray_builder.build(app)?;
+
+            clipboard::spawn_clipboard_monitor(app.handle().clone(), db);
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            list_items,
+            delete_item,
+            clear_unpinned,
+            list_pinboards,
+            create_pinboard,
+            update_pinboard,
+            delete_pinboard,
+            reorder_pinboards,
+            assign_item_to_pinboard,
+            toggle_item_pinboard,
+            reorder_pinboard_items,
+            get_settings,
+            save_settings,
+            resize_shelf_height,
+            open_settings,
+            close_settings,
+            open_quicklook,
+            get_quicklook_item,
+            update_quicklook_item,
+            navigate_quicklook,
+            close_quicklook,
+            paste_item,
+            paste_image_item,
+            hide_shelf,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running LikePaste");
+}

@@ -1,0 +1,775 @@
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::Mutex;
+use once_cell::sync::Lazy;
+use sha2::{Digest, Sha256};
+
+static LAST_FOREGROUND_HWND: AtomicIsize = AtomicIsize::new(0);
+static APP_ICON_CACHE: Lazy<Mutex<HashMap<String, (Option<String>, String)>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
+
+#[derive(Debug, Clone)]
+pub struct ForegroundAppInfo {
+    pub app_name: String,
+    pub process_exe: String,
+    pub accent_color: String,
+    pub icon_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct MonitorRect {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub scale_factor: f64,
+}
+
+pub fn app_accent_color(process_exe: &str) -> String {
+    let lower = process_exe.to_lowercase();
+    if lower.contains("code") || lower.contains("cursor") || lower.contains("windsurf") {
+        "#007ACC".to_string()
+    } else if lower.contains("chrome") {
+        "#EA4335".to_string()
+    } else if lower.contains("msedge") {
+        "#0078D7".to_string()
+    } else if lower.contains("firefox") {
+        "#FF7139".to_string()
+    } else if lower.contains("figma") {
+        "#A259FF".to_string()
+    } else if lower.contains("wechat") || lower.contains("weixin") {
+        "#07C160".to_string()
+    } else if lower.contains("feishu") || lower.contains("lark") {
+        "#3370FF".to_string()
+    } else if lower.contains("notion") || lower.contains("obsidian") {
+        "#6366F1".to_string()
+    } else if lower.contains("terminal") || lower.contains("powershell") || lower.contains("cmd") || lower.contains("wezterm") {
+        "#10B981".to_string()
+    } else if lower.contains("explorer") {
+        "#F59E0B".to_string()
+    } else {
+        "#64748B".to_string()
+    }
+}
+
+#[cfg(windows)]
+pub mod platform {
+    use super::*;
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND, POINT};
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
+    };
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetMonitorInfoW,
+        MonitorFromPoint, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+        MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable,
+        OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+    };
+    use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
+    use windows::Win32::System::Ole::{CF_DIB, CF_UNICODETEXT};
+    use windows::Win32::System::ProcessStatus::EmptyWorkingSet;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+        HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_SZ,
+    };
+    use windows::Win32::System::Threading::{
+        GetCurrentProcess, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL, VK_V,
+    };
+    use windows::Win32::UI::Shell::{DragQueryFileW, ExtractIconExW, HDROP};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DestroyIcon, DrawIconEx, GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId,
+        SetForegroundWindow, DI_NORMAL, HICON,
+    };
+
+    const CF_HDROP_ID: u32 = 15;
+    const RUN_REG_PATH: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run\0";
+    const RUN_VALUE_NAME: &str = "LikePaste\0";
+
+    /// Removes Windows 11 DWM 1px white border artifacts on frameless transparent windows.
+    pub fn remove_window_border_artifacts(hwnd_raw: isize, round_corners: bool) {
+        unsafe {
+            let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+            let border_none: u32 = DWMWA_COLOR_NONE;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR,
+                &border_none as *const u32 as *const core::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+            let corner_pref = if round_corners {
+                DWMWCP_ROUND.0 as u32
+            } else {
+                DWMWCP_DONOTROUND.0 as u32
+            };
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &corner_pref as *const u32 as *const core::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+
+    pub fn is_launch_at_startup_enabled() -> bool {
+        unsafe {
+            let subkey: Vec<u16> = RUN_REG_PATH.encode_utf16().collect();
+            let val_name: Vec<u16> = RUN_VALUE_NAME.encode_utf16().collect();
+            let mut hkey = HKEY::default();
+            if RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                windows::core::PCWSTR(subkey.as_ptr()),
+                0,
+                KEY_READ,
+                &mut hkey,
+            )
+            .is_err()
+            {
+                return false;
+            }
+            let exists = RegQueryValueExW(
+                hkey,
+                windows::core::PCWSTR(val_name.as_ptr()),
+                None,
+                None,
+                None,
+                None,
+            )
+            .is_ok();
+            let _ = RegCloseKey(hkey);
+            exists
+        }
+    }
+
+    pub fn set_launch_at_startup(enabled: bool) -> Result<(), String> {
+        unsafe {
+            let subkey: Vec<u16> = RUN_REG_PATH.encode_utf16().collect();
+            let val_name: Vec<u16> = RUN_VALUE_NAME.encode_utf16().collect();
+            let mut hkey = HKEY::default();
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                windows::core::PCWSTR(subkey.as_ptr()),
+                0,
+                KEY_WRITE,
+                &mut hkey,
+            )
+            .ok()
+            .map_err(|e| format!("Failed to open HKCU Run key: {e}"))?;
+
+            let res = if enabled {
+                let exe_path = std::env::current_exe().map_err(|e| e.to_string())?;
+                let quoted = format!("\"{}\"\0", exe_path.to_string_lossy());
+                let utf16: Vec<u16> = quoted.encode_utf16().collect();
+                let bytes = std::slice::from_raw_parts(
+                    utf16.as_ptr() as *const u8,
+                    utf16.len() * std::mem::size_of::<u16>(),
+                );
+                RegSetValueExW(
+                    hkey,
+                    windows::core::PCWSTR(val_name.as_ptr()),
+                    0,
+                    REG_SZ,
+                    Some(bytes),
+                )
+                .ok()
+                .map_err(|e| format!("Failed to set autostart registry value: {e}"))
+            } else {
+                let _ = RegDeleteValueW(hkey, windows::core::PCWSTR(val_name.as_ptr()));
+                Ok(())
+            };
+            let _ = RegCloseKey(hkey);
+            res
+        }
+    }
+
+    /// Returns idle physical memory pages back to Windows when the shelf hides.
+    pub fn trim_working_set() {
+        unsafe {
+            let _ = EmptyWorkingSet(GetCurrentProcess());
+        }
+    }
+
+    pub fn capture_foreground_hwnd() {
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if !hwnd.0.is_null() {
+                LAST_FOREGROUND_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
+            }
+        }
+    }
+
+    fn rgb_to_hsl(r: f32, g: f32, b: f32) -> (f32, f32, f32) {
+        let max = r.max(g).max(b);
+        let min = r.min(g).min(b);
+        let l = (max + min) * 0.5;
+        let d = max - min;
+        if d < 1e-5 {
+            return (0.0, 0.0, l);
+        }
+        let s = if l > 0.5 { d / (2.0 - max - min) } else { d / (max + min) };
+        let h = if (max - r).abs() < 1e-5 {
+            ((g - b) / d + if g < b { 6.0 } else { 0.0 }) / 6.0
+        } else if (max - g).abs() < 1e-5 {
+            ((b - r) / d + 2.0) / 6.0
+        } else {
+            ((r - g) / d + 4.0) / 6.0
+        };
+        (h, s, l)
+    }
+
+    fn hsl_to_rgb(h: f32, s: f32, l: f32) -> (u8, u8, u8) {
+        if s < 1e-5 {
+            let v = (l * 255.0).round().clamp(0.0, 255.0) as u8;
+            return (v, v, v);
+        }
+        let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
+        let p = 2.0 * l - q;
+        let hue2rgb = |mut t: f32| -> f32 {
+            if t < 0.0 { t += 1.0; }
+            if t > 1.0 { t -= 1.0; }
+            if t < 1.0 / 6.0 { return p + (q - p) * 6.0 * t; }
+            if t < 0.5 { return q; }
+            if t < 2.0 / 3.0 { return p + (q - p) * (2.0 / 3.0 - t) * 6.0; }
+            p
+        };
+        (
+            (hue2rgb(h + 1.0 / 3.0) * 255.0).round().clamp(0.0, 255.0) as u8,
+            (hue2rgb(h) * 255.0).round().clamp(0.0, 255.0) as u8,
+            (hue2rgb(h - 1.0 / 3.0) * 255.0).round().clamp(0.0, 255.0) as u8,
+        )
+    }
+
+    fn extract_dominant_color(rgba: &[u8]) -> Option<String> {
+        // 12 hue buckets weighted by saturation & alpha so brand colors stand out
+        let mut buckets = [(0.0f32, 0.0f32, 0.0f32, 0.0f32); 12];
+        for px in rgba.chunks_exact(4) {
+            let a = px[3] as f32 / 255.0;
+            if a < 0.45 {
+                continue;
+            }
+            let r = px[0] as f32 / 255.0;
+            let g = px[1] as f32 / 255.0;
+            let b = px[2] as f32 / 255.0;
+            let (h, s, l) = rgb_to_hsl(r, g, b);
+            // Skip near-white, near-black, and dull grayscale pixels
+            if s < 0.22 || l < 0.12 || l > 0.88 {
+                continue;
+            }
+            let idx = ((h * 12.0).floor() as usize).min(11);
+            let weight = a * (0.4 + s * 1.6);
+            buckets[idx].0 += r * weight;
+            buckets[idx].1 += g * weight;
+            buckets[idx].2 += b * weight;
+            buckets[idx].3 += weight;
+        }
+
+        let best = buckets
+            .iter()
+            .max_by(|a, b| a.3.partial_cmp(&b.3).unwrap_or(std::cmp::Ordering::Equal))?;
+        if best.3 < 2.0 {
+            return None;
+        }
+        let r = best.0 / best.3;
+        let g = best.1 / best.3;
+        let b = best.2 / best.3;
+        let (h, s, l) = rgb_to_hsl(r, g, b);
+        // Clamp lightness into [0.34, 0.50] so white card header text always has crisp contrast
+        let norm_s = s.clamp(0.45, 0.86);
+        let norm_l = l.clamp(0.34, 0.50);
+        let (rr, gg, bb) = hsl_to_rgb(h, norm_s, norm_l);
+        Some(format!("#{:02X}{:02X}{:02X}", rr, gg, bb))
+    }
+
+    fn extract_exe_icon_and_color(exe_path: &str, icons_dir: &Path) -> Option<(String, Option<String>)> {
+        unsafe {
+            let wide: Vec<u16> = exe_path.encode_utf16().chain(std::iter::once(0)).collect();
+            let mut large_icon = HICON::default();
+            let count = ExtractIconExW(
+                windows::core::PCWSTR(wide.as_ptr()),
+                0,
+                Some(&mut large_icon),
+                None,
+                1,
+            );
+            if count == 0 || large_icon.0.is_null() {
+                return None;
+            }
+
+            let size = 32i32;
+            let hdc = CreateCompatibleDC(None);
+            let bmi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: size,
+                    biHeight: -size, // top-down DIB
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+
+            let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+            let hbm = CreateDIBSection(hdc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0).ok();
+            let result = if let Some(hbm) = hbm {
+                if !bits.is_null() {
+                    let old = SelectObject(hdc, hbm);
+                    std::ptr::write_bytes(bits as *mut u8, 0, (size * size * 4) as usize);
+                    let _ = DrawIconEx(hdc, 0, 0, large_icon, size, size, 0, None, DI_NORMAL);
+                    let bgra = std::slice::from_raw_parts(bits as *const u8, (size * size * 4) as usize);
+                    let mut rgba = vec![0u8; (size * size * 4) as usize];
+                    for i in (0..rgba.len()).step_by(4) {
+                        rgba[i] = bgra[i + 2];
+                        rgba[i + 1] = bgra[i + 1];
+                        rgba[i + 2] = bgra[i];
+                        rgba[i + 3] = bgra[i + 3];
+                    }
+                    SelectObject(hdc, old);
+                    let _ = DeleteObject(hbm);
+
+                    let dom_color = extract_dominant_color(&rgba);
+                    let mut hasher = Sha256::new();
+                    hasher.update(exe_path.to_lowercase().as_bytes());
+                    let hash = hex::encode(hasher.finalize());
+                    let file_path = icons_dir.join(format!("app_{}.png", &hash[..16]));
+                    if !file_path.exists() {
+                        if let Some(img) = image::RgbaImage::from_raw(size as u32, size as u32, rgba) {
+                            let _ = img.save_with_format(&file_path, image::ImageFormat::Png);
+                        }
+                    }
+                    if file_path.exists() {
+                        Some((file_path.to_string_lossy().to_string(), dom_color))
+                    } else {
+                        None
+                    }
+                } else {
+                    let _ = DeleteObject(hbm);
+                    None
+                }
+            } else {
+                None
+            };
+
+            let _ = DeleteDC(hdc);
+            let _ = DestroyIcon(large_icon);
+            result
+        }
+    }
+
+    pub fn get_foreground_app_info(icons_dir: &Path) -> ForegroundAppInfo {
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd.0.is_null() {
+                return ForegroundAppInfo {
+                    app_name: "Windows".to_string(),
+                    process_exe: "windows.exe".to_string(),
+                    accent_color: "#64748B".to_string(),
+                    icon_path: None,
+                };
+            }
+            let mut pid: u32 = 0;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            let mut exe_name = "Unknown".to_string();
+            let mut full_path: Option<String> = None;
+            if pid != 0 {
+                if let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                    let mut buf = vec![0u16; 512];
+                    let mut size = buf.len() as u32;
+                    if QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut size).is_ok() {
+                        let path = OsString::from_wide(&buf[..size as usize]).to_string_lossy().to_string();
+                        if let Some(name) = Path::new(&path).file_name().and_then(|s| s.to_str()) {
+                            exe_name = name.to_string();
+                        }
+                        full_path = Some(path);
+                    }
+                    let _ = windows::Win32::Foundation::CloseHandle(handle);
+                }
+            }
+            let display_name = exe_name
+                .trim_end_matches(".exe")
+                .trim_end_matches(".EXE")
+                .to_string();
+
+            let (icon_path, accent_color) = if let Some(ref p) = full_path {
+                let cache_key = p.to_lowercase();
+                if let Some(cached) = APP_ICON_CACHE.lock().ok().and_then(|c| c.get(&cache_key).cloned()) {
+                    cached
+                } else {
+                    let extracted = extract_exe_icon_and_color(p, icons_dir);
+                    let fallback = app_accent_color(&exe_name);
+                    let entry = match extracted {
+                        Some((icon_file, Some(dom_hex))) => (Some(icon_file), dom_hex),
+                        Some((icon_file, None)) => (Some(icon_file), fallback),
+                        None => (None, fallback),
+                    };
+                    if let Ok(mut cache) = APP_ICON_CACHE.lock() {
+                        cache.insert(cache_key, entry.clone());
+                    }
+                    entry
+                }
+            } else {
+                (None, app_accent_color(&exe_name))
+            };
+
+            ForegroundAppInfo {
+                app_name: if display_name.is_empty() { "Windows".to_string() } else { display_name },
+                process_exe: exe_name,
+                accent_color,
+                icon_path,
+            }
+        }
+    }
+
+    pub fn get_cursor_monitor_work_area() -> Option<MonitorRect> {
+        unsafe {
+            let mut pt = POINT::default();
+            if GetCursorPos(&mut pt).is_err() {
+                return None;
+            }
+            let hmon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+            let mut info = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if GetMonitorInfoW(hmon, &mut info).as_bool() {
+                let rc = info.rcWork;
+                let mut dpi_x: u32 = 96;
+                let mut dpi_y: u32 = 96;
+                let scale_factor = if GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y).is_ok() && dpi_x > 0 {
+                    dpi_x as f64 / 96.0
+                } else {
+                    1.0
+                };
+                return Some(MonitorRect {
+                    x: rc.left,
+                    y: rc.top,
+                    width: rc.right - rc.left,
+                    height: rc.bottom - rc.top,
+                    scale_factor,
+                });
+            }
+            None
+        }
+    }
+
+    pub fn is_clipboard_private() -> bool {
+        unsafe {
+            let exclude_name: Vec<u16> = "ExcludeClipboardContentFromMonitorProcessing\0"
+                .encode_utf16()
+                .collect();
+            let fmt_exclude = RegisterClipboardFormatW(windows::core::PCWSTR(exclude_name.as_ptr()));
+            if fmt_exclude != 0 && IsClipboardFormatAvailable(fmt_exclude).is_ok() {
+                return true;
+            }
+            false
+        }
+    }
+
+    pub fn read_clipboard_files() -> Option<Vec<String>> {
+        unsafe {
+            if IsClipboardFormatAvailable(CF_HDROP_ID).is_err() {
+                return None;
+            }
+            if OpenClipboard(HWND::default()).is_err() {
+                return None;
+            }
+            let mut files = Vec::new();
+            if let Ok(handle) = GetClipboardData(CF_HDROP_ID) {
+                let hdrop = HDROP(handle.0);
+                let count = DragQueryFileW(hdrop, 0xFFFFFFFF, None);
+                for i in 0..count {
+                    let len = DragQueryFileW(hdrop, i, None);
+                    if len > 0 {
+                        let mut buf = vec![0u16; (len + 1) as usize];
+                        DragQueryFileW(hdrop, i, Some(&mut buf));
+                        let path = OsString::from_wide(&buf[..len as usize]).to_string_lossy().to_string();
+                        files.push(path);
+                    }
+                }
+            }
+            let _ = CloseClipboard();
+            if files.is_empty() { None } else { Some(files) }
+        }
+    }
+
+    /// Reads raw PNG bytes if the source app placed the registered "PNG" format on the clipboard.
+    pub fn read_clipboard_png() -> Option<Vec<u8>> {
+        unsafe {
+            let png_name: Vec<u16> = "PNG\0".encode_utf16().collect();
+            let fmt_png = RegisterClipboardFormatW(windows::core::PCWSTR(png_name.as_ptr()));
+            if fmt_png == 0 || IsClipboardFormatAvailable(fmt_png).is_err() {
+                return None;
+            }
+            if OpenClipboard(HWND::default()).is_err() {
+                return None;
+            }
+            let mut result = None;
+            if let Ok(handle) = GetClipboardData(fmt_png) {
+                let hglobal = HGLOBAL(handle.0);
+                let size = GlobalSize(hglobal);
+                if size > 8 {
+                    let ptr = GlobalLock(hglobal) as *const u8;
+                    if !ptr.is_null() {
+                        let slice = std::slice::from_raw_parts(ptr, size);
+                        result = Some(slice.to_vec());
+                        let _ = GlobalUnlock(hglobal);
+                    }
+                }
+            }
+            let _ = CloseClipboard();
+            result
+        }
+    }
+
+    /// Reads CF_DIB (8) or CF_DIBV5 (17) from Windows clipboard and wraps it into a valid BMP buffer.
+    pub fn read_clipboard_bmp() -> Option<Vec<u8>> {
+        const CF_DIBV5_ID: u32 = 17;
+        unsafe {
+            let fmt = if IsClipboardFormatAvailable(CF_DIB.0 as u32).is_ok() {
+                CF_DIB.0 as u32
+            } else if IsClipboardFormatAvailable(CF_DIBV5_ID).is_ok() {
+                CF_DIBV5_ID
+            } else {
+                return None;
+            };
+            if OpenClipboard(HWND::default()).is_err() {
+                return None;
+            }
+            let mut result = None;
+            if let Ok(handle) = GetClipboardData(fmt) {
+                let hglobal = HGLOBAL(handle.0);
+                let dib_size = GlobalSize(hglobal);
+                if dib_size >= 40 {
+                    let ptr = GlobalLock(hglobal) as *const u8;
+                    if !ptr.is_null() {
+                        let dib = std::slice::from_raw_parts(ptr, dib_size);
+                        let header_size = u32::from_le_bytes([dib[0], dib[1], dib[2], dib[3]]);
+                        let bpp = u16::from_le_bytes([dib[14], dib[15]]);
+                        let compression = u32::from_le_bytes([dib[16], dib[17], dib[18], dib[19]]);
+                        let clr_used = u32::from_le_bytes([dib[32], dib[33], dib[34], dib[35]]);
+                        // BI_BITFIELDS (3) with 40-byte BITMAPINFOHEADER stores 3x u32 masks immediately after header
+                        let mask_bytes = if header_size == 40 && compression == 3 {
+                            12u32
+                        } else if header_size == 40 && compression == 6 {
+                            16u32
+                        } else {
+                            0u32
+                        };
+                        let palette_bytes = if clr_used > 0 {
+                            clr_used * 4
+                        } else if bpp <= 8 {
+                            (1u32 << bpp) * 4
+                        } else {
+                            0
+                        };
+                        let pixel_offset = 14 + header_size + mask_bytes + palette_bytes;
+                        let file_size = (14 + dib_size) as u32;
+
+                        let mut bmp = Vec::with_capacity(14 + dib_size);
+                        bmp.extend_from_slice(b"BM");
+                        bmp.extend_from_slice(&file_size.to_le_bytes());
+                        bmp.extend_from_slice(&0u32.to_le_bytes());
+                        bmp.extend_from_slice(&pixel_offset.to_le_bytes());
+                        bmp.extend_from_slice(dib);
+                        result = Some(bmp);
+
+                        let _ = GlobalUnlock(hglobal);
+                    }
+                }
+            }
+            let _ = CloseClipboard();
+            result
+        }
+    }
+
+    pub fn write_clipboard_image_from_file(png_path: &Path) -> Result<(), String> {
+        let img = image::open(png_path).map_err(|e| format!("Failed to open image: {e}"))?;
+        let mut bmp_buf = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut bmp_buf, image::ImageFormat::Bmp)
+            .map_err(|e| format!("Failed to encode BMP: {e}"))?;
+        let bmp_bytes = bmp_buf.into_inner();
+        if bmp_bytes.len() <= 14 {
+            return Err("Invalid BMP buffer".to_string());
+        }
+        let dib_slice = &bmp_bytes[14..];
+
+        unsafe {
+            OpenClipboard(HWND::default()).map_err(|e| format!("OpenClipboard failed: {e}"))?;
+            let _ = EmptyClipboard();
+
+            let hglobal = GlobalAlloc(GMEM_MOVEABLE, dib_slice.len()).map_err(|e| {
+                let _ = CloseClipboard();
+                format!("GlobalAlloc failed: {e}")
+            })?;
+            let ptr = GlobalLock(hglobal) as *mut u8;
+            if ptr.is_null() {
+                let _ = GlobalFree(hglobal);
+                let _ = CloseClipboard();
+                return Err("GlobalLock failed".to_string());
+            }
+            std::ptr::copy_nonoverlapping(dib_slice.as_ptr(), ptr, dib_slice.len());
+            let _ = GlobalUnlock(hglobal);
+
+            if SetClipboardData(CF_DIB.0 as u32, HANDLE(hglobal.0)).is_err() {
+                let _ = GlobalFree(hglobal);
+                let _ = CloseClipboard();
+                return Err("SetClipboardData(CF_DIB) failed".to_string());
+            }
+            let _ = CloseClipboard();
+            Ok(())
+        }
+    }
+
+    pub fn read_clipboard_text() -> Option<String> {
+        unsafe {
+            if IsClipboardFormatAvailable(CF_UNICODETEXT.0 as u32).is_err() {
+                return None;
+            }
+            if OpenClipboard(HWND::default()).is_err() {
+                return None;
+            }
+            let mut result = None;
+            if let Ok(handle) = GetClipboardData(CF_UNICODETEXT.0 as u32) {
+                let hglobal = HGLOBAL(handle.0);
+                let ptr = GlobalLock(hglobal) as *const u16;
+                if !ptr.is_null() {
+                    let mut len = 0;
+                    while *ptr.add(len) != 0 {
+                        len += 1;
+                    }
+                    let slice = std::slice::from_raw_parts(ptr, len);
+                    result = Some(String::from_utf16_lossy(slice));
+                    let _ = GlobalUnlock(hglobal);
+                }
+            }
+            let _ = CloseClipboard();
+            result
+        }
+    }
+
+    pub fn write_clipboard_text(text: &str) -> Result<(), String> {
+        unsafe {
+            OpenClipboard(HWND::default()).map_err(|e| format!("OpenClipboard failed: {e}"))?;
+            let _ = EmptyClipboard();
+
+            let utf16: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+            let bytes = utf16.len() * std::mem::size_of::<u16>();
+            let hglobal = GlobalAlloc(GMEM_MOVEABLE, bytes).map_err(|e| {
+                let _ = CloseClipboard();
+                format!("GlobalAlloc failed: {e}")
+            })?;
+
+            let ptr = GlobalLock(hglobal) as *mut u16;
+            if ptr.is_null() {
+                let _ = GlobalFree(hglobal);
+                let _ = CloseClipboard();
+                return Err("GlobalLock failed".to_string());
+            }
+            std::ptr::copy_nonoverlapping(utf16.as_ptr(), ptr, utf16.len());
+            let _ = GlobalUnlock(hglobal);
+
+            if SetClipboardData(CF_UNICODETEXT.0 as u32, HANDLE(hglobal.0)).is_err() {
+                let _ = GlobalFree(hglobal);
+                let _ = CloseClipboard();
+                return Err("SetClipboardData failed".to_string());
+            }
+            let _ = CloseClipboard();
+            Ok(())
+        }
+    }
+
+    pub fn restore_focus_and_paste() {
+        let raw = LAST_FOREGROUND_HWND.load(Ordering::SeqCst);
+        if raw == 0 {
+            return;
+        }
+        unsafe {
+            let hwnd = HWND(raw as *mut core::ffi::c_void);
+            let _ = SetForegroundWindow(hwnd);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        unsafe {
+            let inputs = [
+                INPUT {
+                    r#type: INPUT_KEYBOARD,
+                    Anonymous: INPUT_0 {
+                        ki: KEYBDINPUT {
+                            wVk: VK_CONTROL,
+                            ..Default::default()
+                        },
+                    },
+                },
+                INPUT {
+                    r#type: INPUT_KEYBOARD,
+                    Anonymous: INPUT_0 {
+                        ki: KEYBDINPUT {
+                            wVk: VK_V,
+                            ..Default::default()
+                        },
+                    },
+                },
+                INPUT {
+                    r#type: INPUT_KEYBOARD,
+                    Anonymous: INPUT_0 {
+                        ki: KEYBDINPUT {
+                            wVk: VK_V,
+                            dwFlags: KEYEVENTF_KEYUP,
+                            ..Default::default()
+                        },
+                    },
+                },
+                INPUT {
+                    r#type: INPUT_KEYBOARD,
+                    Anonymous: INPUT_0 {
+                        ki: KEYBDINPUT {
+                            wVk: VK_CONTROL,
+                            dwFlags: KEYEVENTF_KEYUP,
+                            ..Default::default()
+                        },
+                    },
+                },
+            ];
+            SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub mod platform {
+    use super::*;
+    pub fn remove_window_border_artifacts(_hwnd_raw: isize, _round_corners: bool) {}
+    pub fn is_launch_at_startup_enabled() -> bool { false }
+    pub fn set_launch_at_startup(_enabled: bool) -> Result<(), String> { Ok(()) }
+    pub fn trim_working_set() {}
+    pub fn capture_foreground_hwnd() {}
+    pub fn get_foreground_app_info(_icons_dir: &Path) -> ForegroundAppInfo {
+        ForegroundAppInfo {
+            app_name: "System".to_string(),
+            process_exe: "system".to_string(),
+            accent_color: "#64748B".to_string(),
+            icon_path: None,
+        }
+    }
+    pub fn get_cursor_monitor_work_area() -> Option<MonitorRect> { None }
+    pub fn is_clipboard_private() -> bool { false }
+    pub fn read_clipboard_files() -> Option<Vec<String>> { None }
+    pub fn read_clipboard_png() -> Option<Vec<u8>> { None }
+    pub fn read_clipboard_bmp() -> Option<Vec<u8>> { None }
+    pub fn write_clipboard_image_from_file(_png_path: &Path) -> Result<(), String> { Ok(()) }
+    pub fn read_clipboard_text() -> Option<String> { None }
+    pub fn write_clipboard_text(_text: &str) -> Result<(), String> { Ok(()) }
+    pub fn restore_focus_and_paste() {}
+}

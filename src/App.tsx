@@ -1,0 +1,1378 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Layers,
+  Moon,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Search,
+  Settings,
+  Sun,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  assignItemToPinboard,
+  clearUnpinned,
+  createPinboard,
+  deleteItem,
+  deletePinboard,
+  getSettings,
+  hideShelf,
+  isTauriRuntime,
+  listItems,
+  listPinboards,
+  openQuickLook,
+  openSettings,
+  pasteItem,
+  reorderPinboardItems,
+  reorderPinboards,
+  resizeShelfHeight,
+  saveSettings,
+  subscribeClipboardCleared,
+  subscribeClipboardUpdates,
+  subscribeQuickLookNavigate,
+  subscribeSettingsUpdated,
+  subscribeShelfVisibility,
+  subscribeTriggerPasteNext,
+  toggleItemPinboard,
+  updatePinboard,
+  updateQuickLookItem,
+} from './lib/api';
+import { ClipboardCard } from './components/ClipboardCard';
+import { ContextMenu } from './components/ContextMenu';
+import { QuickLookModal } from './components/QuickLookModal';
+import { SettingsModal } from './components/SettingsModal';
+import { matchesShortcut } from './components/ShortcutInput';
+import type { AppSettings, ClipboardItem, ContentType, Pinboard, ThemeMode } from './types';
+
+const BOARD_COLORS = [
+  '#3B82F6',
+  '#10B981',
+  '#EC4899',
+  '#F59E0B',
+  '#8B5CF6',
+  '#EF4444',
+  '#06B6D4',
+  '#64748B',
+];
+
+const TYPE_FILTERS: { id: 'all' | ContentType; label: string }[] = [
+  { id: 'all', label: '全部' },
+  { id: 'text', label: '文本' },
+  { id: 'code', label: '代码' },
+  { id: 'link', label: '链接' },
+  { id: 'image', label: '图片' },
+  { id: 'color', label: '颜色' },
+  { id: 'files', label: '文件' },
+];
+
+// Horizontal Virtualization constants (cardWidth is user-configurable)
+const CARD_GAP = 14;
+const OVERSCAN_COUNT = 3;
+const PAGE_SIZE = 40;
+const DRAG_MIME = 'application/x-likepaste-item-id';
+const DRAG_BOARD_MIME = 'application/x-likepaste-board-id';
+
+export function App() {
+  const [items, setItems] = useState<ClipboardItem[]>([]);
+  const [hasMore, setHasMore] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const [pinboards, setPinboards] = useState<Pinboard[]>([]);
+  const [settings, setSettings] = useState<AppSettings>({
+    theme: 'dark',
+    cardColorMode: 'app',
+    shortcut: 'Alt+V',
+    pasteNextShortcut: 'Ctrl+Shift+V',
+    pauseShortcut: '',
+    plainTextShortcut: 'Shift+Enter',
+    quickLookShortcut: 'Space',
+    launchAtStartup: false,
+    shelfHeight: 340,
+    shelfWidthPercent: 100,
+    cardWidth: 252,
+    quickLookWidth: 760,
+    quickLookHeight: 520,
+    maxHistory: 500,
+    plainTextDefault: false,
+    ignoreApps: [],
+    paused: false,
+  });
+
+  const [query, setQuery] = useState('');
+  const [activePinboardId, setActivePinboardId] = useState<number | null>(null);
+  const [activeType, setActiveType] = useState<'all' | ContentType>('all');
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [quickLookItem, setQuickLookItem] = useState<ClipboardItem | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; item: ClipboardItem } | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // Horizontal virtualization viewport state
+  const [scrollLeft, setScrollLeft] = useState(0);
+  const [viewportWidth, setViewportWidth] = useState(1200);
+
+  // Drag & Drop state
+  const [draggingItemId, setDraggingItemId] = useState<number | null>(null);
+  const [draggingBoardId, setDraggingBoardId] = useState<number | null>(null);
+  const [dragOverBoardId, setDragOverBoardId] = useState<number | null>(null);
+  const [dragOverStack, setDragOverStack] = useState(false);
+  const [dropTarget, setDropTarget] = useState<{ itemId: number; position: 'before' | 'after' } | null>(null);
+
+  // Pinboard create / edit / context menu state
+  const [addingBoard, setAddingBoard] = useState(false);
+  const [newBoardName, setNewBoardName] = useState('');
+  const [newBoardColor, setNewBoardColor] = useState(BOARD_COLORS[0]);
+  const [boardContextMenu, setBoardContextMenu] = useState<{
+    x: number;
+    y: number;
+    board: Pinboard;
+  } | null>(null);
+  const [editingBoard, setEditingBoard] = useState<{
+    id: number;
+    name: string;
+    color: string;
+  } | null>(null);
+
+  // Paste Stack (FIFO queue of ClipboardItem IDs)
+  const [stackIds, setStackIds] = useState<number[]>([]);
+
+  // Toast feedback
+  const [toast, setToast] = useState<string | null>(null);
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const shelfRef = useRef<HTMLDivElement>(null);
+  const inTauri = useMemo(() => isTauriRuntime(), []);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 1800);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  // Measure shelf viewport width for horizontal virtualization
+  useEffect(() => {
+    const el = shelfRef.current;
+    if (!el) return;
+    setViewportWidth(el.clientWidth || 1200);
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        setViewportWidth(entry.contentRect.width);
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Apply Dark / Light / System theme
+  useEffect(() => {
+    const applyTheme = (mode: ThemeMode) => {
+      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const isDark = mode === 'dark' || (mode === 'system' && prefersDark);
+      document.documentElement.classList.toggle('dark', isDark);
+    };
+    applyTheme(settings.theme);
+
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => {
+      if (settings.theme === 'system') applyTheme('system');
+    };
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, [settings.theme]);
+
+  const refreshData = useCallback(async () => {
+    const [fetchedItems, fetchedBoards] = await Promise.all([
+      listItems({
+        query,
+        pinboardId: activePinboardId,
+        contentType: activeType,
+        limit: PAGE_SIZE,
+        offset: 0,
+      }),
+      listPinboards(),
+    ]);
+    setItems(fetchedItems);
+    setHasMore(fetchedItems.length >= PAGE_SIZE);
+    setPinboards(fetchedBoards);
+    setSelectedIndex((prev) =>
+      fetchedItems.length === 0 ? 0 : Math.min(prev, fetchedItems.length - 1)
+    );
+  }, [query, activePinboardId, activeType]);
+
+  const loadMoreItems = useCallback(async () => {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      const nextBatch = await listItems({
+        query,
+        pinboardId: activePinboardId,
+        contentType: activeType,
+        limit: PAGE_SIZE,
+        offset: items.length,
+      });
+      if (nextBatch.length < PAGE_SIZE) {
+        setHasMore(false);
+      }
+      if (nextBatch.length > 0) {
+        setItems((prev) => {
+          const existing = new Set(prev.map((i) => i.id));
+          const unique = nextBatch.filter((i) => !existing.has(i.id));
+          return [...prev, ...unique];
+        });
+      }
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loadingMore, hasMore, query, activePinboardId, activeType, items.length]);
+
+  useEffect(() => {
+    void getSettings().then(setSettings);
+  }, []);
+
+  useEffect(() => {
+    void refreshData();
+  }, [refreshData]);
+
+  // Subscribe to real-time clipboard updates, settings sync, and clipboard clear from Rust backend
+  useEffect(() => {
+    let unClip: (() => void) | undefined;
+    let unSettings: (() => void) | undefined;
+    let unClear: (() => void) | undefined;
+
+    void subscribeClipboardUpdates(() => {
+      void refreshData();
+    }).then((fn) => {
+      unClip = fn;
+    });
+
+    void subscribeSettingsUpdated((next) => {
+      setSettings(next);
+    }).then((fn) => {
+      unSettings = fn;
+    });
+
+    void subscribeClipboardCleared(() => {
+      void refreshData();
+    }).then((fn) => {
+      unClear = fn;
+    });
+
+    return () => {
+      unClip?.();
+      unSettings?.();
+      unClear?.();
+    };
+  }, [refreshData]);
+
+  // Memory optimization: release heavy modal state and trim loaded items when shelf hides
+  useEffect(() => {
+    const cleanupOnHide = () => {
+      setQuickLookItem(null);
+      setContextMenu(null);
+      setBoardContextMenu(null);
+      setEditingBoard(null);
+      setSettingsOpen(false);
+      setAddingBoard(false);
+      setItems((prev) => (prev.length > PAGE_SIZE ? prev.slice(0, PAGE_SIZE) : prev));
+      setHasMore(true);
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) cleanupOnHide();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    let unlisten: (() => void) | undefined;
+    void subscribeShelfVisibility({
+      onHidden: cleanupOnHide,
+      onShown: () => {
+        void refreshData();
+      },
+    }).then((fn) => {
+      unlisten = fn;
+    });
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      unlisten?.();
+    };
+  }, [refreshData]);
+
+  const cardWidth = Math.max(200, Math.min(360, settings.cardWidth || 252));
+  const cardStride = cardWidth + CARD_GAP;
+
+  // Top-edge mouse drag to resize shelf height smoothly
+  const handleStartTopResize = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      const startScreenY = e.screenY;
+      const startHeight = settings.shelfHeight || 340;
+      let latestHeight = startHeight;
+      let rafId = 0;
+
+      const onMouseMove = (ev: MouseEvent) => {
+        const deltaUp = startScreenY - ev.screenY;
+        latestHeight = Math.max(240, Math.min(540, Math.round(startHeight + deltaUp)));
+        if (!rafId) {
+          rafId = window.requestAnimationFrame(() => {
+            rafId = 0;
+            setSettings((prev) => ({ ...prev, shelfHeight: latestHeight }));
+            void resizeShelfHeight(latestHeight, false);
+          });
+        }
+      };
+
+      const onMouseUp = () => {
+        window.removeEventListener('mousemove', onMouseMove);
+        window.removeEventListener('mouseup', onMouseUp);
+        if (rafId) window.cancelAnimationFrame(rafId);
+        void resizeShelfHeight(latestHeight, true);
+        showToast(`面板高度已调整为 ${latestHeight} px`);
+      };
+
+      window.addEventListener('mousemove', onMouseMove);
+      window.addEventListener('mouseup', onMouseUp);
+    },
+    [settings.shelfHeight, showToast]
+  );
+
+  // Compute virtualized horizontal window
+  const { startIdx, endIdx, totalWidth } = useMemo(() => {
+    const count = items.length;
+    if (count === 0) return { startIdx: 0, endIdx: -1, totalWidth: 0 };
+    const rawStart = Math.floor(scrollLeft / cardStride) - OVERSCAN_COUNT;
+    const visibleCount = Math.ceil(viewportWidth / cardStride) + OVERSCAN_COUNT * 2;
+    const s = Math.max(0, rawStart);
+    const e = Math.min(count - 1, s + visibleCount);
+    return {
+      startIdx: s,
+      endIdx: e,
+      totalWidth: count * cardStride - CARD_GAP,
+    };
+  }, [items.length, scrollLeft, viewportWidth, cardStride]);
+
+  // Auto-load next page when user scrolls close to the right edge
+  useEffect(() => {
+    if (hasMore && !loadingMore && items.length > 0 && endIdx >= items.length - 5) {
+      void loadMoreItems();
+    }
+  }, [endIdx, items.length, hasMore, loadingMore, loadMoreItems]);
+
+  // Keep selected card scrolled smoothly into view
+  useEffect(() => {
+    const el = shelfRef.current;
+    if (!el || items.length === 0) return;
+    const cardLeft = selectedIndex * cardStride;
+    const cardRight = cardLeft + cardWidth;
+    const viewLeft = el.scrollLeft;
+    const viewRight = viewLeft + el.clientWidth - 32;
+
+    if (cardLeft < viewLeft) {
+      el.scrollTo({ left: Math.max(0, cardLeft - 8), behavior: 'smooth' });
+    } else if (cardRight > viewRight) {
+      el.scrollTo({ left: cardRight - el.clientWidth + 40, behavior: 'smooth' });
+    }
+  }, [selectedIndex, items.length, cardStride, cardWidth]);
+
+  const handleOpenQuickLook = useCallback(
+    (item: ClipboardItem) => {
+      if (inTauri) {
+        void openQuickLook(item);
+      } else {
+        setQuickLookItem(item);
+      }
+    },
+    [inTauri]
+  );
+
+  const handlePaste = useCallback(
+    async (item: ClipboardItem, plainText: boolean, autoPaste = true) => {
+      await pasteItem(item, plainText || settings.plainTextDefault, autoPaste);
+      showToast(
+        !autoPaste
+          ? '已复制到剪贴板'
+          : item.contentType === 'image'
+            ? '已粘贴图片到目标窗口'
+            : plainText
+              ? '已纯文本粘贴'
+              : '已粘贴到目标窗口'
+      );
+    },
+    [settings.plainTextDefault, showToast]
+  );
+
+  const handleDelete = useCallback(
+    async (id: number) => {
+      await deleteItem(id);
+      setStackIds((prev) => prev.filter((sid) => sid !== id));
+      await refreshData();
+      showToast('已删除记录');
+    },
+    [refreshData, showToast]
+  );
+
+  const handleTogglePinboard = useCallback(
+    async (itemId: number, pinboardId: number) => {
+      await toggleItemPinboard(itemId, pinboardId);
+      await refreshData();
+    },
+    [refreshData]
+  );
+
+  const handleToggleStack = useCallback(
+    (itemId: number) => {
+      setStackIds((prev) => {
+        if (prev.includes(itemId)) {
+          showToast('已移出连续粘贴队列');
+          return prev.filter((id) => id !== itemId);
+        }
+        showToast(`已加入连续粘贴队列 (#${prev.length + 1})`);
+        return [...prev, itemId];
+      });
+    },
+    [showToast]
+  );
+
+  const handlePasteNextFromStack = useCallback(async () => {
+    if (stackIds.length === 0) return;
+    const [nextId, ...rest] = stackIds;
+    const item = items.find((i) => i.id === nextId);
+    setStackIds(rest);
+    if (item) {
+      await handlePaste(item, false);
+    }
+  }, [stackIds, items, handlePaste]);
+
+  // Listen to ← / → navigation events from the independent QuickLook window
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void subscribeQuickLookNavigate((delta) => {
+      if (items.length === 0) return;
+      const nextIdx = Math.max(0, Math.min(items.length - 1, selectedIndex + delta));
+      if (nextIdx !== selectedIndex) {
+        setSelectedIndex(nextIdx);
+        void updateQuickLookItem(items[nextIdx]);
+      }
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      unlisten?.();
+    };
+  }, [items, selectedIndex]);
+
+  // Listen to global Paste Stack shortcut from Rust backend
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void subscribeTriggerPasteNext(() => {
+      void handlePasteNextFromStack();
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      unlisten?.();
+    };
+  }, [handlePasteNextFromStack]);
+
+  // --- Drag & Drop Handlers ---
+  const handleCardDragStart = useCallback(
+    (item: ClipboardItem, e: React.DragEvent<HTMLDivElement>) => {
+      setDraggingItemId(item.id);
+      e.dataTransfer.effectAllowed = 'copyMove';
+      e.dataTransfer.setData(DRAG_MIME, String(item.id));
+      // Also populate text/plain so cards can be dragged directly into external apps
+      if (item.contentType !== 'image') {
+        e.dataTransfer.setData('text/plain', item.textContent);
+      }
+    },
+    []
+  );
+
+  const handleCardDragEnd = useCallback(() => {
+    setDraggingItemId(null);
+    setDragOverBoardId(null);
+    setDragOverStack(false);
+    setDropTarget(null);
+  }, []);
+
+  const handleDropOnPinboard = useCallback(
+    async (pinboard: Pinboard, e: React.DragEvent) => {
+      e.preventDefault();
+      setDragOverBoardId(null);
+
+      // Case 1: Reordering pinboard tabs by dragging a pinboard onto another pinboard
+      const rawBoardId = e.dataTransfer.getData(DRAG_BOARD_MIME);
+      const sourceBoardId = rawBoardId ? Number(rawBoardId) : draggingBoardId;
+      if (sourceBoardId && sourceBoardId !== pinboard.id) {
+        const nextBoards = [...pinboards];
+        const fromIdx = nextBoards.findIndex((b) => b.id === sourceBoardId);
+        const toIdx = nextBoards.findIndex((b) => b.id === pinboard.id);
+        if (fromIdx !== -1 && toIdx !== -1) {
+          const [moved] = nextBoards.splice(fromIdx, 1);
+          nextBoards.splice(toIdx, 0, moved);
+          setPinboards(nextBoards);
+          await reorderPinboards(nextBoards.map((b) => b.id));
+          showToast('已调整看板顺序');
+        }
+        setDraggingBoardId(null);
+        return;
+      }
+
+      // Case 2: Pinning a clipboard card onto this pinboard
+      const rawId = e.dataTransfer.getData(DRAG_MIME);
+      const itemId = rawId ? Number(rawId) : draggingItemId;
+      if (!itemId) return;
+      await assignItemToPinboard(itemId, pinboard.id);
+      await refreshData();
+      showToast(`已归类到「${pinboard.name}」`);
+    },
+    [draggingBoardId, draggingItemId, pinboards, refreshData, showToast]
+  );
+
+  const handleSaveEditBoard = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingBoard) return;
+    const trimmed = editingBoard.name.trim();
+    if (!trimmed) return;
+    await updatePinboard(editingBoard.id, trimmed, editingBoard.color);
+    setEditingBoard(null);
+    await refreshData();
+    showToast(`已更新看板「${trimmed}」`);
+  };
+
+  const handleDeleteBoard = async (board: Pinboard) => {
+    await deletePinboard(board.id);
+    if (activePinboardId === board.id) {
+      setActivePinboardId(null);
+      setSelectedIndex(0);
+    }
+    setBoardContextMenu(null);
+    await refreshData();
+    showToast(`已删除看板「${board.name}」`);
+  };
+
+  const handleMoveBoard = async (boardId: number, direction: -1 | 1) => {
+    const idx = pinboards.findIndex((b) => b.id === boardId);
+    const targetIdx = idx + direction;
+    if (idx === -1 || targetIdx < 0 || targetIdx >= pinboards.length) return;
+    const next = [...pinboards];
+    const [moved] = next.splice(idx, 1);
+    next.splice(targetIdx, 0, moved);
+    setPinboards(next);
+    setBoardContextMenu(null);
+    await reorderPinboards(next.map((b) => b.id));
+    showToast('已调整看板顺序');
+  };
+
+  const handleDropOnStack = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      setDragOverStack(false);
+      const rawId = e.dataTransfer.getData(DRAG_MIME);
+      const itemId = rawId ? Number(rawId) : draggingItemId;
+      if (!itemId) return;
+      setStackIds((prev) => {
+        if (prev.includes(itemId)) return prev;
+        showToast(`已拖入连续粘贴队列 (#${prev.length + 1})`);
+        return [...prev, itemId];
+      });
+    },
+    [draggingItemId, showToast]
+  );
+
+  const handleDragOverCard = useCallback(
+    (targetItem: ClipboardItem, e: React.DragEvent<HTMLDivElement>) => {
+      if (activePinboardId === null || draggingItemId === null || draggingItemId === targetItem.id) {
+        return;
+      }
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const rect = e.currentTarget.getBoundingClientRect();
+      const position: 'before' | 'after' =
+        e.clientX < rect.left + rect.width / 2 ? 'before' : 'after';
+      setDropTarget((prev) =>
+        prev?.itemId === targetItem.id && prev.position === position
+          ? prev
+          : { itemId: targetItem.id, position }
+      );
+    },
+    [activePinboardId, draggingItemId]
+  );
+
+  const handleDropOnCard = useCallback(
+    async (targetItem: ClipboardItem, e: React.DragEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      if (activePinboardId === null) return;
+      const rawId = e.dataTransfer.getData(DRAG_MIME);
+      const sourceId = rawId ? Number(rawId) : draggingItemId;
+      const position = dropTarget?.position ?? 'before';
+      setDropTarget(null);
+      setDraggingItemId(null);
+
+      if (!sourceId || sourceId === targetItem.id) return;
+
+      const currentOrder = items.map((i) => i.id);
+      const fromIdx = currentOrder.indexOf(sourceId);
+      const toIdx = currentOrder.indexOf(targetItem.id);
+      if (fromIdx === -1 || toIdx === -1) return;
+
+      const nextItems = [...items];
+      const [moved] = nextItems.splice(fromIdx, 1);
+      const insertAt = nextItems.findIndex((i) => i.id === targetItem.id);
+      const finalIdx = position === 'after' ? insertAt + 1 : insertAt;
+      nextItems.splice(finalIdx, 0, moved);
+
+      setItems(nextItems);
+      setSelectedIndex(finalIdx);
+      await reorderPinboardItems(
+        activePinboardId,
+        nextItems.map((i) => i.id)
+      );
+      showToast('已调整看板卡片顺序');
+    },
+    [activePinboardId, draggingItemId, dropTarget, items, showToast]
+  );
+
+  const handleCreateBoard = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newBoardName.trim();
+    if (!trimmed) return;
+    const created = await createPinboard(trimmed, newBoardColor);
+    setNewBoardName('');
+    setAddingBoard(false);
+    await refreshData();
+    setActivePinboardId(created.id);
+    showToast(`已创建看板「${created.name}」`);
+  };
+
+  const handleSaveSettings = async (next: AppSettings) => {
+    setSettings(next);
+    await saveSettings(next);
+  };
+
+  const handleToggleThemeQuick = async () => {
+    const isCurrentlyDark = document.documentElement.classList.contains('dark');
+    const nextTheme: ThemeMode = isCurrentlyDark ? 'light' : 'dark';
+    await handleSaveSettings({ ...settings, theme: nextTheme });
+  };
+
+  const handleTogglePause = async () => {
+    const next = { ...settings, paused: !settings.paused };
+    await handleSaveSettings(next);
+    showToast(next.paused ? '已暂停剪贴板监听' : '已恢复剪贴板监听');
+  };
+
+  // Global keyboard-first navigation (macOS Paste style)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (settingsOpen || addingBoard || editingBoard) {
+        if (e.key === 'Escape') {
+          setSettingsOpen(false);
+          setAddingBoard(false);
+          setEditingBoard(null);
+        }
+        return;
+      }
+
+      if (quickLookItem) {
+        if (e.key === 'Escape' || e.key === ' ') {
+          e.preventDefault();
+          setQuickLookItem(null);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          const nextIdx = Math.max(0, selectedIndex - 1);
+          setSelectedIndex(nextIdx);
+          if (items[nextIdx]) setQuickLookItem(items[nextIdx]);
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          const nextIdx = Math.min(items.length - 1, selectedIndex + 1);
+          setSelectedIndex(nextIdx);
+          if (items[nextIdx]) setQuickLookItem(items[nextIdx]);
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          void handlePaste(quickLookItem, e.shiftKey);
+          setQuickLookItem(null);
+        }
+        return;
+      }
+
+      const activeEl = document.activeElement;
+      const inInput =
+        activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement;
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (query) {
+          setQuery('');
+        } else {
+          void hideShelf();
+        }
+        return;
+      }
+
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setSelectedIndex((prev) => Math.min(prev + 1, Math.max(0, items.length - 1)));
+        return;
+      }
+
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setSelectedIndex((prev) => Math.max(prev - 1, 0));
+        return;
+      }
+
+      if (items[selectedIndex] && matchesShortcut(e, settings.plainTextShortcut)) {
+        e.preventDefault();
+        void handlePaste(items[selectedIndex], true);
+        return;
+      }
+
+      if (e.key === 'Enter' && items[selectedIndex]) {
+        e.preventDefault();
+        void handlePaste(items[selectedIndex], e.shiftKey);
+        return;
+      }
+
+      if (e.altKey && e.key >= '1' && e.key <= '9') {
+        const idx = Number(e.key) - 1;
+        if (items[idx]) {
+          e.preventDefault();
+          void handlePaste(items[idx], e.shiftKey);
+        }
+        return;
+      }
+
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const tabIds: (number | null)[] = [null, ...pinboards.map((p) => p.id)];
+        const currIdx = tabIds.indexOf(activePinboardId);
+        const nextIdx = e.shiftKey
+          ? (currIdx - 1 + tabIds.length) % tabIds.length
+          : (currIdx + 1) % tabIds.length;
+        setActivePinboardId(tabIds[nextIdx]);
+        setSelectedIndex(0);
+        return;
+      }
+
+      if (!inInput && items[selectedIndex] && matchesShortcut(e, settings.quickLookShortcut)) {
+        e.preventDefault();
+        handleOpenQuickLook(items[selectedIndex]);
+        return;
+      }
+
+      if (!inInput && e.key === 'Delete' && items[selectedIndex]) {
+        e.preventDefault();
+        void handleDelete(items[selectedIndex].id);
+        return;
+      }
+
+      if (!inInput && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1) {
+        searchInputRef.current?.focus();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    items,
+    selectedIndex,
+    pinboards,
+    activePinboardId,
+    query,
+    quickLookItem,
+    settingsOpen,
+    addingBoard,
+    editingBoard,
+    settings.plainTextShortcut,
+    settings.quickLookShortcut,
+    handlePaste,
+    handleDelete,
+    handleOpenQuickLook,
+  ]);
+
+  const handleShelfWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (!shelfRef.current) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      shelfRef.current.scrollLeft += e.deltaY * 1.1;
+    }
+  };
+
+  const handleShelfScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    setScrollLeft(e.currentTarget.scrollLeft);
+  };
+
+  const visibleCards = useMemo(() => {
+    if (endIdx < startIdx) return [];
+    return items.slice(startIdx, endIdx + 1);
+  }, [items, startIdx, endIdx]);
+
+  const shelfContent = (
+    <div
+      style={{
+        backgroundColor: 'var(--shelf-bg)',
+        borderTopColor: 'var(--shelf-border)',
+        height: inTauri ? undefined : `${settings.shelfHeight || 340}px`,
+      }}
+      className={[
+        'animate-shelf-in relative flex w-full flex-col border-t backdrop-blur-2xl',
+        inTauri ? 'h-screen' : '',
+      ].join(' ')}
+    >
+      {/* Top-edge Drag Handle to resize shelf height live */}
+      <div
+        title="拖拽边缘可自由调整面板高度"
+        onMouseDown={handleStartTopResize}
+        className="group/resize absolute inset-x-0 top-0 z-30 flex h-2 cursor-ns-resize items-center justify-center"
+      >
+        <span className="h-1 w-10 rounded-full bg-slate-400/0 transition-colors group-hover/resize:bg-blue-500/70" />
+      </div>
+      {/* Top Bar: Search + Pinboards (Drop Zones) + Controls */}
+      <header className="flex h-[52px] shrink-0 items-center justify-between gap-3 px-4">
+        {/* Left: Instant Search + Type Filter */}
+        <div className="flex items-center gap-2">
+          <div className="relative flex items-center">
+            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setSelectedIndex(0);
+              }}
+              placeholder="直接输入即搜索..."
+              className="h-8 w-40 rounded-xl border border-slate-900/8 bg-white/75 pr-7 pl-8 text-xs text-slate-800 placeholder-slate-400 transition-all outline-none focus:w-52 focus:border-blue-500/60 focus:bg-white dark:border-white/10 dark:bg-white/[0.07] dark:text-slate-100 dark:placeholder-slate-500 dark:focus:bg-white/[0.12]"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="absolute right-2 rounded p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+
+          <div className="hidden items-center rounded-xl bg-slate-900/[0.05] p-0.5 lg:flex dark:bg-white/[0.06]">
+            {TYPE_FILTERS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => {
+                  setActiveType(f.id);
+                  setSelectedIndex(0);
+                }}
+                className={[
+                  'rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
+                  activeType === f.id
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-white/15 dark:text-white'
+                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
+                ].join(' ')}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Center: macOS Paste Pinboards (also Drag & Drop Targets) */}
+        <nav className="flex min-w-0 items-center gap-1 overflow-x-auto py-1">
+          <button
+            type="button"
+            onClick={() => {
+              setActivePinboardId(null);
+              setSelectedIndex(0);
+            }}
+            className={[
+              'shrink-0 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all',
+              activePinboardId === null
+                ? 'bg-slate-900 text-white shadow-xs dark:bg-white dark:text-slate-900'
+                : 'text-slate-600 hover:bg-slate-900/6 dark:text-slate-300 dark:hover:bg-white/8',
+            ].join(' ')}
+          >
+            剪贴板历史
+          </button>
+
+          {pinboards.map((pb) => {
+            const active = activePinboardId === pb.id;
+            const isDropOver = dragOverBoardId === pb.id;
+            return (
+              <button
+                key={pb.id}
+                type="button"
+                draggable
+                title="右键编辑或删除 · 拖拽可调整顺序"
+                onClick={() => {
+                  setActivePinboardId(pb.id);
+                  setSelectedIndex(0);
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setContextMenu(null);
+                  setBoardContextMenu({ x: e.clientX, y: e.clientY, board: pb });
+                }}
+                onDragStart={(e) => {
+                  setDraggingBoardId(pb.id);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData(DRAG_BOARD_MIME, String(pb.id));
+                }}
+                onDragEnd={() => {
+                  setDraggingBoardId(null);
+                  setDragOverBoardId(null);
+                }}
+                onDragOver={(e) => {
+                  if (draggingItemId === null && draggingBoardId === null) return;
+                  if (draggingBoardId === pb.id) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = draggingBoardId !== null ? 'move' : 'copy';
+                  setDragOverBoardId(pb.id);
+                }}
+                onDragLeave={() => {
+                  setDragOverBoardId((prev) => (prev === pb.id ? null : prev));
+                }}
+                onDrop={(e) => void handleDropOnPinboard(pb, e)}
+                className={[
+                  'flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition-all',
+                  draggingBoardId === pb.id ? 'opacity-45' : '',
+                  isDropOver
+                    ? 'scale-105 bg-blue-500 text-white ring-2 ring-blue-400 ring-offset-1 dark:ring-offset-zinc-900'
+                    : active
+                      ? 'bg-slate-900 text-white shadow-xs dark:bg-white dark:text-slate-900'
+                      : draggingItemId !== null
+                        ? 'border border-dashed border-slate-400/50 text-slate-600 dark:text-slate-300'
+                        : 'text-slate-600 hover:bg-slate-900/6 dark:text-slate-300 dark:hover:bg-white/8',
+                ].join(' ')}
+              >
+                <span
+                  style={{ backgroundColor: isDropOver ? '#FFFFFF' : pb.color }}
+                  className="h-2 w-2 rounded-full"
+                />
+                <span>{pb.name}</span>
+                {pb.itemCount > 0 && (
+                  <span className="text-[10px] opacity-65">{pb.itemCount}</span>
+                )}
+              </button>
+            );
+          })}
+
+          <div className="relative">
+            <button
+              type="button"
+              title="新建固定看板"
+              onClick={() => setAddingBoard((v) => !v)}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-900/8 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+
+            {addingBoard && (
+              <form
+                onSubmit={handleCreateBoard}
+                className="fixed top-14 right-6 z-40 w-60 rounded-2xl border border-slate-900/10 bg-white/95 p-3 shadow-2xl backdrop-blur-2xl dark:border-white/12 dark:bg-zinc-900/95"
+              >
+                <div className="mb-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  新建固定看板
+                </div>
+                <input
+                  autoFocus
+                  type="text"
+                  value={newBoardName}
+                  onChange={(e) => setNewBoardName(e.target.value)}
+                  placeholder="看板名称（如：常用命令）"
+                  className="mb-2.5 w-full rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-blue-500 dark:border-white/12 dark:bg-zinc-800 dark:text-white"
+                />
+                <div className="mb-3 flex items-center gap-2">
+                  {BOARD_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setNewBoardColor(c)}
+                      style={{ backgroundColor: c }}
+                      className={[
+                        'h-5 w-5 rounded-full transition-transform',
+                        newBoardColor === c ? 'scale-115 ring-2 ring-blue-500 ring-offset-2 dark:ring-offset-zinc-900' : '',
+                      ].join(' ')}
+                    />
+                  ))}
+                </div>
+                <div className="flex justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setAddingBoard(false)}
+                    className="rounded-lg px-2.5 py-1 text-[11px] text-slate-500 hover:bg-slate-900/6 dark:hover:bg-white/10"
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-blue-500 px-3 py-1 text-[11px] font-semibold text-white hover:bg-blue-600"
+                  >
+                    创建
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </nav>
+
+        {/* Right: Paste Stack (Drop Target) + Pause + Theme + Settings */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {(stackIds.length > 0 || draggingItemId !== null) && (
+            <button
+              type="button"
+              onClick={handlePasteNextFromStack}
+              onDragOver={(e) => {
+                if (draggingItemId === null) return;
+                e.preventDefault();
+                setDragOverStack(true);
+              }}
+              onDragLeave={() => setDragOverStack(false)}
+              onDrop={handleDropOnStack}
+              className={[
+                'flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition-all',
+                dragOverStack
+                  ? 'scale-105 bg-emerald-500 text-white ring-2 ring-emerald-400'
+                  : stackIds.length > 0
+                    ? 'bg-blue-500 text-white shadow-sm hover:bg-blue-600'
+                    : 'border border-dashed border-blue-400/70 bg-blue-500/10 text-blue-500 dark:text-blue-400',
+              ].join(' ')}
+            >
+              <Layers className="h-3.5 w-3.5" />
+              {stackIds.length > 0 ? `粘贴下一条 (${stackIds.length})` : '拖入连续队列'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            title={settings.paused ? '已暂停监听，点击恢复' : '暂停剪贴板监听'}
+            onClick={handleTogglePause}
+            className={[
+              'flex h-8 w-8 items-center justify-center rounded-xl transition-colors',
+              settings.paused
+                ? 'bg-amber-500/15 text-amber-500'
+                : 'text-slate-500 hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10',
+            ].join(' ')}
+          >
+            {settings.paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+          </button>
+
+          <button
+            type="button"
+            title="切换浅色 / 暗黑模式"
+            onClick={handleToggleThemeQuick}
+            className="flex h-8 w-8 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10"
+          >
+            <Sun className="hidden h-4 w-4 dark:block" />
+            <Moon className="block h-4 w-4 dark:hidden" />
+          </button>
+
+          <button
+            type="button"
+            title="偏好设置"
+            onClick={() => {
+              if (inTauri) {
+                void openSettings();
+              } else {
+                setSettingsOpen(true);
+              }
+            }}
+            className="flex h-8 w-8 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10"
+          >
+            <Settings className="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Horizontal Virtualized Card Shelf */}
+      <main
+        ref={shelfRef}
+        onWheel={handleShelfWheel}
+        onScroll={handleShelfScroll}
+        role="listbox"
+        aria-label="剪贴板历史卡片流"
+        className="shelf-scroll relative flex-1 overflow-x-auto overflow-y-hidden px-4 pt-2 pb-2"
+      >
+        {items.length === 0 ? (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-center text-slate-400 dark:text-slate-500">
+            <p className="text-sm font-medium">没有匹配的剪贴板记录</p>
+            <p className="text-xs">复制任意文本、代码、图片、链接、颜色或文件，将自动出现在这里</p>
+          </div>
+        ) : (
+          <div
+            style={{ width: `${totalWidth}px` }}
+            className="relative h-full"
+          >
+            {visibleCards.map((item, offset) => {
+              const index = startIdx + offset;
+              return (
+                <div
+                  key={item.id}
+                  style={{
+                    transform: `translate3d(${index * cardStride}px, 0, 0)`,
+                  }}
+                  className="absolute inset-y-0.5 left-0 will-change-transform"
+                >
+                  <ClipboardCard
+                    item={item}
+                    index={index}
+                    cardWidth={cardWidth}
+                    colorMode={settings.cardColorMode || 'app'}
+                    selected={index === selectedIndex}
+                    inStackIndex={stackIds.indexOf(item.id)}
+                    pinboards={pinboards}
+                    isDragging={draggingItemId === item.id}
+                    dropIndicator={dropTarget?.itemId === item.id ? dropTarget.position : null}
+                    canReorder={activePinboardId !== null}
+                    onSelect={() => setSelectedIndex(index)}
+                    onPaste={(plain) => void handlePaste(item, plain)}
+                    onQuickLook={() => handleOpenQuickLook(item)}
+                    onDelete={() => void handleDelete(item.id)}
+                    onTogglePinboard={(pid) => void handleTogglePinboard(item.id, pid)}
+                    onToggleStack={() => handleToggleStack(item.id)}
+                    onDragStartCard={(e) => handleCardDragStart(item, e)}
+                    onDragEndCard={handleCardDragEnd}
+                    onDragOverCard={(e) => handleDragOverCard(item, e)}
+                    onDragLeaveCard={() =>
+                      setDropTarget((prev) => (prev?.itemId === item.id ? null : prev))
+                    }
+                    onDropOnCard={(e) => void handleDropOnCard(item, e)}
+                    onContextMenuCard={(e) => {
+                      e.preventDefault();
+                      setSelectedIndex(index);
+                      setContextMenu({ x: e.clientX, y: e.clientY, item });
+                    }}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </main>
+
+      {/* Subtle Keyboard & Drag Legend Bar */}
+      <footer className="flex h-[26px] shrink-0 items-center justify-between px-4 text-[10.5px] text-slate-400 dark:text-slate-500">
+        <div className="flex items-center gap-3">
+          <span>← → 选择</span>
+          <span>Enter 粘贴</span>
+          <span>{settings.plainTextShortcut || 'Shift+Enter'} 纯文本</span>
+          <span>{settings.quickLookShortcut || 'Space'} 预览</span>
+          <span>
+            {activePinboardId !== null ? '拖拽卡片可排序或跨看板归类' : '拖拽卡片到看板可快速收藏'}
+          </span>
+        </div>
+        <div>
+          已加载 {items.length} 条 · DOM 仅渲染 {visibleCards.length} 张
+        </div>
+      </footer>
+
+      {/* Floating Toast */}
+      {toast && (
+        <div className="pointer-events-none fixed bottom-9 left-1/2 z-50 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-slate-900/90 px-3.5 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur-md dark:bg-white/90 dark:text-slate-900">
+          <Check className="h-3.5 w-3.5 text-emerald-400 dark:text-emerald-600" />
+          {toast}
+        </div>
+      )}
+
+      {/* Pinboard Right-click Menu */}
+      {boardContextMenu && (
+        <div
+          onClick={() => setBoardContextMenu(null)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setBoardContextMenu(null);
+          }}
+          className="fixed inset-0 z-50"
+        >
+          <div
+            style={{
+              left: Math.max(8, Math.min(boardContextMenu.x, window.innerWidth - 188)),
+              top: Math.max(8, Math.min(boardContextMenu.y, window.innerHeight - 160)),
+              width: 180,
+            }}
+            onClick={(e) => e.stopPropagation()}
+            className="fixed rounded-xl border border-slate-900/12 bg-white/95 p-1.5 text-xs text-slate-700 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/95 dark:text-slate-200"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setEditingBoard({
+                  id: boardContextMenu.board.id,
+                  name: boardContextMenu.board.name,
+                  color: boardContextMenu.board.color,
+                });
+                setBoardContextMenu(null);
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-blue-500 hover:text-white"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              编辑名称与颜色
+            </button>
+
+            <button
+              type="button"
+              disabled={pinboards.findIndex((b) => b.id === boardContextMenu.board.id) <= 0}
+              onClick={() => void handleMoveBoard(boardContextMenu.board.id, -1)}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-slate-900/6 disabled:opacity-35 dark:hover:bg-white/10"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              向左移动
+            </button>
+
+            <button
+              type="button"
+              disabled={
+                pinboards.findIndex((b) => b.id === boardContextMenu.board.id) >=
+                pinboards.length - 1
+              }
+              onClick={() => void handleMoveBoard(boardContextMenu.board.id, 1)}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-slate-900/6 disabled:opacity-35 dark:hover:bg-white/10"
+            >
+              <ArrowRight className="h-3.5 w-3.5" />
+              向右移动
+            </button>
+
+            <div className="my-1 border-t border-slate-900/8 dark:border-white/10" />
+            <button
+              type="button"
+              onClick={() => void handleDeleteBoard(boardContextMenu.board)}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-red-500 transition-colors hover:bg-red-500/12"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              删除看板
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Pinboard Popover */}
+      {editingBoard && (
+        <div
+          onClick={() => setEditingBoard(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-[2px]"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleSaveEditBoard}
+            className="w-72 rounded-2xl border border-slate-900/12 bg-white/95 p-4 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/95"
+          >
+            <div className="mb-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+              编辑固定看板
+            </div>
+            <input
+              autoFocus
+              type="text"
+              value={editingBoard.name}
+              onChange={(e) => setEditingBoard({ ...editingBoard, name: e.target.value })}
+              placeholder="输入看板名称"
+              className="mb-3 w-full rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-blue-500 dark:border-white/12 dark:bg-zinc-800 dark:text-white"
+            />
+            <div className="mb-3.5 flex flex-wrap items-center gap-2">
+              {BOARD_COLORS.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setEditingBoard({ ...editingBoard, color: c })}
+                  style={{ backgroundColor: c }}
+                  className={[
+                    'h-5 w-5 rounded-full transition-transform',
+                    editingBoard.color === c
+                      ? 'scale-115 ring-2 ring-blue-500 ring-offset-2 dark:ring-offset-zinc-900'
+                      : '',
+                  ].join(' ')}
+                />
+              ))}
+            </div>
+            <div className="flex justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={() => setEditingBoard(null)}
+                className="rounded-lg px-3 py-1.5 text-[11px] text-slate-500 hover:bg-slate-900/6 dark:hover:bg-white/10"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-blue-500 px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-600"
+              >
+                保存修改
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Right-click Context Menu */}
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          item={contextMenu.item}
+          pinboards={pinboards}
+          inStack={stackIds.includes(contextMenu.item.id)}
+          onClose={() => setContextMenu(null)}
+          onPaste={(plain) => void handlePaste(contextMenu.item, plain, true)}
+          onCopyOnly={() => void handlePaste(contextMenu.item, false, false)}
+          onQuickLook={() => handleOpenQuickLook(contextMenu.item)}
+          onToggleStack={() => handleToggleStack(contextMenu.item.id)}
+          onTogglePinboard={(pid) => void handleTogglePinboard(contextMenu.item.id, pid)}
+          onDelete={() => void handleDelete(contextMenu.item.id)}
+        />
+      )}
+
+      {/* QuickLook Modal (Browser Preview Fallback; Tauri uses independent floating window) */}
+      <QuickLookModal
+        item={quickLookItem}
+        onClose={() => setQuickLookItem(null)}
+        onPaste={(it, plain) => void handlePaste(it, plain)}
+      />
+
+      {/* Settings Modal */}
+      <SettingsModal
+        open={settingsOpen}
+        settings={settings}
+        onClose={() => setSettingsOpen(false)}
+        onSave={(next) => void handleSaveSettings(next)}
+        onClearUnpinned={async () => {
+          await clearUnpinned();
+          await refreshData();
+          setSettingsOpen(false);
+          showToast('已清空未收藏的历史记录');
+        }}
+      />
+    </div>
+  );
+
+  if (inTauri) {
+    return shelfContent;
+  }
+
+  return (
+    <div className="relative flex h-screen w-screen flex-col justify-end bg-gradient-to-br from-slate-200 via-indigo-100 to-sky-100 transition-colors duration-300 dark:from-zinc-950 dark:via-slate-900 dark:to-indigo-950">
+      <div className="pointer-events-none absolute inset-x-0 top-10 flex flex-col items-center gap-2 px-6 text-center">
+        <span className="rounded-full border border-slate-900/10 bg-white/60 px-3 py-1 text-[11px] font-semibold tracking-wide text-slate-600 backdrop-blur-md dark:border-white/10 dark:bg-white/8 dark:text-slate-300">
+          LikePaste v1.0.0 · UI 交互预览模式（参考 macOS Paste）
+        </span>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-800 dark:text-white">
+          底部横向卡片流 · 卡片拖拽归类/排序 · 虚拟滚动低内存
+        </h1>
+        <p className="max-w-xl text-xs text-slate-500 dark:text-slate-400">
+          试试把卡片直接拖到顶部的「常用代码 / 工作模板 / 设计色板」或「拖入连续队列」，或在看板内左右拖拽卡片排序！
+        </p>
+      </div>
+      {shelfContent}
+    </div>
+  );
+}
+
+export default App;

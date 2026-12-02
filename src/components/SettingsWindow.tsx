@@ -1,0 +1,635 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Check,
+  Keyboard,
+  Maximize2,
+  Monitor,
+  Moon,
+  Power,
+  RotateCcw,
+  Shield,
+  Sliders,
+  Sun,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  clearUnpinned,
+  closeSettings,
+  getSettings,
+  saveSettings,
+  subscribeSettingsUpdated,
+} from '../lib/api';
+import { ShortcutInput } from './ShortcutInput';
+import type { AppSettings, ThemeMode } from '../types';
+
+type TabId = 'general' | 'layout' | 'shortcuts' | 'privacy';
+
+const SIZE_PRESETS = [
+  {
+    id: 'compact',
+    label: '紧凑小屏',
+    desc: '高 280 · 卡片 220',
+    shelfHeight: 280,
+    shelfWidthPercent: 100,
+    cardWidth: 220,
+    quickLookWidth: 640,
+    quickLookHeight: 440,
+  },
+  {
+    id: 'standard',
+    label: '标准均衡',
+    desc: '高 340 · 卡片 252',
+    shelfHeight: 340,
+    shelfWidthPercent: 100,
+    cardWidth: 252,
+    quickLookWidth: 760,
+    quickLookHeight: 520,
+  },
+  {
+    id: 'large',
+    label: '宽大高分',
+    desc: '高 420 · 卡片 300',
+    shelfHeight: 420,
+    shelfWidthPercent: 88,
+    cardWidth: 300,
+    quickLookWidth: 920,
+    quickLookHeight: 640,
+  },
+] as const;
+
+const DEFAULT_SHORTCUTS = {
+  shortcut: 'Alt+V',
+  pasteNextShortcut: 'Ctrl+Shift+V',
+  pauseShortcut: '',
+  plainTextShortcut: 'Shift+Enter',
+  quickLookShortcut: 'Space',
+};
+
+export const SettingsWindow: React.FC = () => {
+  const [tab, setTab] = useState<TabId>('general');
+  const [draft, setDraft] = useState<AppSettings>({
+    theme: 'dark',
+    cardColorMode: 'app',
+    ...DEFAULT_SHORTCUTS,
+    launchAtStartup: false,
+    shelfHeight: 340,
+    shelfWidthPercent: 100,
+    cardWidth: 252,
+    quickLookWidth: 760,
+    quickLookHeight: 520,
+    maxHistory: 500,
+    plainTextDefault: false,
+    ignoreApps: ['1password.exe', 'bitwarden.exe', 'keepass.exe', 'keepassxc.exe'],
+    paused: false,
+  });
+  const [ignoreInput, setIgnoreInput] = useState('');
+  const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    const applyTheme = (mode: ThemeMode) => {
+      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const isDark = mode === 'dark' || (mode === 'system' && prefersDark);
+      document.documentElement.classList.toggle('dark', isDark);
+    };
+    applyTheme(draft.theme);
+  }, [draft.theme]);
+
+  useEffect(() => {
+    void getSettings().then((s) => {
+      setDraft(s);
+      setIgnoreInput(s.ignoreApps.join(', '));
+    });
+
+    let unlisten: (() => void) | undefined;
+    void subscribeSettingsUpdated((s) => {
+      setDraft(s);
+      setIgnoreInput(s.ignoreApps.join(', '));
+    }).then((fn) => {
+      unlisten = fn;
+    });
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        void closeSettings();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      unlisten?.();
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!statusMsg) return;
+    const t = window.setTimeout(() => setStatusMsg(null), 2600);
+    return () => window.clearTimeout(t);
+  }, [statusMsg]);
+
+  const persist = async (next: AppSettings, successText = '设置已保存并立即生效') => {
+    setDraft(next);
+    try {
+      await saveSettings(next);
+      setStatusMsg({ type: 'ok', text: successText });
+    } catch (err) {
+      setStatusMsg({ type: 'err', text: String(err) });
+    }
+  };
+
+  const handleSaveAll = async () => {
+    const apps = ignoreInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    await persist({ ...draft, ignoreApps: apps });
+  };
+
+  const handleResetShortcuts = async () => {
+    await persist({ ...draft, ...DEFAULT_SHORTCUTS }, '已恢复默认快捷键');
+  };
+
+  return (
+    <div className="flex h-screen w-screen flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white/94 text-slate-800 shadow-2xl backdrop-blur-2xl dark:border-white/12 dark:bg-zinc-900/94 dark:text-slate-100">
+      {/* Draggable Titlebar */}
+      <header
+        data-tauri-drag-region
+        className="flex h-12 shrink-0 cursor-move items-center justify-between border-b border-slate-900/8 px-4 dark:border-white/10"
+      >
+        <div className="pointer-events-none flex items-center gap-2">
+          <Sliders className="h-4 w-4 text-blue-500" />
+          <span className="text-sm font-semibold">LikePaste · 偏好设置</span>
+          <span className="rounded-md bg-blue-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+            v1.0.0
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => void closeSettings()}
+          className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-900/6 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </header>
+
+      {/* Segmented Navigation Tabs */}
+      <div className="flex shrink-0 items-center gap-1 border-b border-slate-900/8 px-4 py-2.5 dark:border-white/10">
+        {(
+          [
+            { id: 'general', label: '通用与外观', Icon: Sliders },
+            { id: 'layout', label: '窗口与尺寸', Icon: Maximize2 },
+            { id: 'shortcuts', label: '快捷键', Icon: Keyboard },
+            { id: 'privacy', label: '隐私与存储', Icon: Shield },
+          ] as const
+        ).map(({ id, label, Icon }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setTab(id)}
+            className={[
+              'flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition-colors',
+              tab === id
+                ? 'bg-blue-500 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-900/6 dark:text-slate-300 dark:hover:bg-white/10',
+            ].join(' ')}
+          >
+            <Icon className="h-3.5 w-3.5" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* Main Content */}
+      <main className="flex-1 space-y-5 overflow-y-auto p-5 text-xs">
+        {tab === 'general' && (
+          <>
+            {/* Theme */}
+            <div className="space-y-2">
+              <div className="font-semibold text-slate-600 dark:text-slate-300">外观主题</div>
+              <div className="grid grid-cols-3 gap-2.5">
+                {(
+                  [
+                    { id: 'system', label: '跟随系统', Icon: Monitor },
+                    { id: 'light', label: '浅色模式', Icon: Sun },
+                    { id: 'dark', label: '暗黑模式', Icon: Moon },
+                  ] as const
+                ).map(({ id, label, Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => void persist({ ...draft, theme: id })}
+                    className={[
+                      'flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 font-medium transition-colors',
+                      draft.theme === id
+                        ? 'border-blue-500 bg-blue-500/10 text-blue-600 dark:text-blue-400'
+                        : 'border-slate-900/10 hover:bg-slate-900/5 dark:border-white/10 dark:hover:bg-white/6',
+                    ].join(' ')}
+                  >
+                    <Icon className="h-4 w-4" />
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Card Color Mode */}
+            <div className="space-y-2">
+              <div className="font-semibold text-slate-600 dark:text-slate-300">
+                卡片顶部配色逻辑
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                {(
+                  [
+                    {
+                      id: 'app',
+                      label: '按来源应用主色（推荐）',
+                      desc: '自动提取软件真实图标主色，还原 macOS Paste',
+                    },
+                    {
+                      id: 'type',
+                      label: '按内容类型配色',
+                      desc: '文本/代码/链接/图片/文件使用统一类型色',
+                    },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() =>
+                      void persist(
+                        { ...draft, cardColorMode: opt.id },
+                        `已切换为「${opt.label}」`
+                      )
+                    }
+                    className={[
+                      'flex flex-col items-start gap-0.5 rounded-xl border px-3 py-2.5 text-left transition-colors',
+                      draft.cardColorMode === opt.id
+                        ? 'border-blue-500 bg-blue-500/10 text-blue-600 dark:text-blue-400'
+                        : 'border-slate-900/10 hover:bg-slate-900/5 dark:border-white/10 dark:hover:bg-white/6',
+                    ].join(' ')}
+                  >
+                    <span className="font-semibold">{opt.label}</span>
+                    <span className="text-[10.5px] opacity-70">{opt.desc}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Launch at Startup */}
+            <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+              <div className="flex items-center gap-3">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-500">
+                  <Power className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="font-semibold text-slate-800 dark:text-slate-100">
+                    开机自动启动
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    登录 Windows 时自动在后台静默启动并监听剪贴板
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={draft.launchAtStartup}
+                onClick={() =>
+                  void persist(
+                    { ...draft, launchAtStartup: !draft.launchAtStartup },
+                    !draft.launchAtStartup ? '已开启开机自动启动' : '已关闭开机自动启动'
+                  )
+                }
+                className={[
+                  'relative h-6 w-11 shrink-0 rounded-full transition-colors',
+                  draft.launchAtStartup ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+                ].join(' ')}
+              >
+                <span
+                  className={[
+                    'block h-5 w-5 rounded-full bg-white shadow transition-transform',
+                    draft.launchAtStartup ? 'translate-x-5.5' : 'translate-x-0.5',
+                  ].join(' ')}
+                />
+              </button>
+            </div>
+
+            {/* Default Plain Text */}
+            <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+              <div>
+                <div className="font-semibold text-slate-800 dark:text-slate-100">
+                  默认以纯文本粘贴
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  双击或按 Enter 粘贴时自动去除富文本格式
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={draft.plainTextDefault}
+                onClick={() =>
+                  void persist({ ...draft, plainTextDefault: !draft.plainTextDefault })
+                }
+                className={[
+                  'relative h-6 w-11 shrink-0 rounded-full transition-colors',
+                  draft.plainTextDefault ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+                ].join(' ')}
+              >
+                <span
+                  className={[
+                    'block h-5 w-5 rounded-full bg-white shadow transition-transform',
+                    draft.plainTextDefault ? 'translate-x-5.5' : 'translate-x-0.5',
+                  ].join(' ')}
+                />
+              </button>
+            </div>
+          </>
+        )}
+
+        {tab === 'layout' && (
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <div className="font-semibold text-slate-600 dark:text-slate-300">
+                一键尺寸预设
+              </div>
+              <div className="grid grid-cols-3 gap-2.5">
+                {SIZE_PRESETS.map((p) => {
+                  const active =
+                    draft.shelfHeight === p.shelfHeight &&
+                    draft.cardWidth === p.cardWidth &&
+                    draft.shelfWidthPercent === p.shelfWidthPercent;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() =>
+                        void persist(
+                          {
+                            ...draft,
+                            shelfHeight: p.shelfHeight,
+                            shelfWidthPercent: p.shelfWidthPercent,
+                            cardWidth: p.cardWidth,
+                            quickLookWidth: p.quickLookWidth,
+                            quickLookHeight: p.quickLookHeight,
+                          },
+                          `已切换至「${p.label}」布局`
+                        )
+                      }
+                      className={[
+                        'flex flex-col items-start gap-0.5 rounded-xl border px-3 py-2.5 text-left transition-colors',
+                        active
+                          ? 'border-blue-500 bg-blue-500/10 text-blue-600 dark:text-blue-400'
+                          : 'border-slate-900/10 hover:bg-slate-900/5 dark:border-white/10 dark:hover:bg-white/6',
+                      ].join(' ')}
+                    >
+                      <span className="font-semibold">{p.label}</span>
+                      <span className="text-[10.5px] opacity-70">{p.desc}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-3 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                提示：也可以直接用鼠标**拖拽底部面板的顶部边缘**实时调整高度
+              </div>
+
+              {[
+                {
+                  key: 'shelfHeight' as const,
+                  label: '底部面板高度',
+                  min: 240,
+                  max: 540,
+                  step: 10,
+                  unit: 'px',
+                },
+                {
+                  key: 'shelfWidthPercent' as const,
+                  label: '底部面板宽度占比（宽屏推荐 75%~90%）',
+                  min: 55,
+                  max: 100,
+                  step: 5,
+                  unit: '%',
+                },
+                {
+                  key: 'cardWidth' as const,
+                  label: '单张卡片宽度',
+                  min: 200,
+                  max: 360,
+                  step: 4,
+                  unit: 'px',
+                },
+                {
+                  key: 'quickLookWidth' as const,
+                  label: '独立预览窗口宽度',
+                  min: 480,
+                  max: 1280,
+                  step: 20,
+                  unit: 'px',
+                },
+                {
+                  key: 'quickLookHeight' as const,
+                  label: '独立预览窗口高度',
+                  min: 340,
+                  max: 880,
+                  step: 20,
+                  unit: 'px',
+                },
+              ].map((s) => (
+                <div key={s.key} className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium text-slate-700 dark:text-slate-200">
+                      {s.label}
+                    </span>
+                    <span className="rounded-md bg-slate-900/6 px-2 py-0.5 font-mono text-[11px] font-semibold text-blue-600 dark:bg-white/10 dark:text-blue-400">
+                      {draft[s.key]} {s.unit}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={s.min}
+                    max={s.max}
+                    step={s.step}
+                    value={draft[s.key]}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setDraft((prev) => ({ ...prev, [s.key]: val }));
+                    }}
+                    onMouseUp={() => void persist(draft, '窗口尺寸已实时更新')}
+                    onTouchEnd={() => void persist(draft, '窗口尺寸已实时更新')}
+                    className="h-1.5 w-full cursor-pointer accent-blue-500"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {tab === 'shortcuts' && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                点击输入框后直接按下想要的组合键即可录制，点击右下角「保存」立即热生效
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleResetShortcuts()}
+                className="flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-blue-500 hover:bg-blue-500/10"
+              >
+                <RotateCcw className="h-3 w-3" />
+                恢复默认
+              </button>
+            </div>
+
+            {[
+              {
+                key: 'shortcut' as const,
+                title: '呼出 / 隐藏剪贴板',
+                desc: '全局快捷键，在任意窗口呼出底部卡片流',
+                allowEmpty: false,
+              },
+              {
+                key: 'pasteNextShortcut' as const,
+                title: '连续粘贴下一条 (Paste Stack)',
+                desc: '全局快捷键，直接按队列顺序粘贴下一条记录',
+                allowEmpty: true,
+              },
+              {
+                key: 'pauseShortcut' as const,
+                title: '暂停 / 恢复剪贴板监听',
+                desc: '全局快捷键（留空表示不启用）',
+                allowEmpty: true,
+              },
+              {
+                key: 'plainTextShortcut' as const,
+                title: '纯文本粘贴（面板内）',
+                desc: '选中卡片后按此快捷键剥离格式粘贴',
+                allowEmpty: false,
+              },
+              {
+                key: 'quickLookShortcut' as const,
+                title: '独立大窗预览（面板内）',
+                desc: '选中卡片后按此快捷键弹出居中预览窗口',
+                allowEmpty: false,
+              },
+            ].map((row) => (
+              <div
+                key={row.key}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] px-3.5 py-2.5 dark:border-white/10 dark:bg-white/[0.03]"
+              >
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-800 dark:text-slate-100">
+                    {row.title}
+                  </div>
+                  <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                    {row.desc}
+                  </div>
+                </div>
+                <ShortcutInput
+                  value={draft[row.key]}
+                  allowEmpty={row.allowEmpty}
+                  placeholder={row.allowEmpty ? '未设置' : '点击录制'}
+                  onChange={(val) => setDraft((prev) => ({ ...prev, [row.key]: val }))}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+
+        {tab === 'privacy' && (
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="font-semibold text-slate-700 dark:text-slate-200">
+                最大保留历史条数（不含已收藏到看板的记录）
+              </label>
+              <input
+                type="number"
+                min={50}
+                max={5000}
+                value={draft.maxHistory}
+                onChange={(e) =>
+                  setDraft({ ...draft, maxHistory: Math.max(50, Number(e.target.value) || 500) })
+                }
+                className="w-36 rounded-xl border border-slate-900/12 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-blue-500 dark:border-white/12 dark:bg-zinc-800"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200">
+                <Shield className="h-3.5 w-3.5 text-emerald-500" />
+                隐私忽略应用进程（逗号分隔）
+              </label>
+              <textarea
+                rows={3}
+                value={ignoreInput}
+                onChange={(e) => setIgnoreInput(e.target.value)}
+                placeholder="1password.exe, bitwarden.exe, keepass.exe"
+                className="w-full rounded-xl border border-slate-900/12 bg-white p-2.5 font-mono text-[11.5px] outline-none focus:border-blue-500 dark:border-white/12 dark:bg-zinc-800"
+              />
+              <p className="text-[11px] text-slate-400">
+                来自这些进程的复制内容将被自动跳过，不入库、不留痕。
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between rounded-2xl border border-red-500/25 bg-red-500/6 px-4 py-3">
+              <div>
+                <div className="font-semibold text-red-600 dark:text-red-400">
+                  清空未收藏的剪贴板历史
+                </div>
+                <div className="text-[11px] text-red-500/80">
+                  同时清理对应未收藏的磁盘缓存图片，不影响固定看板内容
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  await clearUnpinned();
+                  setStatusMsg({ type: 'ok', text: '已清空未收藏的历史记录' });
+                }}
+                className="flex shrink-0 items-center gap-1.5 rounded-xl bg-red-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-600"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                立即清空
+              </button>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Footer */}
+      <footer className="flex h-13 shrink-0 items-center justify-between border-t border-slate-900/8 px-4 dark:border-white/10">
+        <div className="min-w-0 text-[11px]">
+          {statusMsg && (
+            <span
+              className={[
+                'flex items-center gap-1 font-medium',
+                statusMsg.type === 'ok' ? 'text-emerald-500' : 'text-red-500',
+              ].join(' ')}
+            >
+              {statusMsg.type === 'ok' && <Check className="h-3.5 w-3.5" />}
+              <span className="truncate">{statusMsg.text}</span>
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void closeSettings()}
+            className="rounded-xl px-3.5 py-1.5 text-xs text-slate-500 hover:bg-slate-900/6 dark:hover:bg-white/10"
+          >
+            关闭
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleSaveAll()}
+            className="rounded-xl bg-blue-500 px-4 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-600"
+          >
+            保存设置
+          </button>
+        </div>
+      </footer>
+    </div>
+  );
+};
