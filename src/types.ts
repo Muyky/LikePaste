@@ -41,6 +41,13 @@ export interface StackState {
   autoCollect: boolean;
 }
 
+export interface RunningAppInfo {
+  appName: string;
+  processExe: string;
+  windowTitle: string;
+  iconPath?: string | null;
+}
+
 export interface AppSettings {
   theme: ThemeMode;
   cardColorMode: CardColorMode;

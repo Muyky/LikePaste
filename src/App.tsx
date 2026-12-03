@@ -2113,8 +2113,21 @@ export function App() {
           onOpenUrl={() => void openExternalUrl(contextMenu.item.textContent)}
           onRevealFile={() => void revealInExplorer(contextMenu.item.textContent)}
           onTransformPaste={(kind) => void handleTransformPaste(contextMenu.item, kind)}
-          onToggleStack={() => handleToggleStack(contextMenu.item)}
+          onToggleStack={() => void handleToggleStack(contextMenu.item)}
           onTogglePinboard={(pid) => void handleTogglePinboard(contextMenu.item.id, pid)}
+          onIgnoreSourceApp={() => {
+            const appName = contextMenu.item.sourceApp.trim();
+            if (!appName) return;
+            const candidate = appName.toLowerCase().endsWith('.exe') ? appName : `${appName}.exe`;
+            const norm = candidate.toLowerCase();
+            if (settings.ignoreApps.some((a) => a.toLowerCase() === norm || a.toLowerCase().replace(/\.exe$/, '') === appName.toLowerCase())) {
+              showToast(`「${appName}」已在屏蔽列表中`);
+              return;
+            }
+            const next = { ...settings, ignoreApps: [...settings.ignoreApps, candidate] };
+            void handleSaveSettings(next);
+            showToast(`已屏蔽来自「${appName}」的复制`);
+          }}
           onDelete={() => void handleDelete(contextMenu.item.id)}
         />
       )}

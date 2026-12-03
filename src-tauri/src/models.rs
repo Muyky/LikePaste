@@ -144,6 +144,15 @@ pub struct StackState {
     pub auto_collect: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunningAppInfo {
+    pub app_name: String,
+    pub process_exe: String,
+    pub window_title: String,
+    pub icon_path: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewClipboardPayload {

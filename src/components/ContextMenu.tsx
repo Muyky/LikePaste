@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import {
+  Ban,
   Check,
   ClipboardCopy,
   Copy,
@@ -33,6 +34,7 @@ interface ContextMenuProps {
   onTransformPaste: (kind: TextTransformKind) => void;
   onToggleStack: () => void;
   onTogglePinboard: (pinboardId: number) => void;
+  onIgnoreSourceApp: () => void;
   onDelete: () => void;
 }
 
@@ -52,6 +54,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onTransformPaste,
   onToggleStack,
   onTogglePinboard,
+  onIgnoreSourceApp,
   onDelete,
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -272,6 +275,17 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       )}
 
       <div className="my-1 border-t border-slate-900/8 dark:border-white/10" />
+      <button
+        type="button"
+        onClick={() => {
+          onIgnoreSourceApp();
+          onClose();
+        }}
+        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-slate-600 transition-colors hover:bg-amber-500/12 hover:text-amber-600 dark:text-slate-300 dark:hover:text-amber-400"
+      >
+        <Ban className="h-3.5 w-3.5 shrink-0 opacity-80" />
+        <span className="truncate">屏蔽来自「{item.sourceApp}」</span>
+      </button>
       <button
         type="button"
         onClick={() => {

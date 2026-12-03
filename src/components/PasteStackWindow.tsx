@@ -71,12 +71,17 @@ export const PasteStackWindow: React.FC = () => {
         void closeStackWindow();
       }
     };
+    const onFocus = () => {
+      void getStackState().then(setStack);
+    };
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('focus', onFocus);
 
     return () => {
       unStack?.();
       unSettings?.();
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('focus', onFocus);
     };
   }, []);
 

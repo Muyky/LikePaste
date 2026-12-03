@@ -56,10 +56,11 @@ pub fn app_accent_color(process_exe: &str) -> String {
 #[cfg(windows)]
 pub mod platform {
     use super::*;
+    use crate::models::RunningAppInfo;
     use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt;
     use windows::core::PWSTR;
-    use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND, POINT};
+    use windows::Win32::Foundation::{BOOL, GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, POINT};
     use windows::Win32::Graphics::Dwm::{
         DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
         DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
@@ -92,10 +93,10 @@ pub mod platform {
     };
     use windows::Win32::UI::Shell::{DragQueryFileW, ExtractIconExW, HDROP};
     use windows::Win32::UI::WindowsAndMessaging::{
-        DestroyIcon, DrawIconEx, GetCursorPos, GetForegroundWindow, GetWindowLongW,
-        GetWindowThreadProcessId, SetForegroundWindow, SetWindowLongW, ShowWindow, DI_NORMAL,
-        GWL_EXSTYLE, HICON, SW_HIDE, SW_SHOWNOACTIVATE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        WS_EX_TRANSPARENT,
+        DestroyIcon, DrawIconEx, EnumWindows, GetCursorPos, GetForegroundWindow, GetWindowLongW,
+        GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+        SetForegroundWindow, SetWindowLongW, ShowWindow, DI_NORMAL, GWL_EXSTYLE, HICON, SW_HIDE,
+        SW_SHOWNOACTIVATE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
     };
 
     const CF_HDROP_ID: u32 = 15;
@@ -491,6 +492,130 @@ pub mod platform {
         }
     }
 
+    /// Lists currently running visible desktop applications (deduplicated by exe name)
+    /// with their extracted icons so users can one-click block/ignore any app.
+    pub fn list_running_apps(icons_dir: &Path) -> Vec<RunningAppInfo> {
+        unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            let entries = &mut *(lparam.0 as *mut Vec<(HWND, String)>);
+            if IsWindowVisible(hwnd).as_bool() {
+                let len = GetWindowTextLengthW(hwnd);
+                if len > 0 {
+                    let mut buf = vec![0u16; (len + 1) as usize];
+                    let copied = GetWindowTextW(hwnd, &mut buf);
+                    if copied > 0 {
+                        let title = OsString::from_wide(&buf[..copied as usize])
+                            .to_string_lossy()
+                            .trim()
+                            .to_string();
+                        if !title.is_empty() {
+                            entries.push((hwnd, title));
+                        }
+                    }
+                }
+            }
+            BOOL(1)
+        }
+
+        let mut windows_found: Vec<(HWND, String)> = Vec::new();
+        unsafe {
+            let _ = EnumWindows(
+                Some(enum_proc),
+                LPARAM(&mut windows_found as *mut Vec<(HWND, String)> as isize),
+            );
+        }
+
+        let self_pid = unsafe { GetCurrentProcessId() };
+        let mut seen = std::collections::HashSet::<String>::new();
+        let mut result: Vec<RunningAppInfo> = Vec::new();
+
+        for (hwnd, title) in windows_found {
+            unsafe {
+                let mut pid: u32 = 0;
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                if pid == 0 || pid == self_pid {
+                    continue;
+                }
+                let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+                    continue;
+                };
+                let mut buf = vec![0u16; 512];
+                let mut size = buf.len() as u32;
+                let full_path = if QueryFullProcessImageNameW(
+                    handle,
+                    PROCESS_NAME_WIN32,
+                    PWSTR(buf.as_mut_ptr()),
+                    &mut size,
+                )
+                .is_ok()
+                {
+                    Some(
+                        OsString::from_wide(&buf[..size as usize])
+                            .to_string_lossy()
+                            .to_string(),
+                    )
+                } else {
+                    None
+                };
+                let _ = windows::Win32::Foundation::CloseHandle(handle);
+
+                let Some(path) = full_path else {
+                    continue;
+                };
+                let Some(exe_name) = Path::new(&path).file_name().and_then(|s| s.to_str()) else {
+                    continue;
+                };
+                let exe_lower = exe_name.to_lowercase();
+                if matches!(
+                    exe_lower.as_str(),
+                    "applicationframehost.exe"
+                        | "textinputhost.exe"
+                        | "systemsettings.exe"
+                        | "shellexperiencehost.exe"
+                        | "searchhost.exe"
+                ) {
+                    continue;
+                }
+                if !seen.insert(exe_lower.clone()) {
+                    continue;
+                }
+
+                let cache_key = path.to_lowercase();
+                let icon_path = if let Some(cached) =
+                    APP_ICON_CACHE.lock().ok().and_then(|c| c.get(&cache_key).cloned())
+                {
+                    cached.0
+                } else {
+                    let extracted = extract_exe_icon_and_color(&path, icons_dir);
+                    let fallback = app_accent_color(exe_name);
+                    let entry = match extracted {
+                        Some((icon_file, Some(dom_hex))) => (Some(icon_file), dom_hex),
+                        Some((icon_file, None)) => (Some(icon_file), fallback),
+                        None => (None, fallback),
+                    };
+                    if let Ok(mut cache) = APP_ICON_CACHE.lock() {
+                        cache.insert(cache_key, entry.clone());
+                    }
+                    entry.0
+                };
+
+                let app_name = exe_name
+                    .trim_end_matches(".exe")
+                    .trim_end_matches(".EXE")
+                    .to_string();
+
+                result.push(RunningAppInfo {
+                    app_name,
+                    process_exe: exe_name.to_string(),
+                    window_title: title,
+                    icon_path,
+                });
+            }
+        }
+
+        result.sort_by(|a, b| a.app_name.to_lowercase().cmp(&b.app_name.to_lowercase()));
+        result
+    }
+
     pub fn get_cursor_monitor_work_area() -> Option<MonitorRect> {
         unsafe {
             let mut pt = POINT::default();
@@ -827,6 +952,8 @@ pub mod platform {
 #[cfg(not(windows))]
 pub mod platform {
     use super::*;
+    use crate::models::RunningAppInfo;
+    pub fn list_running_apps(_icons_dir: &Path) -> Vec<RunningAppInfo> { Vec::new() }
     pub fn make_window_click_through_no_activate(_hwnd_raw: isize) {}
     pub fn show_window_no_activate(_hwnd_raw: isize) {}
     pub fn hide_window_direct(_hwnd_raw: isize) {}

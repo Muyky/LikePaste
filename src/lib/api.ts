@@ -1,6 +1,6 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import type { AppSettings, ClipboardItem, Pinboard, StackState } from '../types';
+import type { AppSettings, ClipboardItem, Pinboard, RunningAppInfo, StackState } from '../types';
 import {
   INITIAL_MOCK_ITEMS,
   INITIAL_MOCK_PINBOARDS,
@@ -290,6 +290,18 @@ export async function reorderPinboardItems(
     return invoke('reorder_pinboard_items', { pinboardId, orderedItemIds });
   }
   mockPinboardOrders[pinboardId] = [...orderedItemIds];
+}
+
+export async function listRunningApps(): Promise<RunningAppInfo[]> {
+  if (isTauriRuntime()) {
+    return invoke<RunningAppInfo[]>('list_running_apps');
+  }
+  return [
+    { appName: 'Code', processExe: 'Code.exe', windowTitle: 'LikePaste - Visual Studio Code' },
+    { appName: 'chrome', processExe: 'chrome.exe', windowTitle: 'Google Chrome' },
+    { appName: 'WeChat', processExe: 'WeChat.exe', windowTitle: '微信' },
+    { appName: '1Password', processExe: '1Password.exe', windowTitle: '1Password' },
+  ];
 }
 
 export async function getSettings(): Promise<AppSettings> {

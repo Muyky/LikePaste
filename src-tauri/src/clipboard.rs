@@ -245,7 +245,17 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
 
     let app_info = platform::get_clipboard_source_app_info(db.images_dir());
     let exe_lower = app_info.process_exe.to_lowercase();
-    if settings.ignore_apps.iter().any(|ignored| exe_lower == ignored.to_lowercase()) {
+    let exe_stem = exe_lower.trim_end_matches(".exe");
+    let app_lower = app_info.app_name.to_lowercase();
+    let is_ignored = settings.ignore_apps.iter().any(|raw| {
+        let rule = raw.trim().to_lowercase();
+        if rule.is_empty() {
+            return false;
+        }
+        let rule_stem = rule.trim_end_matches(".exe");
+        exe_lower == rule || exe_stem == rule_stem || app_lower == rule_stem
+    });
+    if is_ignored {
         return;
     }
 

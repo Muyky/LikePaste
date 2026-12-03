@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AppWindow,
   Bell,
   Check,
   Download,
@@ -8,8 +9,11 @@ import {
   Monitor,
   Moon,
   Pin,
+  Plus,
   Power,
+  RefreshCw,
   RotateCcw,
+  Search,
   Shield,
   Sliders,
   Sun,
@@ -24,6 +28,8 @@ import {
   exportBackupJson,
   getSettings,
   importBackupJson,
+  listRunningApps,
+  resolveImageSrc,
   saveSettings,
   subscribeSettingsUpdated,
   testCopyToast,
@@ -32,7 +38,7 @@ import { LAYOUT_MODE_OPTIONS } from '../lib/layouts';
 import { playCopySound } from '../lib/sound';
 import { LayoutMiniPreview } from './LayoutSwitcherMenu';
 import { ShortcutInput } from './ShortcutInput';
-import type { AppSettings, CopyToastPosition, ThemeMode } from '../types';
+import type { AppSettings, CopyToastPosition, RunningAppInfo, ThemeMode } from '../types';
 
 type TabId = 'general' | 'layout' | 'shortcuts' | 'privacy';
 
@@ -100,9 +106,28 @@ export const SettingsWindow: React.FC = () => {
     ignoreApps: ['1password.exe', 'bitwarden.exe', 'keepass.exe', 'keepassxc.exe'],
     paused: false,
   });
-  const [ignoreInput, setIgnoreInput] = useState('');
+  const [newIgnoreInput, setNewIgnoreInput] = useState('');
+  const [runningApps, setRunningApps] = useState<RunningAppInfo[]>([]);
+  const [runningLoading, setRunningLoading] = useState(false);
+  const [runningFilter, setRunningFilter] = useState('');
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const loadRunningApps = async () => {
+    setRunningLoading(true);
+    try {
+      const list = await listRunningApps();
+      setRunningApps(list);
+    } finally {
+      setRunningLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (tab === 'privacy') {
+      void loadRunningApps();
+    }
+  }, [tab]);
 
   useEffect(() => {
     const applyTheme = (mode: ThemeMode) => {
@@ -116,13 +141,11 @@ export const SettingsWindow: React.FC = () => {
   useEffect(() => {
     void getSettings().then((s) => {
       setDraft(s);
-      setIgnoreInput(s.ignoreApps.join(', '));
     });
 
     let unlisten: (() => void) | undefined;
     void subscribeSettingsUpdated((s) => {
       setDraft(s);
-      setIgnoreInput(s.ignoreApps.join(', '));
     }).then((fn) => {
       unlisten = fn;
     });
@@ -156,11 +179,49 @@ export const SettingsWindow: React.FC = () => {
   };
 
   const handleSaveAll = async () => {
-    const apps = ignoreInput
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    await persist({ ...draft, ignoreApps: apps });
+    await persist(draft);
+  };
+
+  const normalizeExeRule = (raw: string): string => {
+    const t = raw.trim();
+    if (!t) return '';
+    return t.toLowerCase().endsWith('.exe') ? t : `${t}.exe`;
+  };
+
+  const isAppIgnored = (exeName: string): boolean => {
+    const stem = exeName.trim().toLowerCase().replace(/\.exe$/, '');
+    return draft.ignoreApps.some((rule) => rule.trim().toLowerCase().replace(/\.exe$/, '') === stem);
+  };
+
+  const handleAddIgnoreApp = async (raw: string) => {
+    const rule = normalizeExeRule(raw);
+    if (!rule) return;
+    if (isAppIgnored(rule)) {
+      setStatusMsg({ type: 'ok', text: `${rule} 已在屏蔽列表中` });
+      return;
+    }
+    const next = { ...draft, ignoreApps: [...draft.ignoreApps, rule] };
+    setNewIgnoreInput('');
+    await persist(next, `已屏蔽 ${rule}`);
+  };
+
+  const handleRemoveIgnoreApp = async (rule: string) => {
+    const stem = rule.trim().toLowerCase().replace(/\.exe$/, '');
+    const next = {
+      ...draft,
+      ignoreApps: draft.ignoreApps.filter(
+        (r) => r.trim().toLowerCase().replace(/\.exe$/, '') !== stem
+      ),
+    };
+    await persist(next, `已取消屏蔽 ${rule}`);
+  };
+
+  const handleToggleIgnoreApp = async (exeName: string) => {
+    if (isAppIgnored(exeName)) {
+      await handleRemoveIgnoreApp(exeName);
+    } else {
+      await handleAddIgnoreApp(exeName);
+    }
   };
 
   const handleResetShortcuts = async () => {
@@ -782,21 +843,194 @@ export const SettingsWindow: React.FC = () => {
               />
             </div>
 
-            <div className="space-y-1.5">
-              <label className="flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200">
-                <Shield className="h-3.5 w-3.5 text-emerald-500" />
-                隐私忽略应用进程（逗号分隔）
-              </label>
-              <textarea
-                rows={3}
-                value={ignoreInput}
-                onChange={(e) => setIgnoreInput(e.target.value)}
-                placeholder="1password.exe, bitwarden.exe, keepass.exe"
-                className="w-full rounded-xl border border-slate-900/12 bg-white p-2.5 font-mono text-[11.5px] outline-none focus:border-blue-500 dark:border-white/12 dark:bg-zinc-800"
-              />
-              <p className="text-[11px] text-slate-400">
-                来自这些进程的复制内容将被自动跳过，不入库、不留痕。
-              </p>
+            {/* Ignored / Blocked Apps Manager */}
+            <div className="space-y-3 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-100">
+                  <Shield className="h-4 w-4 text-emerald-500" />
+                  <span>屏蔽指定程序 / 进程（{draft.ignoreApps.length}）</span>
+                </div>
+                <span className="text-[10.5px] text-slate-400">
+                  支持右键任意卡片一键屏蔽来源程序
+                </span>
+              </div>
+
+              {/* Current Blocked Chips */}
+              {draft.ignoreApps.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-900/10 py-2.5 text-center text-[11px] text-slate-400 dark:border-white/10">
+                  当前未屏蔽任何程序，可从下方运行中程序一键勾选或手动输入
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {draft.ignoreApps.map((exe) => (
+                    <span
+                      key={exe}
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2 py-1 font-mono text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
+                    >
+                      <span>{exe}</span>
+                      <button
+                        type="button"
+                        title={`移除 ${exe}`}
+                        onClick={() => void handleRemoveIgnoreApp(exe)}
+                        className="rounded p-0.5 transition-colors hover:bg-emerald-500/20"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {/* Manual Add Input */}
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newIgnoreInput}
+                  onChange={(e) => setNewIgnoreInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleAddIgnoreApp(newIgnoreInput);
+                    }
+                  }}
+                  placeholder="手动输入进程名（如 WeChat.exe 或 wechat，回车添加）"
+                  className="h-8 flex-1 rounded-xl border border-slate-900/12 bg-white px-2.5 font-mono text-[11.5px] outline-none focus:border-blue-500 dark:border-white/12 dark:bg-zinc-800"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleAddIgnoreApp(newIgnoreInput)}
+                  className="flex h-8 shrink-0 items-center gap-1 rounded-xl bg-blue-500 px-3 text-[11px] font-semibold text-white hover:bg-blue-600"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  添加
+                </button>
+              </div>
+
+              {/* Quick Sensitive App Presets */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10.5px] text-slate-400">常见隐私程序：</span>
+                {[
+                  { label: '1Password', exe: '1password.exe' },
+                  { label: 'Bitwarden', exe: 'bitwarden.exe' },
+                  { label: 'KeePassXC', exe: 'keepassxc.exe' },
+                  { label: '远程桌面', exe: 'mstsc.exe' },
+                  { label: '微信', exe: 'WeChat.exe' },
+                  { label: '飞书', exe: 'Feishu.exe' },
+                ].map((preset) => {
+                  const active = isAppIgnored(preset.exe);
+                  return (
+                    <button
+                      key={preset.exe}
+                      type="button"
+                      onClick={() => void handleToggleIgnoreApp(preset.exe)}
+                      className={[
+                        'rounded-lg px-2 py-0.5 text-[10.5px] font-medium transition-colors',
+                        active
+                          ? 'bg-emerald-500 text-white'
+                          : 'bg-slate-900/6 text-slate-600 hover:bg-slate-900/12 dark:bg-white/8 dark:text-slate-300 dark:hover:bg-white/15',
+                      ].join(' ')}
+                    >
+                      {active ? '✓ ' : '+ '}
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Currently Running Apps Picker */}
+              <div className="space-y-2 border-t border-slate-900/8 pt-2.5 dark:border-white/8">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                    <AppWindow className="h-3.5 w-3.5 text-blue-500" />
+                    从当前正在运行的程序一键屏蔽
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <div className="relative flex items-center">
+                      <Search className="pointer-events-none absolute left-2 h-3 w-3 text-slate-400" />
+                      <input
+                        type="text"
+                        value={runningFilter}
+                        onChange={(e) => setRunningFilter(e.target.value)}
+                        placeholder="筛选运行程序..."
+                        className="h-6.5 w-32 rounded-lg border border-slate-900/10 bg-white pr-2 pl-6 text-[10.5px] outline-none focus:border-blue-500 dark:border-white/10 dark:bg-zinc-800"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      title="刷新当前运行程序列表"
+                      onClick={() => void loadRunningApps()}
+                      className="flex h-6.5 items-center gap-1 rounded-lg border border-slate-900/10 px-2 text-[10.5px] text-slate-600 hover:bg-slate-900/6 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/10"
+                    >
+                      <RefreshCw className={`h-3 w-3 ${runningLoading ? 'animate-spin' : ''}`} />
+                      刷新
+                    </button>
+                  </div>
+                </div>
+
+                <div className="shelf-scroll-y max-h-40 space-y-1 overflow-y-auto pr-0.5">
+                  {runningApps
+                    .filter((app) => {
+                      const q = runningFilter.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        app.appName.toLowerCase().includes(q) ||
+                        app.processExe.toLowerCase().includes(q) ||
+                        app.windowTitle.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((app) => {
+                      const blocked = isAppIgnored(app.processExe);
+                      return (
+                        <button
+                          key={app.processExe}
+                          type="button"
+                          onClick={() => void handleToggleIgnoreApp(app.processExe)}
+                          className={[
+                            'flex w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-left transition-colors',
+                            blocked
+                              ? 'border-emerald-500/40 bg-emerald-500/10'
+                              : 'border-transparent bg-white/70 hover:border-slate-900/10 hover:bg-white dark:bg-white/[0.04] dark:hover:border-white/12 dark:hover:bg-white/[0.08]',
+                          ].join(' ')}
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            {app.iconPath ? (
+                              <img
+                                src={resolveImageSrc(app.iconPath)}
+                                alt={app.appName}
+                                className="h-4.5 w-4.5 shrink-0 object-contain"
+                              />
+                            ) : (
+                              <AppWindow className="h-4 w-4 shrink-0 text-slate-400" />
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="truncate text-[11.5px] font-semibold text-slate-800 dark:text-slate-100">
+                                  {app.appName}
+                                </span>
+                                <span className="shrink-0 rounded bg-slate-900/6 px-1 py-0.2 font-mono text-[9.5px] text-slate-500 dark:bg-white/10 dark:text-slate-400">
+                                  {app.processExe}
+                                </span>
+                              </div>
+                              <div className="truncate text-[10px] text-slate-400">
+                                {app.windowTitle}
+                              </div>
+                            </div>
+                          </div>
+                          <span
+                            className={[
+                              'shrink-0 rounded-lg px-2 py-0.5 text-[10.5px] font-semibold',
+                              blocked
+                                ? 'bg-emerald-500 text-white'
+                                : 'bg-slate-900/6 text-slate-600 dark:bg-white/10 dark:text-slate-300',
+                            ].join(' ')}
+                          >
+                            {blocked ? '已屏蔽' : '屏蔽'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
             </div>
 
             {/* Backup & Restore */}
@@ -855,7 +1089,6 @@ export const SettingsWindow: React.FC = () => {
                       const [boardsAdded, itemsAdded] = await importBackupJson(text);
                       const reloaded = await getSettings();
                       setDraft(reloaded);
-                      setIgnoreInput(reloaded.ignoreApps.join(', '));
                       setStatusMsg({
                         type: 'ok',
                         text: `导入成功：新增 ${boardsAdded} 个看板、${itemsAdded} 条收藏记录`,

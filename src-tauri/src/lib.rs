@@ -14,7 +14,7 @@ use tauri::{
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::db::Database;
-use crate::models::{AppSettings, BackupData, ClipboardItem, ContentType, Pinboard, StackState};
+use crate::models::{AppSettings, BackupData, ClipboardItem, ContentType, Pinboard, RunningAppInfo, StackState};
 use crate::win32_helper::platform;
 
 static TOAST_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -624,6 +624,11 @@ fn reorder_pinboard_items(
     ordered_item_ids: Vec<i64>,
 ) -> Result<(), String> {
     state.db.reorder_pinboard_items(pinboard_id, ordered_item_ids)
+}
+
+#[tauri::command]
+fn list_running_apps(state: State<AppState>) -> Vec<RunningAppInfo> {
+    platform::list_running_apps(state.db.images_dir())
 }
 
 #[tauri::command]
@@ -1240,6 +1245,7 @@ pub fn run() {
             toggle_item_pinboard,
             reorder_history_items,
             reorder_pinboard_items,
+            list_running_apps,
             get_settings,
             save_settings,
             set_keep_open,
