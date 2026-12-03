@@ -6,7 +6,10 @@ import type {
   ClipboardStats,
   Pinboard,
   RunningAppInfo,
+  ScratchpadState,
+  SmartActionPayload,
   StackState,
+  StorageInfo,
 } from '../types';
 import {
   INITIAL_MOCK_ITEMS,
@@ -153,7 +156,7 @@ export async function exportBackupJson(): Promise<string> {
   }
   return JSON.stringify(
     {
-      version: '1.3.0',
+      version: '1.4.0',
       exportedAt: Date.now(),
       settings: mockSettings,
       pinboards: mockPinboards,
@@ -175,6 +178,100 @@ export async function testCopyToast(position: string): Promise<void> {
   if (isTauriRuntime()) {
     return invoke('test_copy_toast', { position });
   }
+}
+
+export async function hideSmartAction(): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('hide_smart_action');
+  }
+}
+
+export async function executeSmartAction(kind: string, value: string): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('execute_smart_action', { kind, value });
+  }
+  if (kind === 'open-url') window.open(value, '_blank', 'noopener,noreferrer');
+  if (kind === 'copy-text' && navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(value);
+  }
+}
+
+export async function testSmartAction(position: string): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('test_smart_action', { position });
+  }
+}
+
+export async function subscribeSmartActionShow(
+  onShow: (payload: SmartActionPayload) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<SmartActionPayload>('smart-action-show', (e) => onShow(e.payload));
+}
+
+// --- Scratchpad / Collector Inbox ---
+let mockScratchpad: ScratchpadState = { content: '', autoCollect: false };
+
+export async function openScratchpadWindow(): Promise<void> {
+  if (isTauriRuntime()) return invoke('open_scratchpad_window');
+}
+
+export async function closeScratchpadWindow(): Promise<void> {
+  if (isTauriRuntime()) return invoke('close_scratchpad_window');
+}
+
+export async function toggleScratchpadWindow(): Promise<void> {
+  if (isTauriRuntime()) return invoke('toggle_scratchpad_window');
+}
+
+export async function getScratchpadState(): Promise<ScratchpadState> {
+  if (isTauriRuntime()) return invoke<ScratchpadState>('get_scratchpad_state');
+  return { ...mockScratchpad };
+}
+
+export async function saveScratchpadContent(content: string): Promise<ScratchpadState> {
+  if (isTauriRuntime()) return invoke<ScratchpadState>('save_scratchpad_content', { content });
+  mockScratchpad = { ...mockScratchpad, content };
+  return { ...mockScratchpad };
+}
+
+export async function setScratchpadAutoCollect(enabled: boolean): Promise<ScratchpadState> {
+  if (isTauriRuntime()) return invoke<ScratchpadState>('set_scratchpad_auto_collect', { enabled });
+  mockScratchpad = { ...mockScratchpad, autoCollect: enabled };
+  return { ...mockScratchpad };
+}
+
+export async function appendToScratchpad(item: ClipboardItem): Promise<ScratchpadState> {
+  if (isTauriRuntime()) return invoke<ScratchpadState>('append_to_scratchpad', { item });
+  const entry = `> 来源：**${item.sourceApp}**\n\n${item.textContent}\n`;
+  mockScratchpad = {
+    ...mockScratchpad,
+    content: mockScratchpad.content ? `${mockScratchpad.content}\n---\n\n${entry}` : entry,
+  };
+  return { ...mockScratchpad };
+}
+
+export async function appendBatchToScratchpad(items: ClipboardItem[]): Promise<ScratchpadState> {
+  if (isTauriRuntime()) return invoke<ScratchpadState>('append_batch_to_scratchpad', { items });
+  for (const it of items) await appendToScratchpad(it);
+  return { ...mockScratchpad };
+}
+
+export async function subscribeScratchpadUpdated(
+  onUpdate: (state: ScratchpadState) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<ScratchpadState>('scratchpad-updated', (e) => onUpdate(e.payload));
+}
+
+export async function runHistoryCleanup(): Promise<number> {
+  if (isTauriRuntime()) return invoke<number>('run_history_cleanup');
+  return 0;
+}
+
+export async function getStorageInfo(): Promise<StorageInfo> {
+  if (isTauriRuntime()) return invoke<StorageInfo>('get_storage_info');
+  return { dbSizeBytes: 128 * 1024, imagesSizeBytes: 512 * 1024, imageCount: 4 };
 }
 
 export async function clearUnpinned(): Promise<void> {

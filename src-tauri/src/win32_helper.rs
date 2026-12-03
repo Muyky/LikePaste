@@ -116,6 +116,17 @@ pub mod platform {
         }
     }
 
+    /// Makes a floating Smart Action window non-activating (never steals focus) while remaining clickable.
+    pub fn make_window_no_activate_clickable(hwnd_raw: isize) {
+        unsafe {
+            let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
+            let next = (ex | (WS_EX_NOACTIVATE.0 as i32) | (WS_EX_TOOLWINDOW.0 as i32))
+                & !(WS_EX_TRANSPARENT.0 as i32);
+            SetWindowLongW(hwnd, GWL_EXSTYLE, next);
+        }
+    }
+
     pub fn show_window_no_activate(hwnd_raw: isize) {
         unsafe {
             let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
@@ -955,6 +966,7 @@ pub mod platform {
     use crate::models::RunningAppInfo;
     pub fn list_running_apps(_icons_dir: &Path) -> Vec<RunningAppInfo> { Vec::new() }
     pub fn make_window_click_through_no_activate(_hwnd_raw: isize) {}
+    pub fn make_window_no_activate_clickable(_hwnd_raw: isize) {}
     pub fn show_window_no_activate(_hwnd_raw: isize) {}
     pub fn hide_window_direct(_hwnd_raw: isize) {}
     pub fn get_cursor_position() -> Option<(i32, i32)> { None }

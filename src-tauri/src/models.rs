@@ -109,6 +109,10 @@ pub struct AppSettings {
     pub keep_open: bool,
     pub copy_toast_enabled: bool,
     pub copy_toast_position: String, // "top-center" | "bottom-center" | "bottom-right" | "near-cursor"
+    pub smart_action_enabled: bool,
+    pub smart_action_position: String, // "bottom-right" | "top-center" | "bottom-center" | "near-cursor"
+    pub smart_action_duration_ms: u32,
+    pub smart_action_categories: Vec<String>, // ["academic", "link", "dev", "path", "text"]
     pub sound_enabled: bool,
     pub shortcut: String,
     pub paste_next_shortcut: String,
@@ -123,6 +127,7 @@ pub struct AppSettings {
     pub quick_look_width: u32,
     pub quick_look_height: u32,
     pub max_history: usize,
+    pub retention_days: u32, // 0 = never auto-delete by age
     pub plain_text_default: bool,
     pub ocr_enabled: bool,
     pub sensitive_protect_enabled: bool,
@@ -141,6 +146,16 @@ impl Default for AppSettings {
             keep_open: false,
             copy_toast_enabled: true,
             copy_toast_position: "top-center".to_string(),
+            smart_action_enabled: true,
+            smart_action_position: "bottom-right".to_string(),
+            smart_action_duration_ms: 4000,
+            smart_action_categories: vec![
+                "academic".to_string(),
+                "link".to_string(),
+                "dev".to_string(),
+                "path".to_string(),
+                "text".to_string(),
+            ],
             sound_enabled: false,
             shortcut: "Alt+V".to_string(),
             paste_next_shortcut: "Alt+Shift+V".to_string(),
@@ -155,6 +170,7 @@ impl Default for AppSettings {
             quick_look_width: 760,
             quick_look_height: 520,
             max_history: 500,
+            retention_days: 0,
             plain_text_default: false,
             ocr_enabled: true,
             sensitive_protect_enabled: true,
@@ -257,6 +273,21 @@ pub struct ClipboardStats {
     pub by_type: Vec<TypeStat>,
     pub top_apps: Vec<AppStat>,
     pub daily_last_7_days: Vec<DailyStat>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScratchpadState {
+    pub content: String,
+    pub auto_collect: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageInfo {
+    pub db_size_bytes: u64,
+    pub images_size_bytes: u64,
+    pub image_count: usize,
 }
 
 #[derive(Debug, Clone, Deserialize)]

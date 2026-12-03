@@ -7,6 +7,7 @@ import {
   Layers,
   ListChecks,
   Moon,
+  NotebookPen,
   Pause,
   Pencil,
   Pin,
@@ -19,6 +20,8 @@ import {
   X,
 } from 'lucide-react';
 import {
+  appendBatchToScratchpad,
+  appendToScratchpad,
   assignItemToPinboard,
   assignItemsToPinboardBatch,
   clearUnpinned,
@@ -26,6 +29,7 @@ import {
   deleteItem,
   deleteItemsBatch,
   deletePinboard,
+  getScratchpadState,
   getSettings,
   getStackState,
   hideShelf,
@@ -61,11 +65,13 @@ import {
   subscribeClipboardCleared,
   subscribeClipboardUpdates,
   subscribeQuickLookNavigate,
+  subscribeScratchpadUpdated,
   subscribeSettingsUpdated,
   subscribeShelfVisibility,
   subscribeStackUpdated,
   toggleItemFavorite,
   toggleItemPinboard,
+  toggleScratchpadWindow,
   toggleStackWindow,
   updateItemContent,
   updatePinboard,
@@ -144,6 +150,10 @@ export function App() {
     keepOpen: false,
     copyToastEnabled: true,
     copyToastPosition: 'top-center',
+    smartActionEnabled: true,
+    smartActionPosition: 'bottom-right',
+    smartActionDurationMs: 4000,
+    smartActionCategories: ['academic', 'link', 'dev', 'path', 'text'],
     soundEnabled: false,
     shortcut: 'Alt+V',
     pasteNextShortcut: 'Alt+Shift+V',
@@ -158,6 +168,7 @@ export function App() {
     quickLookWidth: 760,
     quickLookHeight: 520,
     maxHistory: 500,
+    retentionDays: 0,
     plainTextDefault: false,
     ocrEnabled: true,
     sensitiveProtectEnabled: true,
@@ -175,6 +186,7 @@ export function App() {
   const [batchPinMenuOpen, setBatchPinMenuOpen] = useState(false);
   const [qrText, setQrText] = useState<string | null>(null);
   const [statsOpen, setStatsOpen] = useState(false);
+  const [scratchpadAutoCollect, setScratchpadAutoCollect] = useState(false);
   const [quickLookItem, setQuickLookItem] = useState<ClipboardItem | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; item: ClipboardItem } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -361,6 +373,7 @@ export function App() {
       setStackItems(st.items);
       setStackAutoCollect(st.autoCollect);
     });
+    void getScratchpadState().then((st) => setScratchpadAutoCollect(st.autoCollect));
   }, []);
 
   useEffect(() => {
@@ -373,6 +386,7 @@ export function App() {
     let unSettings: (() => void) | undefined;
     let unClear: (() => void) | undefined;
     let unStack: (() => void) | undefined;
+    let unScratch: (() => void) | undefined;
 
     void subscribeClipboardUpdates((newItem) => {
       if (settings.soundEnabled && !settings.copyToastEnabled) {
@@ -409,11 +423,18 @@ export function App() {
       unStack = fn;
     });
 
+    void subscribeScratchpadUpdated((st) => {
+      setScratchpadAutoCollect(st.autoCollect);
+    }).then((fn) => {
+      unScratch = fn;
+    });
+
     return () => {
       unClip?.();
       unSettings?.();
       unClear?.();
       unStack?.();
+      unScratch?.();
     };
   }, [refreshData, inTauri]);
 
@@ -1669,6 +1690,29 @@ export function App() {
       {!compact && (
         <button
           type="button"
+          title={
+            scratchpadAutoCollect
+              ? '临时收集箱笔记（自动摘录已开启）'
+              : '打开临时收集箱笔记（Markdown 摘录与导出）'
+          }
+          onClick={() => void toggleScratchpadWindow()}
+          className={[
+            'relative flex h-8 w-8 items-center justify-center rounded-xl transition-colors',
+            scratchpadAutoCollect
+              ? 'bg-emerald-500/15 text-emerald-600 ring-1 ring-emerald-500/35 dark:text-emerald-400'
+              : 'text-slate-500 hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10',
+          ].join(' ')}
+        >
+          <NotebookPen className="h-3.5 w-3.5" />
+          {scratchpadAutoCollect && (
+            <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-zinc-900" />
+          )}
+        </button>
+      )}
+
+      {!compact && (
+        <button
+          type="button"
           title="剪贴板数据统计"
           onClick={() => setStatsOpen(true)}
           className="flex h-8 w-8 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10"
@@ -2090,6 +2134,22 @@ export function App() {
             <ListChecks className="h-3.5 w-3.5" />
             合并粘贴
           </button>
+          <button
+            type="button"
+            onClick={async () => {
+              const picked = selectedIds
+                .map((id) => items.find((it) => it.id === id))
+                .filter((it): it is ClipboardItem => it !== undefined);
+              if (picked.length === 0) return;
+              await appendBatchToScratchpad(picked);
+              setSelectedIds([]);
+              showToast(`已将 ${picked.length} 项摘录到临时收集箱`);
+            }}
+            className="flex items-center gap-1 rounded-xl px-2.5 py-1 font-medium text-slate-700 hover:bg-emerald-500/12 hover:text-emerald-600 dark:text-slate-200 dark:hover:text-emerald-400"
+          >
+            <NotebookPen className="h-3.5 w-3.5" />
+            摘录笔记
+          </button>
           {pinboards.length > 0 && (
             <div className="relative">
               <button
@@ -2365,6 +2425,10 @@ export function App() {
           onShowQr={() => setQrText(contextMenu.item.textContent)}
           onRunOcr={() => void handleRunOcr(contextMenu.item)}
           onToggleSensitive={() => void handleToggleSensitive(contextMenu.item)}
+          onSendToScratchpad={async () => {
+            await appendToScratchpad(contextMenu.item);
+            showToast('已摘录到临时收集箱笔记');
+          }}
           onTogglePinboard={(pid) => void handleTogglePinboard(contextMenu.item.id, pid)}
           onIgnoreSourceApp={() => {
             const appName = contextMenu.item.sourceApp.trim();
@@ -2439,7 +2503,7 @@ export function App() {
       {layoutMode === 'bottom' && (
         <div className="pointer-events-none absolute inset-x-0 top-10 flex flex-col items-center gap-2 px-6 text-center">
           <span className="rounded-full border border-slate-900/10 bg-white/60 px-3 py-1 text-[11px] font-semibold tracking-wide text-slate-600 backdrop-blur-md dark:border-white/10 dark:bg-white/8 dark:text-slate-300">
-            LikePaste v1.3.0 · 4 种显示模式 + OCR + 智能规则 + 统计预览
+            LikePaste v1.4.0 · 智能动作浮窗 + 临时收集箱 + 历史清理预览
           </span>
           <h1 className="text-2xl font-bold tracking-tight text-slate-800 dark:text-white">
             底部/顶部横向流 · 侧边抽屉 · 居中双栏 · 鼠标浮窗

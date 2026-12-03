@@ -2,9 +2,10 @@ mod clipboard;
 mod db;
 mod models;
 mod ocr;
+mod smart_detect;
 mod win32_helper;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{
@@ -17,14 +18,77 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use crate::db::Database;
 use crate::models::{
     AppSettings, BackupData, ClipboardItem, ClipboardStats, ContentType, Pinboard, RunningAppInfo,
-    StackState,
+    ScratchpadState, StackState, StorageInfo,
 };
+use crate::smart_detect::{SmartActionButton, SmartActionPayload};
 use crate::win32_helper::platform;
 
 static TOAST_SEQ: AtomicU64 = AtomicU64::new(0);
 
 const TOAST_LOGICAL_WIDTH: f64 = 240.0;
 const TOAST_LOGICAL_HEIGHT: f64 = 38.0;
+const SMART_ACTION_LOGICAL_WIDTH: f64 = 360.0;
+const SMART_ACTION_LOGICAL_HEIGHT: f64 = 88.0;
+
+pub fn show_smart_action(app: &AppHandle, payload: SmartActionPayload, position: &str) {
+    let Some(win) = app.get_webview_window("smart_action") else {
+        return;
+    };
+
+    if let Some(work) = platform::get_cursor_monitor_work_area() {
+        let w = (SMART_ACTION_LOGICAL_WIDTH * work.scale_factor).round() as i32;
+        let h = (SMART_ACTION_LOGICAL_HEIGHT * work.scale_factor).round() as i32;
+        let margin = (20.0 * work.scale_factor).round() as i32;
+
+        let (x, y) = match position {
+            "top-center" => (work.x + (work.width - w) / 2, work.y + margin),
+            "bottom-center" => (work.x + (work.width - w) / 2, work.y + work.height - h - margin),
+            "near-cursor" => {
+                if let Some((cx, cy)) = platform::get_cursor_position() {
+                    let offset = (16.0 * work.scale_factor).round() as i32;
+                    let raw_x = if cx + offset + w > work.x + work.width - margin {
+                        cx - w - offset
+                    } else {
+                        cx + offset
+                    };
+                    let raw_y = if cy + offset + h > work.y + work.height - margin {
+                        cy - h - offset
+                    } else {
+                        cy + offset
+                    };
+                    (
+                        raw_x.clamp(work.x + 8, (work.x + work.width - w - 8).max(work.x + 8)),
+                        raw_y.clamp(work.y + 8, (work.y + work.height - h - 8).max(work.y + 8)),
+                    )
+                } else {
+                    (work.x + work.width - w - margin, work.y + work.height - h - margin)
+                }
+            }
+            _ => (work.x + work.width - w - margin, work.y + work.height - h - margin), // "bottom-right"
+        };
+
+        let target_pos = PhysicalPosition::new(x, y);
+        let target_size = PhysicalSize::new(w as u32, h as u32);
+        let _ = win.set_position(target_pos);
+        let _ = win.set_size(target_size);
+        let _ = win.set_position(target_pos);
+    }
+
+    let _ = win.emit("smart-action-show", payload);
+
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(hwnd) = win.hwnd() {
+            platform::remove_window_border_artifacts(hwnd.0 as isize, true);
+            platform::make_window_no_activate_clickable(hwnd.0 as isize);
+            platform::show_window_no_activate(hwnd.0 as isize);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = win.show();
+    }
+}
 
 pub fn show_copy_toast(app: &AppHandle, item: ClipboardItem, position: &str) {
     let Some(toast) = app.get_webview_window("toast") else {
@@ -95,10 +159,12 @@ pub fn show_copy_toast(app: &AppHandle, item: ClipboardItem, position: &str) {
 
 struct AppState {
     db: Arc<Database>,
+    db_path: PathBuf,
     quicklook_item: Mutex<Option<ClipboardItem>>,
     keep_open: AtomicBool,
     stack_items: Mutex<Vec<ClipboardItem>>,
     stack_auto_collect: AtomicBool,
+    scratchpad_auto_collect: AtomicBool,
     dragging_item: Mutex<Option<ClipboardItem>>,
 }
 
@@ -106,6 +172,8 @@ const SETTINGS_LOGICAL_WIDTH: f64 = 580.0;
 const SETTINGS_LOGICAL_HEIGHT: f64 = 660.0;
 const STACK_LOGICAL_WIDTH: f64 = 380.0;
 const STACK_LOGICAL_HEIGHT: f64 = 520.0;
+const SCRATCHPAD_LOGICAL_WIDTH: f64 = 440.0;
+const SCRATCHPAD_LOGICAL_HEIGHT: f64 = 540.0;
 const SPOTLIGHT_LOGICAL_WIDTH: f64 = 780.0;
 const SPOTLIGHT_LOGICAL_HEIGHT: f64 = 500.0;
 const POPOVER_LOGICAL_WIDTH: f64 = 340.0;
@@ -299,6 +367,85 @@ fn show_stack_window(app: &AppHandle) {
         let _ = win.show();
         let _ = win.set_focus();
         emit_stack_updated(app);
+    }
+}
+
+fn show_scratchpad_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("scratchpad") {
+        let already_visible = win.is_visible().unwrap_or(false);
+        if !already_visible {
+            if let Some(work) = platform::get_cursor_monitor_work_area() {
+                let w = ((SCRATCHPAD_LOGICAL_WIDTH * work.scale_factor).round() as i32)
+                    .min(work.width - 32)
+                    .max((340.0 * work.scale_factor) as i32);
+                let h = ((SCRATCHPAD_LOGICAL_HEIGHT * work.scale_factor).round() as i32)
+                    .min(work.height - 48)
+                    .max((380.0 * work.scale_factor) as i32);
+                let margin = (24.0 * work.scale_factor).round() as i32;
+                let x = work.x + margin;
+                let y = work.y + ((work.height - h) / 2).max(margin);
+                let target_pos = PhysicalPosition::new(x, y);
+                let target_size = PhysicalSize::new(w as u32, h as u32);
+
+                let _ = win.set_position(target_pos);
+                let _ = win.set_size(target_size);
+                let _ = win.set_position(target_pos);
+            }
+        }
+        let _ = win.show();
+        let _ = win.set_focus();
+        emit_scratchpad_updated(app);
+    }
+}
+
+fn snapshot_scratchpad_state(state: &AppState) -> ScratchpadState {
+    ScratchpadState {
+        content: state.db.get_scratchpad_content(),
+        auto_collect: state.scratchpad_auto_collect.load(Ordering::SeqCst),
+    }
+}
+
+fn emit_scratchpad_updated(app: &AppHandle) {
+    if let Some(state) = app.try_state::<AppState>() {
+        let snap = snapshot_scratchpad_state(&state);
+        let _ = app.emit("scratchpad-updated", snap);
+    }
+}
+
+fn format_item_as_markdown_note(item: &ClipboardItem) -> String {
+    let time_str = chrono::Local::now().format("%H:%M:%S").to_string();
+    let header = format!("> 来源：**{}** · {}", item.source_app, time_str);
+    let body = match item.content_type {
+        ContentType::Code => format!("```\n{}\n```", item.text_content.trim()),
+        ContentType::Link => format!("[{}]({})", item.preview_title.as_deref().unwrap_or(&item.text_content), item.text_content.trim()),
+        ContentType::Image => {
+            if let Some(ref ocr) = item.ocr_text {
+                format!("*(图片 OCR 识别)*\n\n{}", ocr.trim())
+            } else {
+                format!("*(图片: {})*", item.preview_title.as_deref().unwrap_or("剪贴板图片"))
+            }
+        }
+        _ => item.text_content.trim().to_string(),
+    };
+    format!("{}\n\n{}\n", header, body)
+}
+
+pub fn on_item_copied_for_scratchpad(app: &AppHandle, item: &ClipboardItem) {
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    if !state.scratchpad_auto_collect.load(Ordering::SeqCst) || item.is_sensitive {
+        return;
+    }
+    let existing = state.db.get_scratchpad_content();
+    let entry = format_item_as_markdown_note(item);
+    let next = if existing.trim().is_empty() {
+        entry
+    } else {
+        format!("{}\n---\n\n{}", existing.trim_end(), entry)
+    };
+    if state.db.save_scratchpad_content(&next).is_ok() {
+        emit_scratchpad_updated(app);
     }
 }
 
@@ -1176,6 +1323,206 @@ fn stack_push_items_batch(
 }
 
 #[tauri::command]
+fn hide_smart_action(app: AppHandle) {
+    if let Some(win) = app.get_webview_window("smart_action") {
+        #[cfg(target_os = "windows")]
+        {
+            if let Ok(hwnd) = win.hwnd() {
+                platform::hide_window_direct(hwnd.0 as isize);
+            }
+        }
+        let _ = win.hide();
+    }
+}
+
+#[tauri::command]
+fn execute_smart_action(kind: String, value: String) -> Result<(), String> {
+    match kind.as_str() {
+        "open-url" => {
+            let trimmed = value.trim();
+            if !(trimmed.starts_with("http://")
+                || trimmed.starts_with("https://")
+                || trimmed.starts_with("mailto:"))
+            {
+                return Err("不支持的链接协议".to_string());
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x08000000;
+                std::process::Command::new("cmd")
+                    .args(["/C", "start", "", trimmed])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        }
+        "copy-text" => {
+            clipboard::suppress_next_event();
+            platform::write_clipboard_text(&value)
+        }
+        "reveal-file" => reveal_in_explorer(value),
+        "open-file" => {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                return Err("无效路径".to_string());
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x08000000;
+                std::process::Command::new("cmd")
+                    .args(["/C", "start", "", trimmed])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        }
+        _ => Err("未知动作类型".to_string()),
+    }
+}
+
+#[tauri::command]
+fn test_smart_action(app: AppHandle, position: String) {
+    let sample = SmartActionPayload {
+        category: "doi".to_string(),
+        badge: "文献 DOI".to_string(),
+        accent: "#6366F1".to_string(),
+        title: "10.1038/s41586-021-03819-2".to_string(),
+        subtitle: "智能浮窗预览：不抢焦点 · 悬停暂停 · 定时淡出".to_string(),
+        actions: vec![
+            SmartActionButton {
+                id: "open-doi".to_string(),
+                label: "打开 doi.org".to_string(),
+                kind: "open-url".to_string(),
+                value: "https://doi.org/10.1038/s41586-021-03819-2".to_string(),
+                primary: true,
+            },
+            SmartActionButton {
+                id: "copy-doi".to_string(),
+                label: "复制 DOI".to_string(),
+                kind: "copy-text".to_string(),
+                value: "10.1038/s41586-021-03819-2".to_string(),
+                primary: false,
+            },
+        ],
+        duration_ms: 4000,
+    };
+    show_smart_action(&app, sample, &position);
+}
+
+#[tauri::command]
+fn open_scratchpad_window(app: AppHandle) {
+    show_scratchpad_window(&app);
+}
+
+#[tauri::command]
+fn close_scratchpad_window(app: AppHandle) {
+    if let Some(win) = app.get_webview_window("scratchpad") {
+        let _ = win.hide();
+    }
+}
+
+#[tauri::command]
+fn toggle_scratchpad_window(app: AppHandle) {
+    if let Some(win) = app.get_webview_window("scratchpad") {
+        if win.is_visible().unwrap_or(false) {
+            let _ = win.hide();
+        } else {
+            show_scratchpad_window(&app);
+        }
+    }
+}
+
+#[tauri::command]
+fn get_scratchpad_state(state: State<AppState>) -> ScratchpadState {
+    snapshot_scratchpad_state(&state)
+}
+
+#[tauri::command]
+fn save_scratchpad_content(
+    app: AppHandle,
+    state: State<AppState>,
+    content: String,
+) -> Result<ScratchpadState, String> {
+    state.db.save_scratchpad_content(&content)?;
+    let snap = snapshot_scratchpad_state(&state);
+    let _ = app.emit("scratchpad-updated", snap.clone());
+    Ok(snap)
+}
+
+#[tauri::command]
+fn set_scratchpad_auto_collect(
+    app: AppHandle,
+    state: State<AppState>,
+    enabled: bool,
+) -> ScratchpadState {
+    state.scratchpad_auto_collect.store(enabled, Ordering::SeqCst);
+    let snap = snapshot_scratchpad_state(&state);
+    let _ = app.emit("scratchpad-updated", snap.clone());
+    snap
+}
+
+#[tauri::command]
+fn append_to_scratchpad(
+    app: AppHandle,
+    state: State<AppState>,
+    item: ClipboardItem,
+) -> Result<ScratchpadState, String> {
+    let existing = state.db.get_scratchpad_content();
+    let entry = format_item_as_markdown_note(&item);
+    let next = if existing.trim().is_empty() {
+        entry
+    } else {
+        format!("{}\n---\n\n{}", existing.trim_end(), entry)
+    };
+    state.db.save_scratchpad_content(&next)?;
+    let snap = snapshot_scratchpad_state(&state);
+    let _ = app.emit("scratchpad-updated", snap.clone());
+    Ok(snap)
+}
+
+#[tauri::command]
+fn append_batch_to_scratchpad(
+    app: AppHandle,
+    state: State<AppState>,
+    items: Vec<ClipboardItem>,
+) -> Result<ScratchpadState, String> {
+    if items.is_empty() {
+        return Ok(snapshot_scratchpad_state(&state));
+    }
+    let existing = state.db.get_scratchpad_content();
+    let entries: Vec<String> = items.iter().map(format_item_as_markdown_note).collect();
+    let joined = entries.join("\n---\n\n");
+    let next = if existing.trim().is_empty() {
+        joined
+    } else {
+        format!("{}\n---\n\n{}", existing.trim_end(), joined)
+    };
+    state.db.save_scratchpad_content(&next)?;
+    let snap = snapshot_scratchpad_state(&state);
+    let _ = app.emit("scratchpad-updated", snap.clone());
+    Ok(snap)
+}
+
+#[tauri::command]
+fn run_history_cleanup(app: AppHandle, state: State<AppState>) -> Result<usize, String> {
+    let settings = state.db.get_settings();
+    let removed = state.db.cleanup_old_history(settings.retention_days)?;
+    if removed > 0 {
+        let _ = app.emit("clipboard-cleared", ());
+    }
+    Ok(removed)
+}
+
+#[tauri::command]
+fn get_storage_info(state: State<AppState>) -> StorageInfo {
+    state.db.get_storage_info(&state.db_path)
+}
+
+#[tauri::command]
 fn hide_shelf(app: AppHandle) {
     hide_shelf_and_quicklook(&app);
 }
@@ -1246,12 +1593,17 @@ pub fn run() {
 
             let initial_settings = db.get_settings();
             let initial_keep_open = initial_settings.keep_open;
+            if initial_settings.retention_days > 0 {
+                let _ = db.cleanup_old_history(initial_settings.retention_days);
+            }
             app.manage(AppState {
                 db: db.clone(),
+                db_path: db_path.clone(),
                 quicklook_item: Mutex::new(None),
                 keep_open: AtomicBool::new(initial_keep_open),
                 stack_items: Mutex::new(Vec::new()),
                 stack_auto_collect: AtomicBool::new(false),
+                scratchpad_auto_collect: AtomicBool::new(false),
                 dragging_item: Mutex::new(None),
             });
 
@@ -1285,7 +1637,11 @@ pub fn run() {
                             .get_webview_window("stack")
                             .and_then(|w| w.is_focused().ok())
                             .unwrap_or(false);
-                        if !ql_visible && !settings_visible && !stack_focused {
+                        let scratchpad_focused = app_handle
+                            .get_webview_window("scratchpad")
+                            .and_then(|w| w.is_focused().ok())
+                            .unwrap_or(false);
+                        if !ql_visible && !settings_visible && !stack_focused && !scratchpad_focused {
                             hide_shelf_and_quicklook(&app_handle);
                         }
                     }
@@ -1330,6 +1686,29 @@ pub fn run() {
                 });
             }
 
+            if let Some(scratch_win) = app.get_webview_window("scratchpad") {
+                apply_frameless_polish(&scratch_win, true, 225);
+                let app_handle = app.handle().clone();
+                scratch_win.on_window_event(move |event| {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        if let Some(w) = app_handle.get_webview_window("scratchpad") {
+                            let _ = w.hide();
+                        }
+                    }
+                });
+            }
+
+            if let Some(smart_win) = app.get_webview_window("smart_action") {
+                #[cfg(target_os = "windows")]
+                {
+                    if let Ok(hwnd) = smart_win.hwnd() {
+                        platform::remove_window_border_artifacts(hwnd.0 as isize, true);
+                        platform::make_window_no_activate_clickable(hwnd.0 as isize);
+                    }
+                }
+            }
+
             if let Some(toast_win) = app.get_webview_window("toast") {
                 #[cfg(target_os = "windows")]
                 {
@@ -1342,20 +1721,25 @@ pub fn run() {
 
             let _ = sync_global_shortcuts(app.handle(), &initial_settings);
 
-            // Windows System Tray right-click menu (Show / Stack / Settings / Quit)
+            // Windows System Tray right-click menu (Show / Stack / Scratchpad / Settings / Quit)
             let show_item = MenuItem::with_id(app, "show", "打开 LikePaste", true, None::<&str>)?;
             let stack_item = MenuItem::with_id(app, "stack", "连续粘贴队列...", true, None::<&str>)?;
+            let scratch_item = MenuItem::with_id(app, "scratchpad", "临时收集箱笔记...", true, None::<&str>)?;
             let settings_item = MenuItem::with_id(app, "settings", "偏好设置...", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
             let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_item, &stack_item, &settings_item, &sep, &quit_item])?;
+            let menu = Menu::with_items(
+                app,
+                &[&show_item, &stack_item, &scratch_item, &settings_item, &sep, &quit_item],
+            )?;
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("LikePaste v1.3.0")
+                .tooltip("LikePaste v1.4.0")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => show_shelf_on_active_monitor(app),
                     "stack" => show_stack_window(app),
+                    "scratchpad" => show_scratchpad_window(app),
                     "settings" => show_settings_window(app),
                     "quit" => app.exit(0),
                     _ => {}
@@ -1366,14 +1750,28 @@ pub fn run() {
             }
             let _tray = tray_builder.build(app)?;
 
-            // Background sweeper for auto-expiring sensitive items (checks every 5s)
+            // Background sweeper for auto-expiring sensitive items (every 5s) and age-based history cleanup (every 10 min)
             let db_sweeper = db.clone();
             let app_sweeper = app.handle().clone();
-            std::thread::spawn(move || loop {
-                std::thread::sleep(std::time::Duration::from_secs(5));
-                if let Ok(purged) = db_sweeper.purge_expired_items() {
-                    if purged > 0 {
-                        let _ = app_sweeper.emit("clipboard-cleared", ());
+            std::thread::spawn(move || {
+                let mut tick: u32 = 0;
+                loop {
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                    tick = tick.wrapping_add(1);
+                    if let Ok(purged) = db_sweeper.purge_expired_items() {
+                        if purged > 0 {
+                            let _ = app_sweeper.emit("clipboard-cleared", ());
+                        }
+                    }
+                    if tick % 120 == 0 {
+                        let days = db_sweeper.get_settings().retention_days;
+                        if days > 0 {
+                            if let Ok(cleaned) = db_sweeper.cleanup_old_history(days) {
+                                if cleaned > 0 {
+                                    let _ = app_sweeper.emit("clipboard-cleared", ());
+                                }
+                            }
+                        }
                     }
                 }
             });
@@ -1439,6 +1837,19 @@ pub fn run() {
             set_dragging_item,
             stack_push_dragging_item,
             stack_push_items_batch,
+            hide_smart_action,
+            execute_smart_action,
+            test_smart_action,
+            open_scratchpad_window,
+            close_scratchpad_window,
+            toggle_scratchpad_window,
+            get_scratchpad_state,
+            save_scratchpad_content,
+            set_scratchpad_auto_collect,
+            append_to_scratchpad,
+            append_batch_to_scratchpad,
+            run_history_cleanup,
+            get_storage_info,
             hide_shelf,
         ])
         .run(tauri::generate_context!())

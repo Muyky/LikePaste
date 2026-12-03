@@ -30,13 +30,16 @@ import {
   closeSettings,
   exportBackupJson,
   getSettings,
+  getStorageInfo,
   importBackupJson,
   listPinboards,
   listRunningApps,
   resolveImageSrc,
+  runHistoryCleanup,
   saveSettings,
   subscribeSettingsUpdated,
   testCopyToast,
+  testSmartAction,
 } from '../lib/api';
 import { LAYOUT_MODE_OPTIONS } from '../lib/layouts';
 import { playCopySound } from '../lib/sound';
@@ -49,6 +52,7 @@ import type {
   Pinboard,
   RunningAppInfo,
   SmartRule,
+  StorageInfo,
   ThemeMode,
 } from '../types';
 
@@ -104,6 +108,10 @@ export const SettingsWindow: React.FC = () => {
     keepOpen: false,
     copyToastEnabled: true,
     copyToastPosition: 'top-center',
+    smartActionEnabled: true,
+    smartActionPosition: 'bottom-right',
+    smartActionDurationMs: 4000,
+    smartActionCategories: ['academic', 'link', 'dev', 'path', 'text'],
     soundEnabled: false,
     ...DEFAULT_SHORTCUTS,
     launchAtStartup: false,
@@ -114,6 +122,7 @@ export const SettingsWindow: React.FC = () => {
     quickLookWidth: 760,
     quickLookHeight: 520,
     maxHistory: 500,
+    retentionDays: 0,
     plainTextDefault: false,
     ocrEnabled: true,
     sensitiveProtectEnabled: true,
@@ -127,6 +136,7 @@ export const SettingsWindow: React.FC = () => {
   const [runningLoading, setRunningLoading] = useState(false);
   const [runningFilter, setRunningFilter] = useState('');
   const [pinboards, setPinboards] = useState<Pinboard[]>([]);
+  const [storageInfo, setStorageInfo] = useState<StorageInfo | null>(null);
   const [newRule, setNewRule] = useState<Omit<SmartRule, 'id'>>({
     name: '',
     enabled: true,
@@ -154,6 +164,7 @@ export const SettingsWindow: React.FC = () => {
   useEffect(() => {
     if (tab === 'privacy') {
       void loadRunningApps();
+      void getStorageInfo().then(setStorageInfo);
     } else if (tab === 'rules') {
       void listPinboards().then(setPinboards);
     }
@@ -269,7 +280,7 @@ export const SettingsWindow: React.FC = () => {
           <Sliders className="h-4 w-4 text-blue-500" />
           <span className="text-sm font-semibold">LikePaste · 偏好设置</span>
           <span className="rounded-md bg-blue-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-600 dark:text-blue-400">
-            v1.3.0
+            v1.4.0
           </span>
         </div>
         <button
@@ -383,6 +394,148 @@ export const SettingsWindow: React.FC = () => {
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* Smart Action Floating Pill (Anti-Distraction) */}
+            <div className="space-y-3 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-500/12 text-indigo-500">
+                    <Sparkles className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <div className="font-semibold text-slate-800 dark:text-slate-100">
+                      智能内容动作浮窗（Smart Action Pill）
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      复制链接/DOI/arXiv/时间戳/算式/JSON/PDF断行时弹出防抢焦浮窗，悬停暂停、定时淡出
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draft.smartActionEnabled}
+                  onClick={() =>
+                    void persist(
+                      { ...draft, smartActionEnabled: !draft.smartActionEnabled },
+                      !draft.smartActionEnabled ? '已开启智能内容动作浮窗' : '已关闭智能内容动作浮窗'
+                    )
+                  }
+                  className={[
+                    'relative h-6 w-11 shrink-0 rounded-full transition-colors',
+                    draft.smartActionEnabled ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+                  ].join(' ')}
+                >
+                  <span
+                    className={[
+                      'block h-5 w-5 rounded-full bg-white shadow transition-transform',
+                      draft.smartActionEnabled ? 'translate-x-5.5' : 'translate-x-0.5',
+                    ].join(' ')}
+                  />
+                </button>
+              </div>
+
+              {draft.smartActionEnabled && (
+                <div className="space-y-2.5 border-t border-slate-900/6 pt-2.5 dark:border-white/8">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          { id: 'bottom-right', label: '右下角' },
+                          { id: 'top-center', label: '顶部居中' },
+                          { id: 'bottom-center', label: '底部居中' },
+                          { id: 'near-cursor', label: '跟随鼠标' },
+                        ] as { id: CopyToastPosition; label: string }[]
+                      ).map((pos) => (
+                        <button
+                          key={pos.id}
+                          type="button"
+                          onClick={() => {
+                            void persist(
+                              { ...draft, smartActionPosition: pos.id },
+                              `浮窗位置：${pos.label}`
+                            );
+                            void testSmartAction(pos.id);
+                          }}
+                          className={[
+                            'rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
+                            draft.smartActionPosition === pos.id
+                              ? 'bg-indigo-500 text-white'
+                              : 'bg-slate-900/5 text-slate-600 hover:bg-slate-900/10 dark:bg-white/8 dark:text-slate-300',
+                          ].join(' ')}
+                        >
+                          {pos.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {[3000, 4000, 6000].map((ms) => (
+                        <button
+                          key={ms}
+                          type="button"
+                          onClick={() =>
+                            void persist(
+                              { ...draft, smartActionDurationMs: ms },
+                              `淡出时间：${ms / 1000} 秒`
+                            )
+                          }
+                          className={[
+                            'rounded-lg px-2 py-1 font-mono text-[10.5px] font-medium',
+                            draft.smartActionDurationMs === ms
+                              ? 'bg-blue-500 text-white'
+                              : 'bg-slate-900/5 text-slate-500 dark:bg-white/8 dark:text-slate-300',
+                          ].join(' ')}
+                        >
+                          {ms / 1000}s
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => void testSmartAction(draft.smartActionPosition)}
+                        className="rounded-lg border border-indigo-500/35 px-2.5 py-1 text-[11px] font-medium text-indigo-500 hover:bg-indigo-500/10"
+                      >
+                        预览浮窗
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10.5px] text-slate-400">识别场景：</span>
+                    {[
+                      { id: 'academic', label: '学术 DOI/arXiv/PMID' },
+                      { id: 'link', label: '链接与邮箱' },
+                      { id: 'dev', label: '时间戳/JSON/色值/解码' },
+                      { id: 'path', label: '本地路径' },
+                      { id: 'text', label: '算式与 PDF 断行' },
+                    ].map((cat) => {
+                      const active = (draft.smartActionCategories || []).includes(cat.id);
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => {
+                            const cur = draft.smartActionCategories || [];
+                            const next = active
+                              ? cur.filter((c) => c !== cat.id)
+                              : [...cur, cat.id];
+                            void persist({ ...draft, smartActionCategories: next });
+                          }}
+                          className={[
+                            'rounded-lg px-2 py-0.5 text-[10.5px] font-medium transition-colors',
+                            active
+                              ? 'bg-indigo-500/15 text-indigo-600 ring-1 ring-indigo-500/30 dark:text-indigo-300'
+                              : 'bg-slate-900/5 text-slate-400 dark:bg-white/6',
+                          ].join(' ')}
+                        >
+                          {active ? '✓ ' : ''}
+                          {cat.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Copy Toast Notification */}
@@ -1200,20 +1353,102 @@ export const SettingsWindow: React.FC = () => {
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="font-semibold text-slate-700 dark:text-slate-200">
-                最大保留历史条数（不含已收藏到看板的记录）
-              </label>
-              <input
-                type="number"
-                min={50}
-                max={5000}
-                value={draft.maxHistory}
-                onChange={(e) =>
-                  setDraft({ ...draft, maxHistory: Math.max(50, Number(e.target.value) || 500) })
-                }
-                className="w-36 rounded-xl border border-slate-900/12 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-blue-500 dark:border-white/12 dark:bg-zinc-800"
-              />
+            {/* History Retention & Storage Optimization */}
+            <div className="space-y-3 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="font-semibold text-slate-800 dark:text-slate-100">
+                    历史自动清理策略与存储空间
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    按条数上限与保留天数双维度自动清理（永不误删星标置顶与看板收藏）
+                  </div>
+                </div>
+                {storageInfo && (
+                  <div className="shrink-0 rounded-xl bg-slate-900/5 px-2.5 py-1 text-right font-mono text-[10.5px] text-slate-500 dark:bg-white/8 dark:text-slate-300">
+                    <div>DB: {(storageInfo.dbSizeBytes / 1024).toFixed(0)} KB</div>
+                    <div>
+                      图片: {storageInfo.imageCount} 张 (
+                      {(storageInfo.imagesSizeBytes / (1024 * 1024)).toFixed(2)} MB)
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    最大保留历史条数
+                  </label>
+                  <input
+                    type="number"
+                    min={50}
+                    max={5000}
+                    value={draft.maxHistory}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        maxHistory: Math.max(50, Number(e.target.value) || 500),
+                      })
+                    }
+                    className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-1.5 font-mono text-xs outline-none focus:border-blue-500 dark:border-white/12 dark:bg-zinc-800"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    自动清理过期历史（按天数）
+                  </label>
+                  <div className="flex flex-wrap gap-1">
+                    {[
+                      { d: 0, label: '永久' },
+                      { d: 7, label: '7天' },
+                      { d: 30, label: '30天' },
+                      { d: 90, label: '90天' },
+                      { d: 180, label: '180天' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.d}
+                        type="button"
+                        onClick={() =>
+                          void persist(
+                            { ...draft, retentionDays: opt.d },
+                            opt.d === 0 ? '已设为永久保留历史' : `已设为自动清理 ${opt.d} 天前未收藏历史`
+                          )
+                        }
+                        className={[
+                          'rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
+                          draft.retentionDays === opt.d
+                            ? 'bg-blue-500 text-white'
+                            : 'bg-slate-900/5 text-slate-600 hover:bg-slate-900/10 dark:bg-white/8 dark:text-slate-300',
+                        ].join(' ')}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {draft.retentionDays > 0 && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const n = await runHistoryCleanup();
+                      const info = await getStorageInfo();
+                      setStorageInfo(info);
+                      setStatusMsg({
+                        type: 'ok',
+                        text: n > 0 ? `已按策略清理 ${n} 条过期历史记录` : '当前没有超期可清理的历史记录',
+                      });
+                    }}
+                    className="rounded-lg border border-blue-500/30 px-2.5 py-1 text-[11px] font-medium text-blue-600 hover:bg-blue-500/10 dark:text-blue-400"
+                  >
+                    立即按 {draft.retentionDays} 天策略清理
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Ignored / Blocked Apps Manager */}

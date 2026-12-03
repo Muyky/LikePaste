@@ -563,6 +563,7 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                 }
             }
             crate::on_item_copied_for_stack(&app, &item);
+            crate::on_item_copied_for_scratchpad(&app, &item);
             let _ = app.emit("clipboard-updated", item.clone());
 
             // Background Windows Offline OCR for newly copied images
@@ -582,7 +583,21 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                 });
             }
 
-            if settings.copy_toast_enabled {
+            // Smart Action Pill (takes priority over plain Copy Toast to avoid visual clutter/overlap)
+            let mut smart_shown = false;
+            if settings.smart_action_enabled
+                && !item.is_sensitive
+                && item.content_type != ContentType::Image
+            {
+                if let Some(smart_payload) =
+                    crate::smart_detect::detect_smart_action(&item.text_content, &settings)
+                {
+                    crate::show_smart_action(&app, smart_payload, &settings.smart_action_position);
+                    smart_shown = true;
+                }
+            }
+
+            if !smart_shown && settings.copy_toast_enabled {
                 crate::show_copy_toast(&app, item, &settings.copy_toast_position);
             }
         }

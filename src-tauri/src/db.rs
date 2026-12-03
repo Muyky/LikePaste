@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 
 use crate::models::{
     AppSettings, AppStat, BackupData, ClipboardItem, ClipboardStats, ContentType, DailyStat,
-    NewClipboardPayload, Pinboard, TypeStat,
+    NewClipboardPayload, Pinboard, StorageInfo, TypeStat,
 };
 
 pub struct Database {
@@ -485,7 +485,7 @@ impl Database {
         }
 
         Ok(BackupData {
-            version: "1.3.0".to_string(),
+            version: "1.4.0".to_string(),
             exported_at: Utc::now().timestamp_millis(),
             settings,
             pinboards,
@@ -974,6 +974,86 @@ impl Database {
         }
         tx.commit().map_err(|e| e.to_string())?;
         Ok(added)
+    }
+
+    pub fn cleanup_old_history(&self, retention_days: u32) -> Result<usize, String> {
+        if retention_days == 0 {
+            return Ok(0);
+        }
+        let cutoff = Utc::now().timestamp_millis() - (retention_days as i64) * 86_400_000;
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT i.id, i.content_type, i.text_content FROM items i
+                 LEFT JOIN item_pinboards ip ON i.id = ip.item_id
+                 WHERE ip.item_id IS NULL AND i.is_favorite = 0 AND i.updated_at < ?1",
+            )
+            .map_err(|e| e.to_string())?;
+        let old_rows: Vec<(i64, String, String)> = stmt
+            .query_map(params![cutoff], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .collect();
+        drop(stmt);
+
+        if old_rows.is_empty() {
+            return Ok(0);
+        }
+        let count = old_rows.len();
+        for (id, ctype, path) in old_rows {
+            let _ = conn.execute("DELETE FROM items WHERE id = ?1", params![id]);
+            if ctype == "image" {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+        let _ = conn.execute_batch("PRAGMA optimize;");
+        Ok(count)
+    }
+
+    pub fn get_storage_info(&self, db_path: &Path) -> StorageInfo {
+        let db_size_bytes = std::fs::metadata(db_path).map(|m| m.len()).unwrap_or(0);
+        let mut images_size_bytes = 0u64;
+        let mut image_count = 0usize;
+        if let Ok(entries) = std::fs::read_dir(&self.images_dir) {
+            for entry in entries.flatten() {
+                if let Ok(meta) = entry.metadata() {
+                    if meta.is_file() {
+                        images_size_bytes += meta.len();
+                        image_count += 1;
+                    }
+                }
+            }
+        }
+        StorageInfo {
+            db_size_bytes,
+            images_size_bytes,
+            image_count,
+        }
+    }
+
+    pub fn get_scratchpad_content(&self) -> String {
+        let Ok(conn) = self.conn.lock() else {
+            return String::new();
+        };
+        conn.query_row(
+            "SELECT value FROM kv_settings WHERE key = 'scratchpad_content'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .unwrap_or(None)
+        .unwrap_or_default()
+    }
+
+    pub fn save_scratchpad_content(&self, content: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO kv_settings (key, value) VALUES ('scratchpad_content', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![content],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     pub fn purge_expired_items(&self) -> Result<usize, String> {

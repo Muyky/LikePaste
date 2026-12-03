@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default capability for LikePaste",
-  "windows": ["main", "quicklook", "settings", "stack", "toast"],
+  "windows": ["main", "quicklook", "settings", "stack", "scratchpad", "smart_action", "toast"],
   "permissions": [
     "core:default",
     "core:window:allow-hide",

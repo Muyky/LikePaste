@@ -11,6 +11,7 @@ import {
   FolderOpen,
   Layers,
   Lock,
+  NotebookPen,
   Pencil,
   Pin,
   QrCode,
@@ -43,6 +44,7 @@ interface ContextMenuProps {
   onShowQr: () => void;
   onRunOcr: () => void;
   onToggleSensitive: () => void;
+  onSendToScratchpad: () => void;
   onTogglePinboard: (pinboardId: number) => void;
   onIgnoreSourceApp: () => void;
   onDelete: () => void;
@@ -69,6 +71,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onShowQr,
   onRunOcr,
   onToggleSensitive,
+  onSendToScratchpad,
   onTogglePinboard,
   onIgnoreSourceApp,
   onDelete,
@@ -254,6 +257,18 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           独立大窗预览
         </span>
         <span className="text-[10px] opacity-55">Space</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          onSendToScratchpad();
+          onClose();
+        }}
+        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-emerald-500/12 hover:text-emerald-600 dark:hover:text-emerald-400"
+      >
+        <NotebookPen className="h-3.5 w-3.5 opacity-75" />
+        摘录到收集箱笔记
       </button>
 
       {isLink && (

@@ -94,6 +94,35 @@ export interface RunningAppInfo {
   iconPath?: string | null;
 }
 
+export interface StorageInfo {
+  dbSizeBytes: number;
+  imagesSizeBytes: number;
+  imageCount: number;
+}
+
+export interface ScratchpadState {
+  content: string;
+  autoCollect: boolean;
+}
+
+export interface SmartActionButton {
+  id: string;
+  label: string;
+  kind: 'open-url' | 'copy-text' | 'reveal-file' | 'open-file';
+  value: string;
+  primary: boolean;
+}
+
+export interface SmartActionPayload {
+  category: string;
+  badge: string;
+  accent: string;
+  title: string;
+  subtitle: string;
+  actions: SmartActionButton[];
+  durationMs: number;
+}
+
 export interface AppSettings {
   theme: ThemeMode;
   cardColorMode: CardColorMode;
@@ -101,6 +130,10 @@ export interface AppSettings {
   keepOpen: boolean;
   copyToastEnabled: boolean;
   copyToastPosition: CopyToastPosition;
+  smartActionEnabled: boolean;
+  smartActionPosition: CopyToastPosition;
+  smartActionDurationMs: number;
+  smartActionCategories: string[];
   soundEnabled: boolean;
   shortcut: string;
   pasteNextShortcut: string;
@@ -115,6 +148,7 @@ export interface AppSettings {
   quickLookWidth: number;
   quickLookHeight: number;
   maxHistory: number;
+  retentionDays: number;
   plainTextDefault: boolean;
   ocrEnabled: boolean;
   sensitiveProtectEnabled: boolean;
