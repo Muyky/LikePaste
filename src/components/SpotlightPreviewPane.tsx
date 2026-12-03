@@ -1,0 +1,319 @@
+import React, { useState } from 'react';
+import {
+  ClipboardCopy,
+  Copy,
+  ExternalLink,
+  Eye,
+  FileText,
+  FolderOpen,
+  Globe,
+  Layers,
+  Pencil,
+  Pin,
+  Trash2,
+} from 'lucide-react';
+import { resolveImageSrc } from '../lib/api';
+import {
+  formatRelativeTime,
+  getContrastText,
+  getItemDisplayTitle,
+  parseFiles,
+  TYPE_META,
+} from '../lib/itemUtils';
+import type { CardColorMode, ClipboardItem, Pinboard } from '../types';
+
+interface SpotlightPreviewPaneProps {
+  item: ClipboardItem | null;
+  colorMode: CardColorMode;
+  pinboards: Pinboard[];
+  inStackIndex: number;
+  onPaste: (plainText: boolean) => void;
+  onCopyOnly: () => void;
+  onQuickLook: () => void;
+  onEdit: () => void;
+  onOpenUrl: () => void;
+  onRevealFile: () => void;
+  onToggleStack: () => void;
+  onTogglePinboard: (pinboardId: number) => void;
+  onDelete: () => void;
+}
+
+export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
+  item,
+  colorMode,
+  pinboards,
+  inStackIndex,
+  onPaste,
+  onCopyOnly,
+  onQuickLook,
+  onEdit,
+  onOpenUrl,
+  onRevealFile,
+  onToggleStack,
+  onTogglePinboard,
+  onDelete,
+}) => {
+  const [pinMenuOpen, setPinMenuOpen] = useState(false);
+
+  if (!item) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-1.5 p-6 text-center text-slate-400 dark:text-slate-500">
+        <p className="text-sm font-medium">选择左侧条目查看实时预览</p>
+        <p className="text-xs">支持 ↑ ↓ 快速切换 · Enter 立即粘贴</p>
+      </div>
+    );
+  }
+
+  const { label, color: typeColor, Icon } = TYPE_META[item.contentType];
+  const accentColor = colorMode === 'type' ? typeColor : item.sourceColor;
+  const isImage = item.contentType === 'image';
+  const isColor = item.contentType === 'color';
+  const isLink = item.contentType === 'link';
+  const isFiles = item.contentType === 'files';
+  const title = getItemDisplayTitle(item);
+
+  return (
+    <div
+      key={item.id}
+      className="animate-preview-fade flex min-w-0 flex-1 flex-col overflow-hidden"
+      onMouseLeave={() => setPinMenuOpen(false)}
+    >
+      {/* Preview Header */}
+      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-slate-900/8 px-4 dark:border-white/10">
+        <div className="flex min-w-0 items-center gap-2">
+          <div
+            style={{ backgroundColor: accentColor }}
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-white"
+          >
+            {item.sourceIcon ? (
+              <img
+                src={resolveImageSrc(item.sourceIcon)}
+                alt={item.sourceApp}
+                className="h-4 w-4 object-contain"
+              />
+            ) : (
+              <Icon className="h-3.5 w-3.5" />
+            )}
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
+                {title}
+              </span>
+              <span className="rounded bg-slate-900/6 px-1.5 py-0.5 text-[10px] text-slate-500 dark:bg-white/10 dark:text-slate-300">
+                {label}
+              </span>
+            </div>
+            <div className="truncate text-[10px] text-slate-400">
+              {item.sourceApp} · {formatRelativeTime(item.updatedAt)} ·{' '}
+              {isImage ? item.previewTitle || '图片' : `${item.charCount} 字符`}
+            </div>
+          </div>
+        </div>
+
+        {/* Action Icon Strip */}
+        <div className="relative flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            title="仅复制到剪贴板"
+            onClick={onCopyOnly}
+            className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10"
+          >
+            <Copy className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="加入/移出连续粘贴队列"
+            onClick={onToggleStack}
+            className={[
+              'rounded-lg p-1.5 transition-colors',
+              inStackIndex >= 0
+                ? 'bg-blue-500/15 text-blue-500'
+                : 'text-slate-500 hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10',
+            ].join(' ')}
+          >
+            <Layers className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="收藏到看板"
+            onClick={() => setPinMenuOpen((v) => !v)}
+            className={[
+              'rounded-lg p-1.5 transition-colors',
+              item.pinboardIds.length > 0
+                ? 'bg-amber-500/12 text-amber-500'
+                : 'text-slate-500 hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10',
+            ].join(' ')}
+          >
+            <Pin className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="编辑别名与内容"
+            onClick={onEdit}
+            className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="独立大窗预览 (Space)"
+            onClick={onQuickLook}
+            className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10"
+          >
+            <Eye className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="删除 (Del)"
+            onClick={onDelete}
+            className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-red-500/15 hover:text-red-500 dark:text-slate-400"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+
+          {pinMenuOpen && (
+            <div className="animate-menu-pop absolute top-9 right-0 z-40 w-40 rounded-xl border border-slate-900/10 bg-white/95 p-1 shadow-xl backdrop-blur-xl dark:border-white/12 dark:bg-zinc-900/95">
+              {pinboards.length === 0 ? (
+                <div className="px-2 py-1 text-[11px] text-slate-400">暂无看板</div>
+              ) : (
+                pinboards.map((pb) => {
+                  const pinned = item.pinboardIds.includes(pb.id);
+                  return (
+                    <button
+                      key={pb.id}
+                      type="button"
+                      onClick={() => onTogglePinboard(pb.id)}
+                      className="flex w-full items-center justify-between rounded-lg px-2 py-1 text-left text-[11px] text-slate-700 hover:bg-slate-900/6 dark:text-slate-200 dark:hover:bg-white/10"
+                    >
+                      <span className="flex items-center gap-1.5 truncate">
+                        <span
+                          style={{ backgroundColor: pb.color }}
+                          className="h-2 w-2 shrink-0 rounded-full"
+                        />
+                        <span className="truncate">{pb.name}</span>
+                      </span>
+                      {pinned && <span className="font-bold text-blue-500">✓</span>}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Preview Body */}
+      <div className="shelf-scroll-y flex-1 overflow-y-auto p-3.5">
+        {isColor ? (
+          <div
+            style={{
+              backgroundColor: item.textContent.trim(),
+              color: getContrastText(item.textContent),
+            }}
+            className="flex h-full min-h-[180px] flex-col items-center justify-center gap-2 rounded-2xl font-mono shadow-inner"
+          >
+            <span className="text-2xl font-bold tracking-wider">
+              {item.textContent.trim().toUpperCase()}
+            </span>
+            <span className="rounded-full bg-black/15 px-3 py-1 text-[11px] font-medium backdrop-blur-sm">
+              双击左侧条目或按 Enter 粘贴色值
+            </span>
+          </div>
+        ) : isImage ? (
+          <div className="relative flex h-full min-h-[200px] items-center justify-center rounded-xl bg-slate-900/[0.04] p-2.5 dark:bg-black/35">
+            <img
+              src={resolveImageSrc(item.textContent)}
+              alt={item.previewTitle || '剪贴板图片'}
+              className="max-h-full max-w-full rounded-lg object-contain shadow-md"
+            />
+            {item.previewTitle && (
+              <span className="absolute right-3 bottom-3 rounded-md bg-black/65 px-2 py-0.5 font-mono text-[10.5px] text-white backdrop-blur-md">
+                {item.previewTitle}
+              </span>
+            )}
+          </div>
+        ) : isLink ? (
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-500/20 bg-blue-500/8 px-3 py-2.5">
+              <div className="flex min-w-0 items-center gap-2">
+                <Globe className="h-4 w-4 shrink-0 text-blue-500" />
+                <span className="truncate text-xs font-semibold text-blue-600 dark:text-blue-300">
+                  {item.previewTitle || '网页链接'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenUrl}
+                className="flex shrink-0 items-center gap-1 rounded-lg bg-blue-500 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-blue-600"
+              >
+                <ExternalLink className="h-3 w-3" />
+                打开链接
+              </button>
+            </div>
+            <pre className="whitespace-pre-wrap break-all rounded-xl bg-slate-900/[0.04] p-3 font-mono text-xs leading-relaxed text-slate-700 select-text dark:bg-black/30 dark:text-slate-200">
+              {item.textContent}
+            </pre>
+          </div>
+        ) : isFiles ? (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium text-slate-500">
+                共 {parseFiles(item).length} 个文件/文件夹
+              </span>
+              <button
+                type="button"
+                onClick={onRevealFile}
+                className="flex items-center gap-1 rounded-lg bg-amber-500/12 px-2.5 py-1 text-[11px] font-medium text-amber-600 hover:bg-amber-500/20 dark:text-amber-400"
+              >
+                <FolderOpen className="h-3 w-3" />
+                在资源管理器中定位
+              </button>
+            </div>
+            <div className="space-y-1.5">
+              {parseFiles(item).map((fp, idx) => (
+                <div
+                  key={idx}
+                  className="flex items-center gap-2 rounded-lg bg-slate-900/[0.04] px-2.5 py-1.5 font-mono text-[11.5px] text-slate-700 select-text dark:bg-white/[0.06] dark:text-slate-200"
+                >
+                  <FolderOpen className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                  <span className="break-all">{fp}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : item.contentType === 'code' ? (
+          <pre className="min-h-full whitespace-pre-wrap break-words rounded-xl bg-slate-900/[0.04] p-3 font-mono text-[12px] leading-relaxed text-slate-800 select-text dark:bg-black/35 dark:text-slate-100">
+            {item.textContent}
+          </pre>
+        ) : (
+          <div className="min-h-full whitespace-pre-wrap break-words rounded-xl bg-slate-900/[0.03] p-3 text-[13px] leading-relaxed text-slate-800 select-text dark:bg-black/25 dark:text-slate-100">
+            {item.textContent}
+          </div>
+        )}
+      </div>
+
+      {/* Preview Footer CTA */}
+      <div className="flex h-11 shrink-0 items-center justify-end gap-2 border-t border-slate-900/8 px-4 dark:border-white/10">
+        {!isImage && (
+          <button
+            type="button"
+            onClick={() => onPaste(true)}
+            className="flex items-center gap-1.5 rounded-xl border border-slate-900/12 px-3 py-1.5 text-[11.5px] font-medium text-slate-700 transition-colors hover:bg-slate-900/6 dark:border-white/12 dark:text-slate-200 dark:hover:bg-white/10"
+          >
+            <FileText className="h-3.5 w-3.5" />
+            纯文本粘贴
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => onPaste(false)}
+          className="flex items-center gap-1.5 rounded-xl bg-blue-500 px-3.5 py-1.5 text-[11.5px] font-semibold text-white shadow-xs transition-colors hover:bg-blue-600"
+        >
+          <ClipboardCopy className="h-3.5 w-3.5" />
+          立即粘贴 (Enter)
+        </button>
+      </div>
+    </div>
+  );
+};

@@ -31,37 +31,150 @@
   }
 }
 
-/* macOS-inspired subtle horizontal scrollbar */
+/* macOS-inspired subtle horizontal & vertical scrollbars */
 .shelf-scroll::-webkit-scrollbar {
   height: 6px;
 }
 
-.shelf-scroll::-webkit-scrollbar-track {
+.shelf-scroll-y::-webkit-scrollbar {
+  width: 6px;
+}
+
+.shelf-scroll::-webkit-scrollbar-track,
+.shelf-scroll-y::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.shelf-scroll::-webkit-scrollbar-thumb {
+.shelf-scroll::-webkit-scrollbar-thumb,
+.shelf-scroll-y::-webkit-scrollbar-thumb {
   background: rgba(148, 163, 184, 0.28);
   border-radius: 9999px;
 }
 
-.shelf-scroll::-webkit-scrollbar-thumb:hover {
+.shelf-scroll::-webkit-scrollbar-thumb:hover,
+.shelf-scroll-y::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.48);
 }
 
-@keyframes shelfSlideUp {
+/* Directional GPU-composited entrance animations for all 4 layout modes */
+@keyframes shelfSlideFromBottom {
   from {
     opacity: 0;
-    transform: translateY(14px);
+    transform: translate3d(0, 22px, 0) scale(0.992);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
-.animate-shelf-in {
-  animation: shelfSlideUp 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+@keyframes shelfSlideFromTop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -22px, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes shelfSlideFromRight {
+  from {
+    opacity: 0;
+    transform: translate3d(28px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes shelfSlideFromLeft {
+  from {
+    opacity: 0;
+    transform: translate3d(-28px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes spotlightSpringIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.945);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes popoverSpringIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.93);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes previewCrossFade {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes menuPopIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-layout-bottom {
+  animation: shelfSlideFromBottom 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-layout-top {
+  animation: shelfSlideFromTop 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-layout-side-right {
+  animation: shelfSlideFromRight 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-layout-side-left {
+  animation: shelfSlideFromLeft 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-layout-center-spotlight {
+  animation: spotlightSpringIn 240ms cubic-bezier(0.22, 1.12, 0.36, 1) both;
+}
+
+.animate-layout-cursor-popover {
+  animation: popoverSpringIn 190ms cubic-bezier(0.22, 1.14, 0.36, 1) both;
+}
+
+.animate-preview-fade {
+  animation: previewCrossFade 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-menu-pop {
+  animation: menuPopIn 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @keyframes toastFadeInOut {

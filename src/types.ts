@@ -3,6 +3,13 @@ export type ContentType = 'text' | 'code' | 'link' | 'color' | 'image' | 'files'
 export type ThemeMode = 'system' | 'dark' | 'light';
 export type CardColorMode = 'app' | 'type';
 export type CopyToastPosition = 'top-center' | 'bottom-center' | 'bottom-right' | 'near-cursor';
+export type LayoutMode =
+  | 'bottom'
+  | 'top'
+  | 'side-right'
+  | 'side-left'
+  | 'center-spotlight'
+  | 'cursor-popover';
 
 export interface ClipboardItem {
   id: number;
@@ -32,6 +39,8 @@ export interface Pinboard {
 export interface AppSettings {
   theme: ThemeMode;
   cardColorMode: CardColorMode;
+  layoutMode: LayoutMode;
+  keepOpen: boolean;
   copyToastEnabled: boolean;
   copyToastPosition: CopyToastPosition;
   soundEnabled: boolean;
@@ -43,6 +52,7 @@ export interface AppSettings {
   launchAtStartup: boolean;
   shelfHeight: number;
   shelfWidthPercent: number;
+  sideDrawerWidth: number;
   cardWidth: number;
   quickLookWidth: number;
   quickLookHeight: number;

@@ -7,6 +7,7 @@ import {
   Maximize2,
   Monitor,
   Moon,
+  Pin,
   Power,
   RotateCcw,
   Shield,
@@ -27,7 +28,9 @@ import {
   subscribeSettingsUpdated,
   testCopyToast,
 } from '../lib/api';
+import { LAYOUT_MODE_OPTIONS } from '../lib/layouts';
 import { playCopySound } from '../lib/sound';
+import { LayoutMiniPreview } from './LayoutSwitcherMenu';
 import { ShortcutInput } from './ShortcutInput';
 import type { AppSettings, CopyToastPosition, ThemeMode } from '../types';
 
@@ -79,6 +82,8 @@ export const SettingsWindow: React.FC = () => {
   const [draft, setDraft] = useState<AppSettings>({
     theme: 'dark',
     cardColorMode: 'app',
+    layoutMode: 'bottom',
+    keepOpen: false,
     copyToastEnabled: true,
     copyToastPosition: 'top-center',
     soundEnabled: false,
@@ -86,6 +91,7 @@ export const SettingsWindow: React.FC = () => {
     launchAtStartup: false,
     shelfHeight: 340,
     shelfWidthPercent: 100,
+    sideDrawerWidth: 396,
     cardWidth: 252,
     quickLookWidth: 760,
     quickLookHeight: 520,
@@ -172,7 +178,7 @@ export const SettingsWindow: React.FC = () => {
           <Sliders className="h-4 w-4 text-blue-500" />
           <span className="text-sm font-semibold">LikePaste · 偏好设置</span>
           <span className="rounded-md bg-blue-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-600 dark:text-blue-400">
-            v1.1.0
+            v1.2.0
           </span>
         </div>
         <button
@@ -447,6 +453,45 @@ export const SettingsWindow: React.FC = () => {
               </button>
             </div>
 
+            {/* Keep Open (Pin Window) */}
+            <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+              <div className="flex items-center gap-3">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/12 text-amber-500">
+                  <Pin className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="font-semibold text-slate-800 dark:text-slate-100">
+                    常驻钉住主面板（Keep Open）
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    开启后点击外部软件时面板不自动收起，方便连续拖拽或参照粘贴
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={draft.keepOpen}
+                onClick={() =>
+                  void persist(
+                    { ...draft, keepOpen: !draft.keepOpen },
+                    !draft.keepOpen ? '已开启常驻钉住' : '已关闭常驻钉住'
+                  )
+                }
+                className={[
+                  'relative h-6 w-11 shrink-0 rounded-full transition-colors',
+                  draft.keepOpen ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+                ].join(' ')}
+              >
+                <span
+                  className={[
+                    'block h-5 w-5 rounded-full bg-white shadow transition-transform',
+                    draft.keepOpen ? 'translate-x-5.5' : 'translate-x-0.5',
+                  ].join(' ')}
+                />
+              </button>
+            </div>
+
             {/* Default Plain Text */}
             <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
               <div>
@@ -482,6 +527,46 @@ export const SettingsWindow: React.FC = () => {
 
         {tab === 'layout' && (
           <div className="space-y-4">
+            {/* 4 Display & Arrangement Modes */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-600 dark:text-slate-300">
+                  显示与排列模式（面板内按 Ctrl+L 快速轮换）
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {LAYOUT_MODE_OPTIONS.map((opt) => {
+                  const active = draft.layoutMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        void persist(
+                          { ...draft, layoutMode: opt.id },
+                          `已切换至「${opt.label}」`
+                        )
+                      }
+                      className={[
+                        'flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition-all',
+                        active
+                          ? 'border-blue-500 bg-blue-500/10 text-blue-600 shadow-xs dark:text-blue-400'
+                          : 'border-slate-900/10 hover:bg-slate-900/5 dark:border-white/10 dark:hover:bg-white/6',
+                      ].join(' ')}
+                    >
+                      <LayoutMiniPreview mode={opt.id} active={active} />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-semibold">{opt.label}</div>
+                        <div className="line-clamp-2 text-[10px] leading-snug opacity-70">
+                          {opt.desc}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="space-y-2">
               <div className="font-semibold text-slate-600 dark:text-slate-300">
                 一键尺寸预设
@@ -526,13 +611,13 @@ export const SettingsWindow: React.FC = () => {
 
             <div className="space-y-3 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                提示：也可以直接用鼠标**拖拽底部面板的顶部边缘**实时调整高度
+                提示：也可以直接用鼠标**拖拽横向面板/侧边抽屉边缘**实时调整尺寸
               </div>
 
               {[
                 {
                   key: 'shelfHeight' as const,
-                  label: '底部面板高度',
+                  label: '横向面板高度（底部/顶部模式）',
                   min: 240,
                   max: 540,
                   step: 10,
@@ -540,15 +625,23 @@ export const SettingsWindow: React.FC = () => {
                 },
                 {
                   key: 'shelfWidthPercent' as const,
-                  label: '底部面板宽度占比（宽屏推荐 75%~90%）',
+                  label: '横向面板宽度占比（宽屏推荐 75%~90%）',
                   min: 55,
                   max: 100,
                   step: 5,
                   unit: '%',
                 },
                 {
+                  key: 'sideDrawerWidth' as const,
+                  label: '侧边抽屉宽度（左/右侧边模式）',
+                  min: 320,
+                  max: 520,
+                  step: 8,
+                  unit: 'px',
+                },
+                {
                   key: 'cardWidth' as const,
-                  label: '单张卡片宽度',
+                  label: '横向单张卡片宽度',
                   min: 200,
                   max: 360,
                   step: 4,

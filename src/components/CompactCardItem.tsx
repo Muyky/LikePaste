@@ -1,0 +1,446 @@
+import React, { useState } from 'react';
+import { Eye, FolderOpen, Globe, Layers, Pin, Trash2 } from 'lucide-react';
+import { resolveImageSrc } from '../lib/api';
+import {
+  formatRelativeTime,
+  getItemDisplayTitle,
+  parseFiles,
+  TYPE_META,
+} from '../lib/itemUtils';
+import type { CardColorMode, ClipboardItem, Pinboard } from '../types';
+
+export interface CompactCardItemProps {
+  item: ClipboardItem;
+  index: number;
+  variant: 'drawer' | 'row';
+  colorMode: CardColorMode;
+  selected: boolean;
+  inStackIndex: number;
+  pinboards: Pinboard[];
+  isDragging: boolean;
+  dropIndicator: 'before' | 'after' | null;
+  canReorder: boolean;
+  onSelect: () => void;
+  onPaste: (plainText: boolean) => void;
+  onQuickLook: () => void;
+  onDelete: () => void;
+  onTogglePinboard: (pinboardId: number) => void;
+  onToggleStack: () => void;
+  onDragStartCard: (e: React.DragEvent<HTMLDivElement>) => void;
+  onDragEndCard: () => void;
+  onDragOverCard: (e: React.DragEvent<HTMLDivElement>) => void;
+  onDragLeaveCard: () => void;
+  onDropOnCard: (e: React.DragEvent<HTMLDivElement>) => void;
+  onContextMenuCard: (e: React.MouseEvent<HTMLDivElement>) => void;
+}
+
+const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
+  item,
+  index,
+  variant,
+  colorMode,
+  selected,
+  inStackIndex,
+  pinboards,
+  isDragging,
+  dropIndicator,
+  canReorder,
+  onSelect,
+  onPaste,
+  onQuickLook,
+  onDelete,
+  onTogglePinboard,
+  onToggleStack,
+  onDragStartCard,
+  onDragEndCard,
+  onDragOverCard,
+  onDragLeaveCard,
+  onDropOnCard,
+  onContextMenuCard,
+}) => {
+  const [pinMenuOpen, setPinMenuOpen] = useState(false);
+  const [iconError, setIconError] = useState(false);
+  const { color: typeColor, Icon } = TYPE_META[item.contentType];
+  const accentColor = colorMode === 'type' ? typeColor : item.sourceColor;
+  const showAppIcon = Boolean(item.sourceIcon && !iconError);
+  const isImage = item.contentType === 'image';
+  const isColor = item.contentType === 'color';
+  const title = getItemDisplayTitle(item);
+
+  const summaryText = (() => {
+    if (item.contentType === 'files') {
+      const files = parseFiles(item);
+      const first = files[0]?.split(/[/\\]/).pop() || item.textContent;
+      return files.length > 1 ? `${first} 等 ${files.length} 个文件` : first;
+    }
+    if (isImage) {
+      return item.previewTitle ? `图片 · ${item.previewTitle}` : '剪贴板图片';
+    }
+    return item.textContent.replace(/\s+/g, ' ').trim();
+  })();
+
+  if (variant === 'row') {
+    return (
+      <div
+        role="option"
+        aria-selected={selected}
+        draggable
+        onDragStart={onDragStartCard}
+        onDragEnd={onDragEndCard}
+        onDragOver={onDragOverCard}
+        onDragLeave={onDragLeaveCard}
+        onDrop={onDropOnCard}
+        onClick={onSelect}
+        onDoubleClick={() => onPaste(false)}
+        onContextMenu={onContextMenuCard}
+        className={[
+          'group relative flex h-[54px] w-full cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 transition-all duration-120',
+          isDragging ? 'scale-[0.98] opacity-45' : '',
+          selected
+            ? 'border-blue-500/60 bg-blue-500/12 shadow-xs dark:bg-blue-500/16'
+            : 'border-transparent bg-white/55 hover:border-slate-900/10 hover:bg-white/85 dark:bg-white/[0.04] dark:hover:border-white/12 dark:hover:bg-white/[0.08]',
+        ].join(' ')}
+      >
+        {canReorder && dropIndicator === 'before' && (
+          <div className="pointer-events-none absolute inset-x-2 top-0 z-40 h-0.5 rounded-full bg-blue-500 shadow-[0_0_6px_#3B82F6]" />
+        )}
+        {canReorder && dropIndicator === 'after' && (
+          <div className="pointer-events-none absolute inset-x-2 bottom-0 z-40 h-0.5 rounded-full bg-blue-500 shadow-[0_0_6px_#3B82F6]" />
+        )}
+
+        {/* Left Color / Thumbnail / App Icon Badge */}
+        {isColor ? (
+          <div
+            style={{ backgroundColor: item.textContent.trim() }}
+            className="h-8 w-8 shrink-0 rounded-lg border border-black/10 shadow-xs dark:border-white/15"
+          />
+        ) : isImage ? (
+          <div className="h-8 w-8 shrink-0 overflow-hidden rounded-lg border border-slate-900/10 bg-slate-900/5 dark:border-white/10">
+            <img
+              src={resolveImageSrc(item.textContent)}
+              alt={title}
+              loading="lazy"
+              draggable={false}
+              className="h-full w-full object-cover"
+            />
+          </div>
+        ) : (
+          <div
+            style={{ backgroundColor: accentColor }}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white shadow-xs"
+          >
+            {showAppIcon ? (
+              <img
+                src={resolveImageSrc(item.sourceIcon!)}
+                alt={item.sourceApp}
+                loading="lazy"
+                draggable={false}
+                onError={() => setIconError(true)}
+                className="h-4.5 w-4.5 object-contain"
+              />
+            ) : (
+              <Icon className="h-4 w-4 text-white" />
+            )}
+          </div>
+        )}
+
+        {/* Middle Primary & Secondary text */}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="truncate text-[12px] font-semibold text-slate-800 dark:text-slate-100">
+              {item.alias || summaryText || title}
+            </span>
+            {inStackIndex >= 0 && (
+              <span className="shrink-0 rounded bg-blue-500 px-1 py-0.2 text-[9px] font-bold text-white">
+                #{inStackIndex + 1}
+              </span>
+            )}
+          </div>
+          <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-slate-400 dark:text-slate-500">
+            <span className="truncate">{item.sourceApp}</span>
+            <span>·</span>
+            <span className="shrink-0">{formatRelativeTime(item.updatedAt)}</span>
+            {item.pinboardIds.length > 0 && (
+              <span className="flex items-center gap-0.5 pl-0.5">
+                {item.pinboardIds.slice(0, 3).map((pid) => {
+                  const pb = pinboards.find((p) => p.id === pid);
+                  return pb ? (
+                    <span
+                      key={pid}
+                      style={{ backgroundColor: pb.color }}
+                      className="h-1.5 w-1.5 rounded-full"
+                    />
+                  ) : null;
+                })}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Right Badge / Quick Hover Actions */}
+        <div className="flex shrink-0 items-center gap-1">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="hidden items-center gap-0.5 group-hover:flex"
+          >
+            <button
+              type="button"
+              title="独立大窗预览 (Space)"
+              onClick={onQuickLook}
+              className="rounded-md p-1 text-slate-400 hover:bg-slate-900/8 hover:text-slate-700 dark:hover:bg-white/12 dark:hover:text-white"
+            >
+              <Eye className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              title="删除 (Del)"
+              onClick={onDelete}
+              className="rounded-md p-1 text-slate-400 hover:bg-red-500/15 hover:text-red-500"
+            >
+              <Trash2 className="h-3 w-3" />
+            </button>
+          </div>
+          {index < 9 && (
+            <span className="rounded bg-slate-900/6 px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-slate-500 group-hover:hidden dark:bg-white/10 dark:text-slate-400">
+              Alt+{index + 1}
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // Variant: "drawer" — compact card tailored for Side Drawer (360-420px wide)
+  return (
+    <div
+      role="option"
+      aria-selected={selected}
+      draggable
+      onDragStart={onDragStartCard}
+      onDragEnd={onDragEndCard}
+      onDragOver={onDragOverCard}
+      onDragLeave={onDragLeaveCard}
+      onDrop={onDropOnCard}
+      onClick={onSelect}
+      onDoubleClick={() => onPaste(false)}
+      onContextMenu={onContextMenuCard}
+      onMouseLeave={() => setPinMenuOpen(false)}
+      style={{
+        backgroundColor: 'var(--card-bg)',
+        boxShadow: selected
+          ? '0 0 0 2px #3B82F6, 0 8px 20px -6px rgba(59, 130, 246, 0.32)'
+          : 'var(--card-shadow)',
+      }}
+      className={[
+        'group relative flex h-[112px] w-full cursor-grab active:cursor-grabbing flex-col overflow-hidden rounded-xl border transition-all duration-150',
+        isDragging ? 'scale-[0.97] opacity-45 ring-2 ring-blue-400/60' : '',
+        selected
+          ? 'border-blue-500'
+          : 'border-slate-900/8 hover:border-slate-900/18 dark:border-white/10 dark:hover:border-white/20',
+      ].join(' ')}
+    >
+      {canReorder && dropIndicator === 'before' && (
+        <div className="pointer-events-none absolute inset-x-2 top-0 z-40 h-1 rounded-full bg-blue-500 shadow-[0_0_8px_#3B82F6]" />
+      )}
+      {canReorder && dropIndicator === 'after' && (
+        <div className="pointer-events-none absolute inset-x-2 bottom-0 z-40 h-1 rounded-full bg-blue-500 shadow-[0_0_8px_#3B82F6]" />
+      )}
+
+      {/* Compact Colored Header Strip */}
+      <div
+        style={{ backgroundColor: accentColor }}
+        className="flex h-[28px] shrink-0 items-center justify-between px-2.5 text-white"
+      >
+        <div className="flex min-w-0 items-center gap-1.5">
+          {showAppIcon ? (
+            <img
+              src={resolveImageSrc(item.sourceIcon!)}
+              alt={item.sourceApp}
+              loading="lazy"
+              draggable={false}
+              onError={() => setIconError(true)}
+              className="h-3.5 w-3.5 shrink-0 rounded-xs object-contain"
+            />
+          ) : (
+            <Icon className="h-3.5 w-3.5 shrink-0 text-white" />
+          )}
+          <span className="truncate text-[11px] font-semibold">{title}</span>
+          <span className="truncate text-[10px] text-white/75">· {item.sourceApp}</span>
+          {inStackIndex >= 0 && (
+            <span className="rounded bg-black/30 px-1 py-0.2 text-[9.5px] font-bold">
+              #{inStackIndex + 1}
+            </span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="text-[10px] text-white/80">{formatRelativeTime(item.updatedAt)}</span>
+          {index < 9 && (
+            <span className="rounded bg-black/25 px-1.5 py-0.5 text-[9.5px] font-medium text-white/95">
+              Alt+{index + 1}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Body */}
+      <div className="flex min-h-0 flex-1 items-center gap-2.5 px-3 py-1.5">
+        {isColor ? (
+          <div className="flex flex-1 items-center gap-2.5">
+            <div
+              style={{ backgroundColor: item.textContent.trim() }}
+              className="h-10 w-14 shrink-0 rounded-lg border border-black/10 shadow-inner dark:border-white/15"
+            />
+            <div className="min-w-0">
+              <div className="font-mono text-sm font-bold text-slate-800 dark:text-slate-100">
+                {item.textContent.trim().toUpperCase()}
+              </div>
+              <div className="text-[10.5px] text-slate-400">双击粘贴色值</div>
+            </div>
+          </div>
+        ) : isImage ? (
+          <div className="flex flex-1 items-center gap-2.5 overflow-hidden">
+            <div className="h-12 w-20 shrink-0 overflow-hidden rounded-lg bg-slate-900/5 dark:bg-black/35">
+              <img
+                src={resolveImageSrc(item.textContent)}
+                alt={title}
+                loading="lazy"
+                draggable={false}
+                className="h-full w-full object-cover"
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[11.5px] font-medium text-slate-700 dark:text-slate-200">
+                {item.previewTitle || 'PNG 图片'}
+              </div>
+              <div className="text-[10.5px] text-slate-400">双击粘贴 · Space 大图</div>
+            </div>
+          </div>
+        ) : item.contentType === 'files' ? (
+          <div className="flex min-w-0 flex-1 items-center gap-2 text-[11.5px] text-slate-700 dark:text-slate-200">
+            <FolderOpen className="h-4 w-4 shrink-0 text-amber-500" />
+            <span className="line-clamp-2 break-all">{summaryText}</span>
+          </div>
+        ) : item.contentType === 'link' ? (
+          <div className="flex min-w-0 flex-1 items-start gap-2">
+            <Globe className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-500" />
+            <p className="line-clamp-2 break-all text-[11.5px] leading-snug text-blue-600 dark:text-blue-300">
+              {item.textContent}
+            </p>
+          </div>
+        ) : item.contentType === 'code' ? (
+          <pre className="line-clamp-2 w-full overflow-hidden whitespace-pre-wrap break-all rounded-lg bg-slate-900/[0.04] px-2 py-1 font-mono text-[11px] leading-snug text-slate-800 dark:bg-black/30 dark:text-slate-200">
+            {item.textContent}
+          </pre>
+        ) : (
+          <p className="line-clamp-2 w-full whitespace-pre-wrap break-words text-[12px] leading-snug text-slate-700 dark:text-slate-200">
+            {item.textContent}
+          </p>
+        )}
+      </div>
+
+      {/* Compact Footer */}
+      <div className="relative flex h-[24px] shrink-0 items-center justify-between border-t border-slate-900/[0.05] px-2.5 text-[10px] text-slate-400 dark:border-white/[0.06]">
+        <div className="flex items-center gap-1.5">
+          <span>{isImage ? item.previewTitle || '图片' : `${item.charCount} 字符`}</span>
+          {item.pinboardIds.length > 0 && (
+            <div className="flex items-center gap-1">
+              {item.pinboardIds.map((pid) => {
+                const pb = pinboards.find((p) => p.id === pid);
+                return pb ? (
+                  <span
+                    key={pid}
+                    title={pb.name}
+                    style={{ backgroundColor: pb.color }}
+                    className="h-1.5 w-1.5 rounded-full"
+                  />
+                ) : null;
+              })}
+            </div>
+          )}
+        </div>
+
+        <div
+          className="flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            title="加入/移出连续粘贴队列"
+            onClick={onToggleStack}
+            className={[
+              'rounded p-0.5 transition-colors',
+              inStackIndex >= 0
+                ? 'bg-blue-500/15 text-blue-500'
+                : 'text-slate-400 hover:bg-slate-900/8 dark:hover:bg-white/10',
+            ].join(' ')}
+          >
+            <Layers className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            title="收藏到看板"
+            onClick={() => setPinMenuOpen((v) => !v)}
+            className={[
+              'rounded p-0.5 transition-colors',
+              item.pinboardIds.length > 0
+                ? 'bg-amber-500/10 text-amber-500'
+                : 'text-slate-400 hover:bg-slate-900/8 dark:hover:bg-white/10',
+            ].join(' ')}
+          >
+            <Pin className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            title="独立大窗预览 (Space)"
+            onClick={onQuickLook}
+            className="rounded p-0.5 text-slate-400 hover:bg-slate-900/8 dark:hover:bg-white/10"
+          >
+            <Eye className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            title="删除 (Del)"
+            onClick={onDelete}
+            className="rounded p-0.5 text-slate-400 hover:bg-red-500/15 hover:text-red-500"
+          >
+            <Trash2 className="h-3 w-3" />
+          </button>
+        </div>
+
+        {pinMenuOpen && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute right-2 bottom-6 z-40 w-38 rounded-xl border border-slate-900/10 bg-white/95 p-1 shadow-xl backdrop-blur-xl dark:border-white/12 dark:bg-zinc-900/95"
+          >
+            {pinboards.length === 0 ? (
+              <div className="px-2 py-1 text-[11px] text-slate-400">暂无看板</div>
+            ) : (
+              pinboards.map((pb) => {
+                const pinned = item.pinboardIds.includes(pb.id);
+                return (
+                  <button
+                    key={pb.id}
+                    type="button"
+                    onClick={() => onTogglePinboard(pb.id)}
+                    className="flex w-full items-center justify-between rounded-lg px-2 py-1 text-left text-[11px] text-slate-700 hover:bg-slate-900/6 dark:text-slate-200 dark:hover:bg-white/10"
+                  >
+                    <span className="flex items-center gap-1.5 truncate">
+                      <span
+                        style={{ backgroundColor: pb.color }}
+                        className="h-2 w-2 shrink-0 rounded-full"
+                      />
+                      <span className="truncate">{pb.name}</span>
+                    </span>
+                    {pinned && <span className="font-bold text-blue-500">✓</span>}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const CompactCardItem = React.memo(CompactCardItemInner);

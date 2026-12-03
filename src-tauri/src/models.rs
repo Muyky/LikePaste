@@ -69,6 +69,8 @@ pub struct Pinboard {
 pub struct AppSettings {
     pub theme: String, // "system" | "dark" | "light"
     pub card_color_mode: String, // "app" | "type"
+    pub layout_mode: String, // "bottom" | "top" | "side-right" | "side-left" | "center-spotlight" | "cursor-popover"
+    pub keep_open: bool,
     pub copy_toast_enabled: bool,
     pub copy_toast_position: String, // "top-center" | "bottom-center" | "bottom-right" | "near-cursor"
     pub sound_enabled: bool,
@@ -80,6 +82,7 @@ pub struct AppSettings {
     pub launch_at_startup: bool,
     pub shelf_height: u32,
     pub shelf_width_percent: u32,
+    pub side_drawer_width: u32,
     pub card_width: u32,
     pub quick_look_width: u32,
     pub quick_look_height: u32,
@@ -94,6 +97,8 @@ impl Default for AppSettings {
         Self {
             theme: "system".to_string(),
             card_color_mode: "app".to_string(),
+            layout_mode: "bottom".to_string(),
+            keep_open: false,
             copy_toast_enabled: true,
             copy_toast_position: "top-center".to_string(),
             sound_enabled: false,
@@ -105,6 +110,7 @@ impl Default for AppSettings {
             launch_at_startup: false,
             shelf_height: 340,
             shelf_width_percent: 100,
+            side_drawer_width: 396,
             card_width: 252,
             quick_look_width: 760,
             quick_look_height: 520,

@@ -20,7 +20,7 @@ const SAMPLE_IMAGE_SVG = `data:image/svg+xml;utf8,${encodeURIComponent(
     <circle cx="480" cy="110" r="120" fill="url(#glow)" opacity="0.35"/>
     <circle cx="170" cy="310" r="140" fill="#3B82F6" opacity="0.22"/>
     <rect x="80" y="90" width="480" height="220" rx="24" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.18)"/>
-    <text x="320" y="195" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI, sans-serif" font-size="30" font-weight="700">LikePaste v1.0.0</text>
+    <text x="320" y="195" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI, sans-serif" font-size="30" font-weight="700">LikePaste v1.2.0</text>
     <text x="320" y="232" text-anchor="middle" fill="#CBD5E1" font-family="Segoe UI, sans-serif" font-size="16">Screenshot Preview · 1920 × 1080</text>
   </svg>`
 )}`;
@@ -170,6 +170,8 @@ export const INITIAL_MOCK_ITEMS: ClipboardItem[] = [
 export const INITIAL_MOCK_SETTINGS: AppSettings = {
   theme: 'dark',
   cardColorMode: 'app',
+  layoutMode: 'bottom',
+  keepOpen: false,
   copyToastEnabled: true,
   copyToastPosition: 'top-center',
   soundEnabled: false,
@@ -181,6 +183,7 @@ export const INITIAL_MOCK_SETTINGS: AppSettings = {
   launchAtStartup: false,
   shelfHeight: 340,
   shelfWidthPercent: 100,
+  sideDrawerWidth: 396,
   cardWidth: 252,
   quickLookWidth: 760,
   quickLookHeight: 520,

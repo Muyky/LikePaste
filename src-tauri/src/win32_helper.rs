@@ -82,8 +82,8 @@ pub mod platform {
         HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_SZ,
     };
     use windows::Win32::System::Threading::{
-        GetCurrentProcess, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-        PROCESS_QUERY_LIMITED_INFORMATION,
+        GetCurrentProcess, GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW,
+        PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -246,7 +246,11 @@ pub mod platform {
         unsafe {
             let hwnd = GetForegroundWindow();
             if !hwnd.0.is_null() {
-                LAST_FOREGROUND_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
+                let mut pid: u32 = 0;
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                if pid != 0 && pid != GetCurrentProcessId() {
+                    LAST_FOREGROUND_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
+                }
             }
         }
     }

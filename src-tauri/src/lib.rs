@@ -4,7 +4,7 @@ mod models;
 mod win32_helper;
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
@@ -92,10 +92,15 @@ pub fn show_copy_toast(app: &AppHandle, item: ClipboardItem, position: &str) {
 struct AppState {
     db: Arc<Database>,
     quicklook_item: Mutex<Option<ClipboardItem>>,
+    keep_open: AtomicBool,
 }
 
 const SETTINGS_LOGICAL_WIDTH: f64 = 580.0;
-const SETTINGS_LOGICAL_HEIGHT: f64 = 640.0;
+const SETTINGS_LOGICAL_HEIGHT: f64 = 660.0;
+const SPOTLIGHT_LOGICAL_WIDTH: f64 = 780.0;
+const SPOTLIGHT_LOGICAL_HEIGHT: f64 = 500.0;
+const POPOVER_LOGICAL_WIDTH: f64 = 340.0;
+const POPOVER_LOGICAL_HEIGHT: f64 = 420.0;
 
 fn apply_frameless_polish(window: &tauri::WebviewWindow, round_corners: bool, alpha: u8) {
     #[cfg(target_os = "windows")]
@@ -111,23 +116,110 @@ fn apply_frameless_polish(window: &tauri::WebviewWindow, round_corners: bool, al
     }
 }
 
-fn apply_shelf_geometry(app: &AppHandle, settings: &AppSettings) {
-    if let Some(window) = app.get_webview_window("main") {
-        if let Some(work) = platform::get_cursor_monitor_work_area() {
+fn compute_main_geometry(work: &win32_helper::MonitorRect, settings: &AppSettings) -> (i32, i32, i32, i32, bool) {
+    let scale = work.scale_factor;
+    match settings.layout_mode.as_str() {
+        "top" => {
             let logical_h = (settings.shelf_height.clamp(240, 560)) as f64;
             let width_pct = (settings.shelf_width_percent.clamp(55, 100)) as f64 / 100.0;
-
-            let shelf_h = ((logical_h * work.scale_factor).round() as i32)
+            let shelf_h = ((logical_h * scale).round() as i32)
                 .min((work.height as f64 * 0.72) as i32)
                 .max(220);
             let shelf_w = ((work.width as f64 * width_pct).round() as i32)
                 .min(work.width)
-                .max((560.0 * work.scale_factor) as i32);
-
+                .max((560.0 * scale) as i32);
+            let x = work.x + (work.width - shelf_w) / 2;
+            let y = work.y;
+            (x, y, shelf_w, shelf_h, false)
+        }
+        "side-right" => {
+            let logical_w = (settings.side_drawer_width.clamp(320, 520)) as f64;
+            let drawer_w = ((logical_w * scale).round() as i32)
+                .min((work.width as f64 * 0.55) as i32)
+                .max((300.0 * scale) as i32);
+            let x = work.x + work.width - drawer_w;
+            let y = work.y;
+            (x, y, drawer_w, work.height, false)
+        }
+        "side-left" => {
+            let logical_w = (settings.side_drawer_width.clamp(320, 520)) as f64;
+            let drawer_w = ((logical_w * scale).round() as i32)
+                .min((work.width as f64 * 0.55) as i32)
+                .max((300.0 * scale) as i32);
+            (work.x, work.y, drawer_w, work.height, false)
+        }
+        "center-spotlight" => {
+            let w = ((SPOTLIGHT_LOGICAL_WIDTH * scale).round() as i32)
+                .min(work.width - 40)
+                .max((520.0 * scale) as i32);
+            let h = ((SPOTLIGHT_LOGICAL_HEIGHT * scale).round() as i32)
+                .min(work.height - 40)
+                .max((360.0 * scale) as i32);
+            let x = work.x + (work.width - w) / 2;
+            let y = work.y + (work.height - h) / 2;
+            (x, y, w, h, true)
+        }
+        "cursor-popover" => {
+            let w = ((POPOVER_LOGICAL_WIDTH * scale).round() as i32)
+                .min(work.width - 24)
+                .max((280.0 * scale) as i32);
+            let h = ((POPOVER_LOGICAL_HEIGHT * scale).round() as i32)
+                .min(work.height - 24)
+                .max((300.0 * scale) as i32);
+            let margin = (12.0 * scale).round() as i32;
+            let offset = (12.0 * scale).round() as i32;
+            let (x, y) = if let Some((cx, cy)) = platform::get_cursor_position() {
+                let raw_x = if cx + offset + w > work.x + work.width - margin {
+                    cx - w - offset
+                } else {
+                    cx + offset
+                };
+                let raw_y = if cy + offset + h > work.y + work.height - margin {
+                    cy - h - offset
+                } else {
+                    cy + offset
+                };
+                let clamped_x = raw_x.clamp(work.x + margin, (work.x + work.width - w - margin).max(work.x + margin));
+                let clamped_y = raw_y.clamp(work.y + margin, (work.y + work.height - h - margin).max(work.y + margin));
+                (clamped_x, clamped_y)
+            } else {
+                (work.x + (work.width - w) / 2, work.y + (work.height - h) / 2)
+            };
+            (x, y, w, h, true)
+        }
+        _ => {
+            // "bottom" (default)
+            let logical_h = (settings.shelf_height.clamp(240, 560)) as f64;
+            let width_pct = (settings.shelf_width_percent.clamp(55, 100)) as f64 / 100.0;
+            let shelf_h = ((logical_h * scale).round() as i32)
+                .min((work.height as f64 * 0.72) as i32)
+                .max(220);
+            let shelf_w = ((work.width as f64 * width_pct).round() as i32)
+                .min(work.width)
+                .max((560.0 * scale) as i32);
             let x = work.x + (work.width - shelf_w) / 2;
             let y = work.y + work.height - shelf_h;
+            (x, y, shelf_w, shelf_h, false)
+        }
+    }
+}
+
+fn apply_shelf_geometry(app: &AppHandle, settings: &AppSettings) {
+    if let Some(window) = app.get_webview_window("main") {
+        if let Some(work) = platform::get_cursor_monitor_work_area() {
+            let (x, y, w, h, round_corners) = compute_main_geometry(&work, settings);
+            #[cfg(target_os = "windows")]
+            {
+                if let Ok(hwnd) = window.hwnd() {
+                    platform::remove_window_border_artifacts(hwnd.0 as isize, round_corners);
+                }
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = round_corners;
+            }
             let target_pos = PhysicalPosition::new(x, y);
-            let target_size = PhysicalSize::new(shelf_w as u32, shelf_h as u32);
+            let target_size = PhysicalSize::new(w as u32, h as u32);
 
             let _ = window.set_position(target_pos);
             let _ = window.set_size(target_size);
@@ -317,6 +409,7 @@ fn import_backup_json(app: AppHandle, state: State<AppState>, json_str: String) 
     let data: BackupData = serde_json::from_str(&json_str).map_err(|e| format!("备份文件格式无效: {e}"))?;
     let res = state.db.import_backup(data)?;
     let next_settings = state.db.get_settings();
+    state.keep_open.store(next_settings.keep_open, Ordering::SeqCst);
     let _ = sync_global_shortcuts(&app, &next_settings);
     let _ = app.emit("settings-updated", next_settings);
     let _ = app.emit("clipboard-cleared", ());
@@ -426,14 +519,43 @@ fn save_settings(
     state: State<AppState>,
     settings: AppSettings,
 ) -> Result<(), String> {
-    sync_global_shortcuts(&app, &settings)?;
-    platform::set_launch_at_startup(settings.launch_at_startup)?;
+    let prev = state.db.get_settings();
+    if prev.shortcut != settings.shortcut
+        || prev.paste_next_shortcut != settings.paste_next_shortcut
+        || prev.pause_shortcut != settings.pause_shortcut
+    {
+        sync_global_shortcuts(&app, &settings)?;
+    }
+    if prev.launch_at_startup != settings.launch_at_startup {
+        platform::set_launch_at_startup(settings.launch_at_startup)?;
+    }
+    state.keep_open.store(settings.keep_open, Ordering::SeqCst);
     state.db.save_settings(&settings)?;
     if let Some(main) = app.get_webview_window("main") {
         if main.is_visible().unwrap_or(false) {
-            apply_shelf_geometry(&app, &settings);
+            let layout_changed = prev.layout_mode != settings.layout_mode;
+            let size_changed = prev.shelf_height != settings.shelf_height
+                || prev.shelf_width_percent != settings.shelf_width_percent
+                || prev.side_drawer_width != settings.side_drawer_width;
+            if layout_changed || (size_changed && settings.layout_mode != "cursor-popover") {
+                apply_shelf_geometry(&app, &settings);
+            }
         }
     }
+    let _ = app.emit("settings-updated", settings);
+    Ok(())
+}
+
+#[tauri::command]
+fn set_keep_open(
+    app: AppHandle,
+    state: State<AppState>,
+    keep_open: bool,
+) -> Result<(), String> {
+    let mut settings = state.db.get_settings();
+    settings.keep_open = keep_open;
+    state.keep_open.store(keep_open, Ordering::SeqCst);
+    state.db.save_settings(&settings)?;
     let _ = app.emit("settings-updated", settings);
     Ok(())
 }
@@ -448,6 +570,24 @@ fn resize_shelf_height(
     let clamped = height.clamp(240, 560);
     let mut settings = state.db.get_settings();
     settings.shelf_height = clamped;
+    apply_shelf_geometry(&app, &settings);
+    if persist {
+        state.db.save_settings(&settings)?;
+        let _ = app.emit("settings-updated", settings);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn resize_side_width(
+    app: AppHandle,
+    state: State<AppState>,
+    width: u32,
+    persist: bool,
+) -> Result<(), String> {
+    let clamped = width.clamp(320, 520);
+    let mut settings = state.db.get_settings();
+    settings.side_drawer_width = clamped;
     apply_shelf_geometry(&app, &settings);
     if persist {
         state.db.save_settings(&settings)?;
@@ -477,10 +617,18 @@ fn open_quicklook(app: AppHandle, state: State<AppState>, item: ClipboardItem) -
     if let Some(ql) = app.get_webview_window("quicklook") {
         let settings = state.db.get_settings();
         if let Some(work) = platform::get_cursor_monitor_work_area() {
-            let logical_shelf_h = (settings.shelf_height.clamp(240, 560)) as f64;
-            let shelf_h = ((logical_shelf_h * work.scale_factor).round() as i32)
-                .min((work.height as f64 * 0.72) as i32)
-                .max(220);
+            let logical_shelf_h = if settings.layout_mode == "bottom" {
+                (settings.shelf_height.clamp(240, 560)) as f64
+            } else {
+                0.0
+            };
+            let shelf_h = if logical_shelf_h > 0.0 {
+                ((logical_shelf_h * work.scale_factor).round() as i32)
+                    .min((work.height as f64 * 0.72) as i32)
+                    .max(220)
+            } else {
+                0
+            };
             let margin = (32.0 * work.scale_factor).round() as i32;
             let desired_w = (settings.quick_look_width.clamp(480, 1400) as f64 * work.scale_factor).round() as i32;
             let desired_h = (settings.quick_look_height.clamp(340, 960) as f64 * work.scale_factor).round() as i32;
@@ -543,6 +691,7 @@ fn close_quicklook(app: AppHandle) {
 #[tauri::command]
 fn paste_item(
     app: AppHandle,
+    state: State<AppState>,
     text: String,
     plain_text: bool,
     auto_paste: bool,
@@ -551,7 +700,13 @@ fn paste_item(
     clipboard::suppress_next_event();
     platform::write_clipboard_text(&text)?;
 
-    hide_shelf_and_quicklook(&app);
+    if state.keep_open.load(Ordering::SeqCst) {
+        if let Some(ql) = app.get_webview_window("quicklook") {
+            let _ = ql.hide();
+        }
+    } else {
+        hide_shelf_and_quicklook(&app);
+    }
 
     if auto_paste {
         std::thread::spawn(|| {
@@ -564,13 +719,20 @@ fn paste_item(
 #[tauri::command]
 fn paste_image_item(
     app: AppHandle,
+    state: State<AppState>,
     image_path: String,
     auto_paste: bool,
 ) -> Result<(), String> {
     clipboard::suppress_next_event();
     platform::write_clipboard_image_from_file(Path::new(&image_path))?;
 
-    hide_shelf_and_quicklook(&app);
+    if state.keep_open.load(Ordering::SeqCst) {
+        if let Some(ql) = app.get_webview_window("quicklook") {
+            let _ = ql.hide();
+        }
+    } else {
+        hide_shelf_and_quicklook(&app);
+    }
 
     if auto_paste {
         std::thread::spawn(|| {
@@ -650,17 +812,31 @@ pub fn run() {
             let db = Arc::new(Database::open(&db_path, images_dir).expect("failed to open sqlite db"));
 
             let initial_settings = db.get_settings();
+            let initial_keep_open = initial_settings.keep_open;
             app.manage(AppState {
                 db: db.clone(),
                 quicklook_item: Mutex::new(None),
+                keep_open: AtomicBool::new(initial_keep_open),
             });
 
             if let Some(window) = app.get_webview_window("main") {
-                apply_frameless_polish(&window, false, 185);
+                let initial_round = matches!(
+                    initial_settings.layout_mode.as_str(),
+                    "center-spotlight" | "cursor-popover"
+                );
+                apply_frameless_polish(&window, initial_round, 185);
 
                 let app_handle = app.handle().clone();
                 window.on_window_event(move |event| {
                     if let WindowEvent::Focused(false) = event {
+                        platform::capture_foreground_hwnd();
+                        let keep_open = app_handle
+                            .try_state::<AppState>()
+                            .map(|s| s.keep_open.load(Ordering::SeqCst))
+                            .unwrap_or(false);
+                        if keep_open {
+                            return;
+                        }
                         let ql_visible = app_handle
                             .get_webview_window("quicklook")
                             .and_then(|w| w.is_visible().ok())
@@ -722,7 +898,7 @@ pub fn run() {
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("LikePaste v1.1.0")
+                .tooltip("LikePaste v1.2.0")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => show_shelf_on_active_monitor(app),
                     "settings" => show_settings_window(app),
@@ -759,7 +935,9 @@ pub fn run() {
             reorder_pinboard_items,
             get_settings,
             save_settings,
+            set_keep_open,
             resize_shelf_height,
+            resize_side_width,
             open_settings,
             close_settings,
             open_quicklook,

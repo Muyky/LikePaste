@@ -140,7 +140,7 @@ export async function exportBackupJson(): Promise<string> {
   }
   return JSON.stringify(
     {
-      version: '1.1.0',
+      version: '1.2.0',
       exportedAt: Date.now(),
       settings: mockSettings,
       pinboards: mockPinboards,
@@ -293,11 +293,25 @@ export async function saveSettings(settings: AppSettings): Promise<void> {
   mockSettings = { ...settings };
 }
 
+export async function setKeepOpen(keepOpen: boolean): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('set_keep_open', { keepOpen });
+  }
+  mockSettings = { ...mockSettings, keepOpen };
+}
+
 export async function resizeShelfHeight(height: number, persist: boolean): Promise<void> {
   if (isTauriRuntime()) {
     return invoke('resize_shelf_height', { height: Math.round(height), persist });
   }
   mockSettings = { ...mockSettings, shelfHeight: Math.round(height) };
+}
+
+export async function resizeSideWidth(width: number, persist: boolean): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('resize_side_width', { width: Math.round(width), persist });
+  }
+  mockSettings = { ...mockSettings, sideDrawerWidth: Math.round(width) };
 }
 
 export async function pasteItem(

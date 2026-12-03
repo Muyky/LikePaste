@@ -379,7 +379,7 @@ impl Database {
         }
 
         Ok(BackupData {
-            version: "1.1.0".to_string(),
+            version: "1.2.0".to_string(),
             exported_at: Utc::now().timestamp_millis(),
             settings,
             pinboards,
