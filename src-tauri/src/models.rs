@@ -41,6 +41,7 @@ pub struct ClipboardItem {
     pub id: i64,
     pub content_type: ContentType,
     pub text_content: String,
+    pub alias: Option<String>,
     pub preview_title: Option<String>,
     pub metadata_json: Option<String>,
     pub source_app: String,
@@ -68,6 +69,9 @@ pub struct Pinboard {
 pub struct AppSettings {
     pub theme: String, // "system" | "dark" | "light"
     pub card_color_mode: String, // "app" | "type"
+    pub copy_toast_enabled: bool,
+    pub copy_toast_position: String, // "top-center" | "bottom-center" | "bottom-right" | "near-cursor"
+    pub sound_enabled: bool,
     pub shortcut: String,
     pub paste_next_shortcut: String,
     pub pause_shortcut: String,
@@ -90,6 +94,9 @@ impl Default for AppSettings {
         Self {
             theme: "system".to_string(),
             card_color_mode: "app".to_string(),
+            copy_toast_enabled: true,
+            copy_toast_position: "top-center".to_string(),
+            sound_enabled: false,
             shortcut: "Alt+V".to_string(),
             paste_next_shortcut: "Ctrl+Shift+V".to_string(),
             pause_shortcut: "".to_string(),
@@ -112,6 +119,16 @@ impl Default for AppSettings {
             paused: false,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupData {
+    pub version: String,
+    pub exported_at: i64,
+    pub settings: AppSettings,
+    pub pinboards: Vec<Pinboard>,
+    pub pinned_items: Vec<ClipboardItem>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

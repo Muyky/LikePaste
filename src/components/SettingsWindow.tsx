@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  Bell,
   Check,
+  Download,
   Keyboard,
   Maximize2,
   Monitor,
@@ -11,17 +13,23 @@ import {
   Sliders,
   Sun,
   Trash2,
+  Upload,
+  Volume2,
   X,
 } from 'lucide-react';
 import {
   clearUnpinned,
   closeSettings,
+  exportBackupJson,
   getSettings,
+  importBackupJson,
   saveSettings,
   subscribeSettingsUpdated,
+  testCopyToast,
 } from '../lib/api';
+import { playCopySound } from '../lib/sound';
 import { ShortcutInput } from './ShortcutInput';
-import type { AppSettings, ThemeMode } from '../types';
+import type { AppSettings, CopyToastPosition, ThemeMode } from '../types';
 
 type TabId = 'general' | 'layout' | 'shortcuts' | 'privacy';
 
@@ -71,6 +79,9 @@ export const SettingsWindow: React.FC = () => {
   const [draft, setDraft] = useState<AppSettings>({
     theme: 'dark',
     cardColorMode: 'app',
+    copyToastEnabled: true,
+    copyToastPosition: 'top-center',
+    soundEnabled: false,
     ...DEFAULT_SHORTCUTS,
     launchAtStartup: false,
     shelfHeight: 340,
@@ -85,6 +96,7 @@ export const SettingsWindow: React.FC = () => {
   });
   const [ignoreInput, setIgnoreInput] = useState('');
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const applyTheme = (mode: ThemeMode) => {
@@ -160,7 +172,7 @@ export const SettingsWindow: React.FC = () => {
           <Sliders className="h-4 w-4 text-blue-500" />
           <span className="text-sm font-semibold">LikePaste · 偏好设置</span>
           <span className="rounded-md bg-blue-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-600 dark:text-blue-400">
-            v1.0.0
+            v1.1.0
           </span>
         </div>
         <button
@@ -273,6 +285,127 @@ export const SettingsWindow: React.FC = () => {
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* Copy Toast Notification */}
+            <div className="space-y-3 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-500/12 text-blue-500">
+                    <Bell className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <div className="font-semibold text-slate-800 dark:text-slate-100">
+                      复制轻提示（Copy Toast）
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      按 Ctrl+C 复制时弹出极简穿透胶囊提示，不抢焦点、不打断输入
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draft.copyToastEnabled}
+                  onClick={() =>
+                    void persist(
+                      { ...draft, copyToastEnabled: !draft.copyToastEnabled },
+                      !draft.copyToastEnabled ? '已开启复制轻提示' : '已关闭复制轻提示'
+                    )
+                  }
+                  className={[
+                    'relative h-6 w-11 shrink-0 rounded-full transition-colors',
+                    draft.copyToastEnabled ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+                  ].join(' ')}
+                >
+                  <span
+                    className={[
+                      'block h-5 w-5 rounded-full bg-white shadow transition-transform',
+                      draft.copyToastEnabled ? 'translate-x-5.5' : 'translate-x-0.5',
+                    ].join(' ')}
+                  />
+                </button>
+              </div>
+
+              {draft.copyToastEnabled && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-900/6 pt-2.5 dark:border-white/8">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: 'top-center', label: '顶部居中' },
+                        { id: 'bottom-center', label: '底部居中' },
+                        { id: 'bottom-right', label: '右下角' },
+                        { id: 'near-cursor', label: '跟随鼠标' },
+                      ] as { id: CopyToastPosition; label: string }[]
+                    ).map((pos) => (
+                      <button
+                        key={pos.id}
+                        type="button"
+                        onClick={() => {
+                          void persist({ ...draft, copyToastPosition: pos.id }, `提示位置：${pos.label}`);
+                          void testCopyToast(pos.id);
+                        }}
+                        className={[
+                          'rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors',
+                          draft.copyToastPosition === pos.id
+                            ? 'bg-blue-500 text-white'
+                            : 'bg-slate-900/5 text-slate-600 hover:bg-slate-900/10 dark:bg-white/8 dark:text-slate-300',
+                        ].join(' ')}
+                      >
+                        {pos.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void testCopyToast(draft.copyToastPosition)}
+                    className="rounded-lg border border-blue-500/30 px-2.5 py-1 text-[11px] font-medium text-blue-500 hover:bg-blue-500/10"
+                  >
+                    预览效果
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Sound Effects */}
+            <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+              <div className="flex items-center gap-3">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-violet-500/12 text-violet-500">
+                  <Volume2 className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="font-semibold text-slate-800 dark:text-slate-100">
+                    极简复制 / 粘贴提示音
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    复制与粘贴时播放轻柔微音效反馈
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={draft.soundEnabled}
+                onClick={() => {
+                  const nextVal = !draft.soundEnabled;
+                  if (nextVal) playCopySound();
+                  void persist(
+                    { ...draft, soundEnabled: nextVal },
+                    nextVal ? '已开启提示音' : '已关闭提示音'
+                  );
+                }}
+                className={[
+                  'relative h-6 w-11 shrink-0 rounded-full transition-colors',
+                  draft.soundEnabled ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+                ].join(' ')}
+              >
+                <span
+                  className={[
+                    'block h-5 w-5 rounded-full bg-white shadow transition-transform',
+                    draft.soundEnabled ? 'translate-x-5.5' : 'translate-x-0.5',
+                  ].join(' ')}
+                />
+              </button>
             </div>
 
             {/* Launch at Startup */}
@@ -571,6 +704,75 @@ export const SettingsWindow: React.FC = () => {
               <p className="text-[11px] text-slate-400">
                 来自这些进程的复制内容将被自动跳过，不入库、不留痕。
               </p>
+            </div>
+
+            {/* Backup & Restore */}
+            <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] px-4 py-3 dark:border-white/10 dark:bg-white/[0.03]">
+              <div>
+                <div className="font-semibold text-slate-800 dark:text-slate-100">
+                  数据备份与恢复（JSON）
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  导出或导入固定看板、已收藏卡片与全部偏好设置
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const json = await exportBackupJson();
+                      const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      const dateStr = new Date().toISOString().slice(0, 10);
+                      a.href = url;
+                      a.download = `LikePaste-backup-${dateStr}.json`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                      setStatusMsg({ type: 'ok', text: '备份文件已导出' });
+                    } catch (e) {
+                      setStatusMsg({ type: 'err', text: String(e) });
+                    }
+                  }}
+                  className="flex items-center gap-1 rounded-xl border border-slate-900/12 px-2.5 py-1.5 text-[11px] font-medium hover:bg-slate-900/5 dark:border-white/12 dark:hover:bg-white/8"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  导出备份
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex items-center gap-1 rounded-xl bg-blue-500 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-600"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  导入恢复
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    try {
+                      const text = await file.text();
+                      const [boardsAdded, itemsAdded] = await importBackupJson(text);
+                      const reloaded = await getSettings();
+                      setDraft(reloaded);
+                      setIgnoreInput(reloaded.ignoreApps.join(', '));
+                      setStatusMsg({
+                        type: 'ok',
+                        text: `导入成功：新增 ${boardsAdded} 个看板、${itemsAdded} 条收藏记录`,
+                      });
+                    } catch (err) {
+                      setStatusMsg({ type: 'err', text: String(err) });
+                    }
+                  }}
+                />
+              </div>
             </div>
 
             <div className="flex items-center justify-between rounded-2xl border border-red-500/25 bg-red-500/6 px-4 py-3">

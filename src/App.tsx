@@ -26,12 +26,14 @@ import {
   isTauriRuntime,
   listItems,
   listPinboards,
+  openExternalUrl,
   openQuickLook,
   openSettings,
   pasteItem,
   reorderPinboardItems,
   reorderPinboards,
   resizeShelfHeight,
+  revealInExplorer,
   saveSettings,
   subscribeClipboardCleared,
   subscribeClipboardUpdates,
@@ -40,11 +42,13 @@ import {
   subscribeShelfVisibility,
   subscribeTriggerPasteNext,
   toggleItemPinboard,
+  updateItemContent,
   updatePinboard,
   updateQuickLookItem,
 } from './lib/api';
+import { playCopySound, playPasteSound } from './lib/sound';
 import { ClipboardCard } from './components/ClipboardCard';
-import { ContextMenu } from './components/ContextMenu';
+import { ContextMenu, type TextTransformKind } from './components/ContextMenu';
 import { QuickLookModal } from './components/QuickLookModal';
 import { SettingsModal } from './components/SettingsModal';
 import { matchesShortcut } from './components/ShortcutInput';
@@ -87,6 +91,9 @@ export function App() {
   const [settings, setSettings] = useState<AppSettings>({
     theme: 'dark',
     cardColorMode: 'app',
+    copyToastEnabled: true,
+    copyToastPosition: 'top-center',
+    soundEnabled: false,
     shortcut: 'Alt+V',
     pasteNextShortcut: 'Ctrl+Shift+V',
     pauseShortcut: '',
@@ -136,6 +143,12 @@ export function App() {
     id: number;
     name: string;
     color: string;
+  } | null>(null);
+  const [editingItem, setEditingItem] = useState<{
+    id: number;
+    alias: string;
+    textContent: string;
+    isImage: boolean;
   } | null>(null);
 
   // Paste Stack (FIFO queue of ClipboardItem IDs)
@@ -249,6 +262,9 @@ export function App() {
     let unClear: (() => void) | undefined;
 
     void subscribeClipboardUpdates(() => {
+      if (settings.soundEnabled && !settings.copyToastEnabled) {
+        playCopySound();
+      }
       void refreshData();
     }).then((fn) => {
       unClip = fn;
@@ -280,6 +296,7 @@ export function App() {
       setContextMenu(null);
       setBoardContextMenu(null);
       setEditingBoard(null);
+      setEditingItem(null);
       setSettingsOpen(false);
       setAddingBoard(false);
       setItems((prev) => (prev.length > PAGE_SIZE ? prev.slice(0, PAGE_SIZE) : prev));
@@ -396,6 +413,9 @@ export function App() {
 
   const handlePaste = useCallback(
     async (item: ClipboardItem, plainText: boolean, autoPaste = true) => {
+      if (settings.soundEnabled) {
+        playPasteSound();
+      }
       await pasteItem(item, plainText || settings.plainTextDefault, autoPaste);
       showToast(
         !autoPaste
@@ -407,8 +427,43 @@ export function App() {
               : '已粘贴到目标窗口'
       );
     },
-    [settings.plainTextDefault, showToast]
+    [settings.plainTextDefault, settings.soundEnabled, showToast]
   );
+
+  const handleTransformPaste = useCallback(
+    async (item: ClipboardItem, kind: TextTransformKind) => {
+      let transformed = item.textContent;
+      if (kind === 'single-line') {
+        transformed = item.textContent.replace(/\s*\r?\n\s*/g, ' ').trim();
+      } else if (kind === 'uppercase') {
+        transformed = item.textContent.toUpperCase();
+      } else if (kind === 'lowercase') {
+        transformed = item.textContent.toLowerCase();
+      } else if (kind === 'json-pretty') {
+        try {
+          transformed = JSON.stringify(JSON.parse(item.textContent), null, 2);
+        } catch {
+          showToast('当前文本不是合法 JSON');
+          return;
+        }
+      }
+      await handlePaste({ ...item, textContent: transformed }, true, true);
+    },
+    [handlePaste, showToast]
+  );
+
+  const handleSaveEditItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingItem) return;
+    await updateItemContent(
+      editingItem.id,
+      editingItem.alias.trim() || null,
+      editingItem.isImage ? undefined : editingItem.textContent
+    );
+    setEditingItem(null);
+    await refreshData();
+    showToast('已更新卡片信息');
+  };
 
   const handleDelete = useCallback(
     async (id: number) => {
@@ -674,11 +729,12 @@ export function App() {
   // Global keyboard-first navigation (macOS Paste style)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (settingsOpen || addingBoard || editingBoard) {
+      if (settingsOpen || addingBoard || editingBoard || editingItem) {
         if (e.key === 'Escape') {
           setSettingsOpen(false);
           setAddingBoard(false);
           setEditingBoard(null);
+          setEditingItem(null);
         }
         return;
       }
@@ -793,6 +849,7 @@ export function App() {
     settingsOpen,
     addingBoard,
     editingBoard,
+    editingItem,
     settings.plainTextShortcut,
     settings.quickLookShortcut,
     handlePaste,
@@ -1312,6 +1369,65 @@ export function App() {
         </div>
       )}
 
+      {/* Edit Card Alias & Content Modal */}
+      {editingItem && (
+        <div
+          onClick={() => setEditingItem(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleSaveEditItem}
+            className="w-full max-w-md rounded-2xl border border-slate-900/12 bg-white/96 p-4 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/96"
+          >
+            <div className="mb-3 text-xs font-semibold text-slate-700 dark:text-slate-200">
+              {editingItem.isImage ? '编辑图片别名' : '编辑卡片别名与内容'}
+            </div>
+            <div className="mb-2.5 space-y-1">
+              <label className="text-[11px] text-slate-500 dark:text-slate-400">
+                自定义别名（留空显示默认类型）
+              </label>
+              <input
+                autoFocus
+                type="text"
+                value={editingItem.alias}
+                onChange={(e) => setEditingItem({ ...editingItem, alias: e.target.value })}
+                placeholder="例如：生产库 SSH / 周报模板"
+                className="w-full rounded-lg border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-blue-500 dark:border-white/12 dark:bg-zinc-800 dark:text-white"
+              />
+            </div>
+            {!editingItem.isImage && (
+              <div className="mb-3 space-y-1">
+                <label className="text-[11px] text-slate-500 dark:text-slate-400">
+                  卡片正文内容
+                </label>
+                <textarea
+                  rows={5}
+                  value={editingItem.textContent}
+                  onChange={(e) => setEditingItem({ ...editingItem, textContent: e.target.value })}
+                  className="w-full rounded-lg border border-slate-900/12 bg-white p-2 font-mono text-xs text-slate-800 outline-none focus:border-blue-500 dark:border-white/12 dark:bg-zinc-800 dark:text-white"
+                />
+              </div>
+            )}
+            <div className="flex justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={() => setEditingItem(null)}
+                className="rounded-lg px-3 py-1.5 text-[11px] text-slate-500 hover:bg-slate-900/6 dark:hover:bg-white/10"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-blue-500 px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-600"
+              >
+                保存修改
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* Right-click Context Menu */}
       {contextMenu && (
         <ContextMenu
@@ -1324,6 +1440,17 @@ export function App() {
           onPaste={(plain) => void handlePaste(contextMenu.item, plain, true)}
           onCopyOnly={() => void handlePaste(contextMenu.item, false, false)}
           onQuickLook={() => handleOpenQuickLook(contextMenu.item)}
+          onEdit={() =>
+            setEditingItem({
+              id: contextMenu.item.id,
+              alias: contextMenu.item.alias || '',
+              textContent: contextMenu.item.textContent,
+              isImage: contextMenu.item.contentType === 'image',
+            })
+          }
+          onOpenUrl={() => void openExternalUrl(contextMenu.item.textContent)}
+          onRevealFile={() => void revealInExplorer(contextMenu.item.textContent)}
+          onTransformPaste={(kind) => void handleTransformPaste(contextMenu.item, kind)}
           onToggleStack={() => handleToggleStack(contextMenu.item.id)}
           onTogglePinboard={(pid) => void handleTogglePinboard(contextMenu.item.id, pid)}
           onDelete={() => void handleDelete(contextMenu.item.id)}

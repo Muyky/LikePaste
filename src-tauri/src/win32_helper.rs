@@ -90,13 +90,46 @@ pub mod platform {
     };
     use windows::Win32::UI::Shell::{DragQueryFileW, ExtractIconExW, HDROP};
     use windows::Win32::UI::WindowsAndMessaging::{
-        DestroyIcon, DrawIconEx, GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId,
-        SetForegroundWindow, DI_NORMAL, HICON,
+        DestroyIcon, DrawIconEx, GetCursorPos, GetForegroundWindow, GetWindowLongW,
+        GetWindowThreadProcessId, SetForegroundWindow, SetWindowLongW, ShowWindow, DI_NORMAL,
+        GWL_EXSTYLE, HICON, SW_SHOWNOACTIVATE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_EX_TRANSPARENT,
     };
 
     const CF_HDROP_ID: u32 = 15;
     const RUN_REG_PATH: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run\0";
     const RUN_VALUE_NAME: &str = "LikePaste\0";
+
+    /// Makes a floating toast window 100% click-through and non-activating so it never steals focus.
+    pub fn make_window_click_through_no_activate(hwnd_raw: isize) {
+        unsafe {
+            let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
+            let next = ex
+                | (WS_EX_NOACTIVATE.0 as i32)
+                | (WS_EX_TRANSPARENT.0 as i32)
+                | (WS_EX_TOOLWINDOW.0 as i32);
+            SetWindowLongW(hwnd, GWL_EXSTYLE, next);
+        }
+    }
+
+    pub fn show_window_no_activate(hwnd_raw: isize) {
+        unsafe {
+            let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+    }
+
+    pub fn get_cursor_position() -> Option<(i32, i32)> {
+        unsafe {
+            let mut pt = POINT::default();
+            if GetCursorPos(&mut pt).is_ok() {
+                Some((pt.x, pt.y))
+            } else {
+                None
+            }
+        }
+    }
 
     /// Removes Windows 11 DWM 1px white border artifacts on frameless transparent windows.
     pub fn remove_window_border_artifacts(hwnd_raw: isize, round_corners: bool) {
@@ -750,6 +783,9 @@ pub mod platform {
 #[cfg(not(windows))]
 pub mod platform {
     use super::*;
+    pub fn make_window_click_through_no_activate(_hwnd_raw: isize) {}
+    pub fn show_window_no_activate(_hwnd_raw: isize) {}
+    pub fn get_cursor_position() -> Option<(i32, i32)> { None }
     pub fn remove_window_border_artifacts(_hwnd_raw: isize, _round_corners: bool) {}
     pub fn is_launch_at_startup_enabled() -> bool { false }
     pub fn set_launch_at_startup(_enabled: bool) -> Result<(), String> { Ok(()) }

@@ -185,7 +185,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="truncate text-[12px] font-semibold leading-tight">
-                {item.contentType === 'code' && item.previewTitle ? item.previewTitle : label}
+                {item.alias || (item.contentType === 'code' && item.previewTitle ? item.previewTitle : label)}
               </span>
               {inStackIndex >= 0 && (
                 <span className="rounded bg-black/30 px-1.5 py-0.5 text-[10px] font-bold">

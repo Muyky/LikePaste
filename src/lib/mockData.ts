@@ -170,6 +170,9 @@ export const INITIAL_MOCK_ITEMS: ClipboardItem[] = [
 export const INITIAL_MOCK_SETTINGS: AppSettings = {
   theme: 'dark',
   cardColorMode: 'app',
+  copyToastEnabled: true,
+  copyToastPosition: 'top-center',
+  soundEnabled: false,
   shortcut: 'Alt+V',
   pasteNextShortcut: 'Ctrl+Shift+V',
   pauseShortcut: '',

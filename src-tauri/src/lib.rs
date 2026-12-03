@@ -4,6 +4,7 @@ mod models;
 mod win32_helper;
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
@@ -13,8 +14,74 @@ use tauri::{
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::db::Database;
-use crate::models::{AppSettings, ClipboardItem, Pinboard};
+use crate::models::{AppSettings, BackupData, ClipboardItem, Pinboard};
 use crate::win32_helper::platform;
+
+static TOAST_SEQ: AtomicU64 = AtomicU64::new(0);
+
+const TOAST_LOGICAL_WIDTH: f64 = 280.0;
+const TOAST_LOGICAL_HEIGHT: f64 = 48.0;
+
+pub fn show_copy_toast(app: &AppHandle, item: ClipboardItem, position: &str) {
+    let Some(toast) = app.get_webview_window("toast") else {
+        return;
+    };
+
+    if let Some(work) = platform::get_cursor_monitor_work_area() {
+        let w = (TOAST_LOGICAL_WIDTH * work.scale_factor).round() as i32;
+        let h = (TOAST_LOGICAL_HEIGHT * work.scale_factor).round() as i32;
+        let margin = (24.0 * work.scale_factor).round() as i32;
+
+        let (x, y) = match position {
+            "bottom-center" => (work.x + (work.width - w) / 2, work.y + work.height - h - margin),
+            "bottom-right" => (work.x + work.width - w - margin, work.y + work.height - h - margin),
+            "near-cursor" => {
+                if let Some((cx, cy)) = platform::get_cursor_position() {
+                    let offset = (18.0 * work.scale_factor).round() as i32;
+                    let raw_x = cx + offset;
+                    let raw_y = cy + offset;
+                    let clamped_x = raw_x.clamp(work.x + 8, work.x + work.width - w - 8);
+                    let clamped_y = raw_y.clamp(work.y + 8, work.y + work.height - h - 8);
+                    (clamped_x, clamped_y)
+                } else {
+                    (work.x + (work.width - w) / 2, work.y + margin)
+                }
+            }
+            _ => (work.x + (work.width - w) / 2, work.y + margin), // "top-center"
+        };
+
+        let target_pos = PhysicalPosition::new(x, y);
+        let target_size = PhysicalSize::new(w as u32, h as u32);
+        let _ = toast.set_position(target_pos);
+        let _ = toast.set_size(target_size);
+        let _ = toast.set_position(target_pos);
+    }
+
+    let _ = toast.emit("copy-toast", item);
+
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(hwnd) = toast.hwnd() {
+            platform::make_window_click_through_no_activate(hwnd.0 as isize);
+            platform::show_window_no_activate(hwnd.0 as isize);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = toast.show();
+    }
+
+    let seq = TOAST_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+    let app_clone = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(1400));
+        if TOAST_SEQ.load(Ordering::SeqCst) == seq {
+            if let Some(t) = app_clone.get_webview_window("toast") {
+                let _ = t.hide();
+            }
+        }
+    });
+}
 
 struct AppState {
     db: Arc<Database>,
@@ -186,6 +253,89 @@ fn list_items(
         limit.unwrap_or(50),
         offset.unwrap_or(0),
     )
+}
+
+#[tauri::command]
+fn update_item_content(
+    state: State<AppState>,
+    id: i64,
+    alias: Option<String>,
+    text_content: Option<String>,
+) -> Result<ClipboardItem, String> {
+    state.db.update_item_content(id, alias, text_content)
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+        return Err("仅支持打开 http/https 链接".to_string());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", trimmed])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn reveal_in_explorer(file_path: String) -> Result<(), String> {
+    let first = file_path.lines().next().unwrap_or("").trim();
+    if first.is_empty() {
+        return Err("无效的文件路径".to_string());
+    }
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg(format!("/select,{}", first))
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn export_backup_json(state: State<AppState>) -> Result<String, String> {
+    let data = state.db.export_backup()?;
+    serde_json::to_string_pretty(&data).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn import_backup_json(app: AppHandle, state: State<AppState>, json_str: String) -> Result<(usize, usize), String> {
+    let data: BackupData = serde_json::from_str(&json_str).map_err(|e| format!("备份文件格式无效: {e}"))?;
+    let res = state.db.import_backup(data)?;
+    let next_settings = state.db.get_settings();
+    let _ = sync_global_shortcuts(&app, &next_settings);
+    let _ = app.emit("settings-updated", next_settings);
+    let _ = app.emit("clipboard-cleared", ());
+    Ok(res)
+}
+
+#[tauri::command]
+fn test_copy_toast(app: AppHandle, position: String) {
+    let sample = ClipboardItem {
+        id: 0,
+        content_type: crate::models::ContentType::Text,
+        text_content: "复制轻提示位置预览".to_string(),
+        alias: None,
+        preview_title: None,
+        metadata_json: None,
+        source_app: "LikePaste".to_string(),
+        source_color: "#3B82F6".to_string(),
+        source_icon: None,
+        char_count: 9,
+        content_hash: String::new(),
+        created_at: 0,
+        updated_at: 0,
+        pinboard_ids: vec![],
+    };
+    show_copy_toast(&app, sample, &position);
 }
 
 #[tauri::command]
@@ -545,6 +695,16 @@ pub fn run() {
                 });
             }
 
+            if let Some(toast_win) = app.get_webview_window("toast") {
+                #[cfg(target_os = "windows")]
+                {
+                    if let Ok(hwnd) = toast_win.hwnd() {
+                        platform::remove_window_border_artifacts(hwnd.0 as isize, true);
+                        platform::make_window_click_through_no_activate(hwnd.0 as isize);
+                    }
+                }
+            }
+
             let _ = sync_global_shortcuts(app.handle(), &initial_settings);
 
             // Windows System Tray right-click menu (Show / Settings / Quit)
@@ -556,7 +716,7 @@ pub fn run() {
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("LikePaste v1.0.0")
+                .tooltip("LikePaste v1.1.0")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => show_shelf_on_active_monitor(app),
                     "settings" => show_settings_window(app),
@@ -575,6 +735,12 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             list_items,
+            update_item_content,
+            open_external_url,
+            reveal_in_explorer,
+            export_backup_json,
+            import_backup_json,
+            test_copy_toast,
             delete_item,
             clear_unpinned,
             list_pinboards,

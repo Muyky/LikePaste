@@ -5,7 +5,7 @@ use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 
-use crate::models::{AppSettings, ClipboardItem, ContentType, NewClipboardPayload, Pinboard};
+use crate::models::{AppSettings, BackupData, ClipboardItem, ContentType, NewClipboardPayload, Pinboard};
 
 pub struct Database {
     conn: Mutex<Connection>,
@@ -31,6 +31,7 @@ impl Database {
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 content_type TEXT NOT NULL,
                 text_content TEXT NOT NULL,
+                alias TEXT,
                 preview_title TEXT,
                 metadata_json TEXT,
                 source_app TEXT NOT NULL,
@@ -97,6 +98,7 @@ impl Database {
             [],
         );
         let _ = conn.execute("ALTER TABLE items ADD COLUMN source_icon TEXT", []);
+        let _ = conn.execute("ALTER TABLE items ADD COLUMN alias TEXT", []);
 
         // Seed default Pinboards ONLY once on first-ever launch (never re-seed if user deletes them all)
         let already_seeded: bool = conn
@@ -229,7 +231,7 @@ impl Database {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
 
         let mut sql = String::from(
-            "SELECT DISTINCT i.id, i.content_type, i.text_content, i.preview_title, i.metadata_json,
+            "SELECT DISTINCT i.id, i.content_type, i.text_content, i.alias, i.preview_title, i.metadata_json,
                     i.source_app, i.source_color, i.source_icon, i.char_count, i.content_hash, i.created_at, i.updated_at
              FROM items i ",
         );
@@ -245,8 +247,9 @@ impl Database {
         if let Some(q) = query.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
             let like = format!("%{}%", q);
             conditions.push(
-                "(i.text_content LIKE ? OR COALESCE(i.preview_title, '') LIKE ? OR i.source_app LIKE ?)".to_string(),
+                "(i.text_content LIKE ? OR COALESCE(i.alias, '') LIKE ? OR COALESCE(i.preview_title, '') LIKE ? OR i.source_app LIKE ?)".to_string(),
             );
+            bind_values.push(rusqlite::types::Value::Text(like.clone()));
             bind_values.push(rusqlite::types::Value::Text(like.clone()));
             bind_values.push(rusqlite::types::Value::Text(like.clone()));
             bind_values.push(rusqlite::types::Value::Text(like));
@@ -278,15 +281,16 @@ impl Database {
                     id: row.get(0)?,
                     content_type: ContentType::from_str(&row.get::<_, String>(1)?),
                     text_content: row.get(2)?,
-                    preview_title: row.get(3)?,
-                    metadata_json: row.get(4)?,
-                    source_app: row.get(5)?,
-                    source_color: row.get(6)?,
-                    source_icon: row.get(7)?,
-                    char_count: row.get::<_, i64>(8)? as usize,
-                    content_hash: row.get(9)?,
-                    created_at: row.get(10)?,
-                    updated_at: row.get(11)?,
+                    alias: row.get(3)?,
+                    preview_title: row.get(4)?,
+                    metadata_json: row.get(5)?,
+                    source_app: row.get(6)?,
+                    source_color: row.get(7)?,
+                    source_icon: row.get(8)?,
+                    char_count: row.get::<_, i64>(9)? as usize,
+                    content_hash: row.get(10)?,
+                    created_at: row.get(11)?,
+                    updated_at: row.get(12)?,
                     pinboard_ids: vec![],
                 })
             })
@@ -299,6 +303,183 @@ impl Database {
             items.push(item);
         }
         Ok(items)
+    }
+
+    pub fn update_item_content(
+        &self,
+        id: i64,
+        alias: Option<String>,
+        text_content: Option<String>,
+    ) -> Result<ClipboardItem, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let clean_alias = alias.and_then(|s| {
+            let t = s.trim().to_string();
+            if t.is_empty() { None } else { Some(t) }
+        });
+
+        if let Some(new_text) = text_content {
+            let char_count = new_text.chars().count() as i64;
+            conn.execute(
+                "UPDATE items SET alias = ?1, text_content = ?2, char_count = ?3 WHERE id = ?4",
+                params![clean_alias, new_text, char_count, id],
+            )
+            .map_err(|e| e.to_string())?;
+        } else {
+            conn.execute(
+                "UPDATE items SET alias = ?1 WHERE id = ?2",
+                params![clean_alias, id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+
+        Self::get_item_by_id_locked(&conn, id)?.ok_or_else(|| "Item not found".to_string())
+    }
+
+    pub fn export_backup(&self) -> Result<BackupData, String> {
+        let settings = self.get_settings();
+        let pinboards = self.list_pinboards()?;
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+
+        let mut stmt = conn
+            .prepare(
+                "SELECT DISTINCT i.id, i.content_type, i.text_content, i.alias, i.preview_title, i.metadata_json,
+                        i.source_app, i.source_color, i.source_icon, i.char_count, i.content_hash, i.created_at, i.updated_at
+                 FROM items i
+                 INNER JOIN item_pinboards ip ON i.id = ip.item_id
+                 ORDER BY i.updated_at DESC",
+            )
+            .map_err(|e| e.to_string())?;
+
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(ClipboardItem {
+                    id: row.get(0)?,
+                    content_type: ContentType::from_str(&row.get::<_, String>(1)?),
+                    text_content: row.get(2)?,
+                    alias: row.get(3)?,
+                    preview_title: row.get(4)?,
+                    metadata_json: row.get(5)?,
+                    source_app: row.get(6)?,
+                    source_color: row.get(7)?,
+                    source_icon: row.get(8)?,
+                    char_count: row.get::<_, i64>(9)? as usize,
+                    content_hash: row.get(10)?,
+                    created_at: row.get(11)?,
+                    updated_at: row.get(12)?,
+                    pinboard_ids: vec![],
+                })
+            })
+            .map_err(|e| e.to_string())?;
+
+        let mut pinned_items = Vec::new();
+        for r in rows {
+            let mut it = r.map_err(|e| e.to_string())?;
+            it.pinboard_ids = Self::get_pinboard_ids_locked(&conn, it.id)?;
+            pinned_items.push(it);
+        }
+
+        Ok(BackupData {
+            version: "1.1.0".to_string(),
+            exported_at: Utc::now().timestamp_millis(),
+            settings,
+            pinboards,
+            pinned_items,
+        })
+    }
+
+    pub fn import_backup(&self, backup: BackupData) -> Result<(usize, usize), String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+
+        // Map old pinboard id -> local pinboard id (match by name or insert new)
+        let mut board_map = std::collections::HashMap::<i64, i64>::new();
+        let mut boards_added = 0usize;
+        for pb in &backup.pinboards {
+            let existing: Option<i64> = tx
+                .query_row(
+                    "SELECT id FROM pinboards WHERE name = ?1",
+                    params![pb.name],
+                    |r| r.get(0),
+                )
+                .optional()
+                .unwrap_or(None);
+            let local_id = if let Some(eid) = existing {
+                eid
+            } else {
+                tx.execute(
+                    "INSERT INTO pinboards (name, color, sort_order) VALUES (?1, ?2, ?3)",
+                    params![pb.name, pb.color, pb.sort_order],
+                )
+                .map_err(|e| e.to_string())?;
+                boards_added += 1;
+                tx.last_insert_rowid()
+            };
+            board_map.insert(pb.id, local_id);
+        }
+
+        let mut items_added = 0usize;
+        for it in &backup.pinned_items {
+            let existing: Option<i64> = tx
+                .query_row(
+                    "SELECT id FROM items WHERE content_hash = ?1",
+                    params![it.content_hash],
+                    |r| r.get(0),
+                )
+                .optional()
+                .unwrap_or(None);
+
+            let local_item_id = if let Some(eid) = existing {
+                if it.alias.is_some() {
+                    let _ = tx.execute(
+                        "UPDATE items SET alias = COALESCE(alias, ?1) WHERE id = ?2",
+                        params![it.alias, eid],
+                    );
+                }
+                eid
+            } else {
+                tx.execute(
+                    "INSERT INTO items (content_type, text_content, alias, preview_title, metadata_json, source_app, source_color, source_icon, char_count, content_hash, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                    params![
+                        it.content_type.as_str(),
+                        it.text_content,
+                        it.alias,
+                        it.preview_title,
+                        it.metadata_json,
+                        it.source_app,
+                        it.source_color,
+                        it.source_icon,
+                        it.char_count as i64,
+                        it.content_hash,
+                        it.created_at,
+                        it.updated_at,
+                    ],
+                )
+                .map_err(|e| e.to_string())?;
+                items_added += 1;
+                tx.last_insert_rowid()
+            };
+
+            for old_pid in &it.pinboard_ids {
+                if let Some(&new_pid) = board_map.get(old_pid) {
+                    let _ = tx.execute(
+                        "INSERT OR IGNORE INTO item_pinboards (item_id, pinboard_id, sort_order) VALUES (?1, ?2, 0)",
+                        params![local_item_id, new_pid],
+                    );
+                }
+            }
+        }
+
+        let json = serde_json::to_string(&backup.settings).map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT INTO kv_settings (key, value) VALUES ('app_settings', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![json],
+        )
+        .map_err(|e| e.to_string())?;
+
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok((boards_added, items_added))
     }
 
     pub fn delete_item(&self, id: i64) -> Result<(), String> {
@@ -544,7 +725,7 @@ impl Database {
     fn get_item_by_id_locked(conn: &Connection, id: i64) -> Result<Option<ClipboardItem>, String> {
         let item = conn
             .query_row(
-                "SELECT id, content_type, text_content, preview_title, metadata_json,
+                "SELECT id, content_type, text_content, alias, preview_title, metadata_json,
                         source_app, source_color, source_icon, char_count, content_hash, created_at, updated_at
                  FROM items WHERE id = ?1",
                 params![id],
@@ -553,15 +734,16 @@ impl Database {
                         id: row.get(0)?,
                         content_type: ContentType::from_str(&row.get::<_, String>(1)?),
                         text_content: row.get(2)?,
-                        preview_title: row.get(3)?,
-                        metadata_json: row.get(4)?,
-                        source_app: row.get(5)?,
-                        source_color: row.get(6)?,
-                        source_icon: row.get(7)?,
-                        char_count: row.get::<_, i64>(8)? as usize,
-                        content_hash: row.get(9)?,
-                        created_at: row.get(10)?,
-                        updated_at: row.get(11)?,
+                        alias: row.get(3)?,
+                        preview_title: row.get(4)?,
+                        metadata_json: row.get(5)?,
+                        source_app: row.get(6)?,
+                        source_color: row.get(7)?,
+                        source_icon: row.get(8)?,
+                        char_count: row.get::<_, i64>(9)? as usize,
+                        content_hash: row.get(10)?,
+                        created_at: row.get(11)?,
+                        updated_at: row.get(12)?,
                         pinboard_ids: vec![],
                     })
                 },

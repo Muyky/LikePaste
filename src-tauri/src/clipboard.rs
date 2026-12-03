@@ -333,7 +333,10 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
 
     if let Some(p) = payload {
         if let Ok(item) = db.upsert_item(p, settings.max_history) {
-            let _ = app.emit("clipboard-updated", item);
+            let _ = app.emit("clipboard-updated", item.clone());
+            if settings.copy_toast_enabled {
+                crate::show_copy_toast(&app, item, &settings.copy_toast_position);
+            }
         }
     }
 }

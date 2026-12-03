@@ -93,6 +93,77 @@ export async function deleteItem(id: number): Promise<void> {
   mockItems = mockItems.filter((it) => it.id !== id);
 }
 
+export async function updateItemContent(
+  id: number,
+  alias: string | null,
+  textContent?: string
+): Promise<ClipboardItem> {
+  if (isTauriRuntime()) {
+    return invoke<ClipboardItem>('update_item_content', {
+      id,
+      alias,
+      textContent: textContent ?? null,
+    });
+  }
+  let updated: ClipboardItem | undefined;
+  mockItems = mockItems.map((it) => {
+    if (it.id !== id) return it;
+    const nextText = textContent !== undefined ? textContent : it.textContent;
+    updated = {
+      ...it,
+      alias: alias?.trim() || null,
+      textContent: nextText,
+      charCount: nextText.length,
+    };
+    return updated;
+  });
+  if (!updated) throw new Error('Item not found');
+  return updated;
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('open_external_url', { url });
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+export async function revealInExplorer(filePath: string): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('reveal_in_explorer', { filePath });
+  }
+}
+
+export async function exportBackupJson(): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>('export_backup_json');
+  }
+  return JSON.stringify(
+    {
+      version: '1.1.0',
+      exportedAt: Date.now(),
+      settings: mockSettings,
+      pinboards: mockPinboards,
+      pinnedItems: mockItems.filter((i) => i.pinboardIds.length > 0),
+    },
+    null,
+    2
+  );
+}
+
+export async function importBackupJson(jsonStr: string): Promise<[number, number]> {
+  if (isTauriRuntime()) {
+    return invoke<[number, number]>('import_backup_json', { jsonStr });
+  }
+  return [0, 0];
+}
+
+export async function testCopyToast(position: string): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('test_copy_toast', { position });
+  }
+}
+
 export async function clearUnpinned(): Promise<void> {
   if (isTauriRuntime()) {
     return invoke('clear_unpinned');

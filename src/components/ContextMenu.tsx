@@ -3,13 +3,19 @@ import {
   Check,
   ClipboardCopy,
   Copy,
+  ExternalLink,
   Eye,
   FileText,
+  FolderOpen,
   Layers,
+  Pencil,
   Pin,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import type { ClipboardItem, Pinboard } from '../types';
+
+export type TextTransformKind = 'single-line' | 'json-pretty' | 'uppercase' | 'lowercase';
 
 interface ContextMenuProps {
   x: number;
@@ -21,6 +27,10 @@ interface ContextMenuProps {
   onPaste: (plainText: boolean) => void;
   onCopyOnly: () => void;
   onQuickLook: () => void;
+  onEdit: () => void;
+  onOpenUrl: () => void;
+  onRevealFile: () => void;
+  onTransformPaste: (kind: TextTransformKind) => void;
   onToggleStack: () => void;
   onTogglePinboard: (pinboardId: number) => void;
   onDelete: () => void;
@@ -36,6 +46,10 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onPaste,
   onCopyOnly,
   onQuickLook,
+  onEdit,
+  onOpenUrl,
+  onRevealFile,
+  onTransformPaste,
   onToggleStack,
   onTogglePinboard,
   onDelete,
@@ -59,13 +73,16 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     };
   }, [onClose]);
 
-  // Clamp coordinates so menu never overflows the 340px shelf or screen edges
-  const menuWidth = 216;
-  const estHeight = 258 + Math.min(pinboards.length, 4) * 26;
+  const isImage = item.contentType === 'image';
+  const isLink = item.contentType === 'link';
+  const isFiles = item.contentType === 'files';
+  const isTextLike = item.contentType === 'text' || item.contentType === 'code';
+
+  const menuWidth = 228;
+  const extraHeight = (isTextLike ? 52 : 0) + (isLink || isFiles ? 30 : 0);
+  const estHeight = 278 + extraHeight + Math.min(pinboards.length, 3) * 26;
   const left = Math.max(8, Math.min(x, window.innerWidth - menuWidth - 8));
   const top = Math.max(8, Math.min(y, window.innerHeight - estHeight - 8));
-
-  const isImage = item.contentType === 'image';
 
   return (
     <div
@@ -73,7 +90,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       style={{ left, top, width: menuWidth }}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
-      className="fixed z-50 overflow-hidden rounded-xl border border-slate-900/12 bg-white/95 p-1.5 text-xs text-slate-700 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/95 dark:text-slate-200"
+      className="fixed z-50 max-h-[calc(100vh-16px)] overflow-y-auto rounded-xl border border-slate-900/12 bg-white/96 p-1.5 text-xs text-slate-700 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/96 dark:text-slate-200"
     >
       <button
         type="button"
@@ -137,6 +154,79 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       <button
         type="button"
         onClick={() => {
+          onEdit();
+          onClose();
+        }}
+        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
+      >
+        <Pencil className="h-3.5 w-3.5 opacity-75" />
+        {isImage ? '编辑卡片别名' : '编辑别名与内容'}
+      </button>
+
+      {isLink && (
+        <button
+          type="button"
+          onClick={() => {
+            onOpenUrl();
+            onClose();
+          }}
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-blue-600 transition-colors hover:bg-blue-500/12 dark:text-blue-400"
+        >
+          <ExternalLink className="h-3.5 w-3.5" />
+          在浏览器中打开
+        </button>
+      )}
+
+      {isFiles && (
+        <button
+          type="button"
+          onClick={() => {
+            onRevealFile();
+            onClose();
+          }}
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-amber-600 transition-colors hover:bg-amber-500/12 dark:text-amber-400"
+        >
+          <FolderOpen className="h-3.5 w-3.5" />
+          在资源管理器中定位
+        </button>
+      )}
+
+      {isTextLike && (
+        <>
+          <div className="my-1 border-t border-slate-900/8 dark:border-white/10" />
+          <div className="flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-medium text-slate-400">
+            <Sparkles className="h-3 w-3" />
+            快捷转换并粘贴
+          </div>
+          <div className="grid grid-cols-2 gap-1 px-1 py-0.5">
+            {(
+              [
+                { id: 'single-line', label: '去换行合并' },
+                { id: 'json-pretty', label: 'JSON格式化' },
+                { id: 'uppercase', label: '全转大写' },
+                { id: 'lowercase', label: '全转小写' },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  onTransformPaste(t.id);
+                  onClose();
+                }}
+                className="rounded-md bg-slate-900/[0.04] px-2 py-1 text-[11px] transition-colors hover:bg-blue-500 hover:text-white dark:bg-white/[0.06]"
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      <div className="my-1 border-t border-slate-900/8 dark:border-white/10" />
+      <button
+        type="button"
+        onClick={() => {
           onToggleStack();
           onClose();
         }}
@@ -149,11 +239,11 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       {pinboards.length > 0 && (
         <>
           <div className="my-1 border-t border-slate-900/8 dark:border-white/10" />
-          <div className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-medium text-slate-400">
+          <div className="flex items-center gap-1.5 px-2.5 py-0.5 text-[10px] font-medium text-slate-400">
             <Pin className="h-3 w-3" />
             归类到固定看板
           </div>
-          <div className="max-h-28 overflow-y-auto">
+          <div className="max-h-24 overflow-y-auto">
             {pinboards.map((pb) => {
               const pinned = item.pinboardIds.includes(pb.id);
               return (
