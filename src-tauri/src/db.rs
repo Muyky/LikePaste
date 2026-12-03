@@ -40,7 +40,8 @@ impl Database {
                 char_count INTEGER NOT NULL,
                 content_hash TEXT NOT NULL UNIQUE,
                 created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL
+                updated_at INTEGER NOT NULL,
+                sort_order INTEGER NOT NULL DEFAULT 0
             );
 
             CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5(
@@ -99,6 +100,14 @@ impl Database {
         );
         let _ = conn.execute("ALTER TABLE items ADD COLUMN source_icon TEXT", []);
         let _ = conn.execute("ALTER TABLE items ADD COLUMN alias TEXT", []);
+        let _ = conn.execute(
+            "ALTER TABLE items ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = conn.execute(
+            "UPDATE items SET sort_order = updated_at WHERE sort_order = 0",
+            [],
+        );
 
         // Seed default Pinboards ONLY once on first-ever launch (never re-seed if user deletes them all)
         let already_seeded: bool = conn
@@ -164,17 +173,22 @@ impl Database {
             .optional()
             .map_err(|e| e.to_string())?;
 
+        let max_sort: i64 = conn
+            .query_row("SELECT COALESCE(MAX(sort_order), 0) FROM items", [], |r| r.get(0))
+            .unwrap_or(0);
+        let next_sort = now.max(max_sort + 1);
+
         let id = if let Some(id) = existing_id {
             conn.execute(
-                "UPDATE items SET updated_at = ?1, source_app = ?2, source_color = ?3, source_icon = ?4 WHERE id = ?5",
-                params![now, payload.source_app, payload.source_color, payload.source_icon, id],
+                "UPDATE items SET updated_at = ?1, sort_order = ?2, source_app = ?3, source_color = ?4, source_icon = ?5 WHERE id = ?6",
+                params![now, next_sort, payload.source_app, payload.source_color, payload.source_icon, id],
             )
             .map_err(|e| e.to_string())?;
             id
         } else {
             conn.execute(
-                "INSERT INTO items (content_type, text_content, preview_title, metadata_json, source_app, source_color, source_icon, char_count, content_hash, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                "INSERT INTO items (content_type, text_content, preview_title, metadata_json, source_app, source_color, source_icon, char_count, content_hash, created_at, updated_at, sort_order)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 params![
                     payload.content_type.as_str(),
                     payload.text_content,
@@ -186,7 +200,8 @@ impl Database {
                     char_count as i64,
                     content_hash,
                     now,
-                    now
+                    now,
+                    next_sort
                 ],
             )
             .map_err(|e| e.to_string())?;
@@ -269,7 +284,7 @@ impl Database {
         if pinboard_id.is_some() {
             sql.push_str("ORDER BY ip.sort_order ASC, i.updated_at DESC LIMIT ? OFFSET ?");
         } else {
-            sql.push_str("ORDER BY i.updated_at DESC LIMIT ? OFFSET ?");
+            sql.push_str("ORDER BY i.sort_order DESC, i.updated_at DESC LIMIT ? OFFSET ?");
         }
         bind_values.push(rusqlite::types::Value::Integer(limit as i64));
         bind_values.push(rusqlite::types::Value::Integer(offset as i64));
@@ -672,6 +687,46 @@ impl Database {
             .map_err(|e| e.to_string())?;
         }
         Self::get_pinboard_ids_locked(&conn, item_id)
+    }
+
+    pub fn reorder_history_items(&self, ordered_item_ids: Vec<i64>) -> Result<(), String> {
+        if ordered_item_ids.len() < 2 {
+            return Ok(());
+        }
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+
+        let mut sort_values: Vec<i64> = Vec::with_capacity(ordered_item_ids.len());
+        for id in &ordered_item_ids {
+            if let Ok(val) = tx.query_row(
+                "SELECT CASE WHEN sort_order > 0 THEN sort_order ELSE updated_at END FROM items WHERE id = ?1",
+                params![id],
+                |r| r.get::<_, i64>(0),
+            ) {
+                sort_values.push(val);
+            }
+        }
+        if sort_values.len() != ordered_item_ids.len() {
+            return Ok(());
+        }
+
+        // Sort descending and ensure strictly decreasing values within this slice
+        sort_values.sort_unstable_by(|a, b| b.cmp(a));
+        for i in 1..sort_values.len() {
+            if sort_values[i] >= sort_values[i - 1] {
+                sort_values[i] = sort_values[i - 1] - 1;
+            }
+        }
+
+        for (id, new_sort) in ordered_item_ids.iter().zip(sort_values.iter()) {
+            tx.execute(
+                "UPDATE items SET sort_order = ?1 WHERE id = ?2",
+                params![new_sort, id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     pub fn reorder_pinboard_items(&self, pinboard_id: i64, ordered_item_ids: Vec<i64>) -> Result<(), String> {

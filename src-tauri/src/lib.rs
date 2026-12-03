@@ -498,6 +498,11 @@ fn toggle_item_pinboard(
 }
 
 #[tauri::command]
+fn reorder_history_items(state: State<AppState>, ordered_item_ids: Vec<i64>) -> Result<(), String> {
+    state.db.reorder_history_items(ordered_item_ids)
+}
+
+#[tauri::command]
 fn reorder_pinboard_items(
     state: State<AppState>,
     pinboard_id: i64,
@@ -932,6 +937,7 @@ pub fn run() {
             reorder_pinboards,
             assign_item_to_pinboard,
             toggle_item_pinboard,
+            reorder_history_items,
             reorder_pinboard_items,
             get_settings,
             save_settings,

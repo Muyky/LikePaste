@@ -31,6 +31,7 @@ import {
   openQuickLook,
   openSettings,
   pasteItem,
+  reorderHistoryItems,
   reorderPinboardItems,
   reorderPinboards,
   resizeShelfHeight,
@@ -60,6 +61,7 @@ import { ClipboardCard } from './components/ClipboardCard';
 import { CompactCardItem } from './components/CompactCardItem';
 import { ContextMenu, type TextTransformKind } from './components/ContextMenu';
 import { LayoutSwitcherMenu } from './components/LayoutSwitcherMenu';
+import { PasteStackPopover } from './components/PasteStackPopover';
 import { QuickLookModal } from './components/QuickLookModal';
 import { SettingsModal } from './components/SettingsModal';
 import { matchesShortcut } from './components/ShortcutInput';
@@ -183,8 +185,15 @@ export function App() {
     isImage: boolean;
   } | null>(null);
 
-  // Paste Stack (FIFO queue of ClipboardItem IDs)
-  const [stackIds, setStackIds] = useState<number[]>([]);
+  // Paste Stack (FIFO queue storing full ClipboardItems so cross-tab/search pasting always works)
+  const [stackItems, setStackItems] = useState<ClipboardItem[]>([]);
+  const [stackOpen, setStackOpen] = useState(false);
+  const [stackAutoCollect, setStackAutoCollect] = useState(false);
+  const stackAutoCollectRef = useRef(false);
+  useEffect(() => {
+    stackAutoCollectRef.current = stackAutoCollect;
+  }, [stackAutoCollect]);
+  const stackIds = useMemo(() => stackItems.map((it) => it.id), [stackItems]);
 
   // Toast feedback
   const [toast, setToast] = useState<string | null>(null);
@@ -327,9 +336,15 @@ export function App() {
     let unSettings: (() => void) | undefined;
     let unClear: (() => void) | undefined;
 
-    void subscribeClipboardUpdates(() => {
+    void subscribeClipboardUpdates((newItem) => {
       if (settings.soundEnabled && !settings.copyToastEnabled) {
         playCopySound();
+      }
+      if (stackAutoCollectRef.current && newItem) {
+        setStackItems((prev) => {
+          if (prev.some((it) => it.id === newItem.id)) return prev;
+          return [...prev, newItem];
+        });
       }
       void refreshData();
     }).then((fn) => {
@@ -366,6 +381,7 @@ export function App() {
       setEditingItem(null);
       setSettingsOpen(false);
       setAddingBoard(false);
+      setStackOpen(false);
       setItems((prev) => (prev.length > PAGE_SIZE ? prev.slice(0, PAGE_SIZE) : prev));
       setHasMore(true);
     };
@@ -599,11 +615,12 @@ export function App() {
   const handleSaveEditItem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingItem) return;
-    await updateItemContent(
+    const updated = await updateItemContent(
       editingItem.id,
       editingItem.alias.trim() || null,
       editingItem.isImage ? undefined : editingItem.textContent
     );
+    setStackItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
     setEditingItem(null);
     await refreshData();
     showToast('已更新卡片信息');
@@ -612,7 +629,7 @@ export function App() {
   const handleDelete = useCallback(
     async (id: number) => {
       await deleteItem(id);
-      setStackIds((prev) => prev.filter((sid) => sid !== id));
+      setStackItems((prev) => prev.filter((it) => it.id !== id));
       await refreshData();
       showToast('已删除记录');
     },
@@ -628,28 +645,69 @@ export function App() {
   );
 
   const handleToggleStack = useCallback(
-    (itemId: number) => {
-      setStackIds((prev) => {
-        if (prev.includes(itemId)) {
+    (item: ClipboardItem) => {
+      setStackItems((prev) => {
+        if (prev.some((it) => it.id === item.id)) {
           showToast('已移出连续粘贴队列');
-          return prev.filter((id) => id !== itemId);
+          return prev.filter((it) => it.id !== item.id);
         }
         showToast(`已加入连续粘贴队列 (#${prev.length + 1})`);
-        return [...prev, itemId];
+        return [...prev, item];
       });
     },
     [showToast]
   );
 
   const handlePasteNextFromStack = useCallback(async () => {
-    if (stackIds.length === 0) return;
-    const [nextId, ...rest] = stackIds;
-    const item = items.find((i) => i.id === nextId);
-    setStackIds(rest);
-    if (item) {
-      await handlePaste(item, false);
+    if (stackItems.length === 0) return;
+    const [nextItem, ...rest] = stackItems;
+    setStackItems(rest);
+    await handlePaste(nextItem, false);
+    if (rest.length === 0) {
+      showToast('队列已全部粘贴完毕');
     }
-  }, [stackIds, items, handlePaste]);
+  }, [stackItems, handlePaste, showToast]);
+
+  const handlePasteStackAt = useCallback(
+    async (idx: number) => {
+      const target = stackItems[idx];
+      if (!target) return;
+      setStackItems((prev) => prev.filter((_, i) => i !== idx));
+      await handlePaste(target, false);
+    },
+    [stackItems, handlePaste]
+  );
+
+  const handlePasteMergedStack = useCallback(async () => {
+    const textItems = stackItems.filter((it) => it.contentType !== 'image');
+    if (textItems.length === 0) return;
+    const mergedText = textItems.map((it) => it.textContent).join('\n');
+    const first = textItems[0];
+    setStackItems([]);
+    setStackOpen(false);
+    await handlePaste({ ...first, contentType: 'text', textContent: mergedText }, true, true);
+    showToast(`已合并粘贴 ${textItems.length} 条队列内容`);
+  }, [stackItems, handlePaste, showToast]);
+
+  const handleReorderStack = useCallback((fromIdx: number, toIdx: number) => {
+    setStackItems((prev) => {
+      if (fromIdx < 0 || toIdx < 0 || fromIdx >= prev.length || toIdx >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return next;
+    });
+  }, []);
+
+  const handleReverseStack = useCallback(() => {
+    setStackItems((prev) => [...prev].reverse());
+    showToast('已反转队列顺序');
+  }, [showToast]);
+
+  const handleClearStack = useCallback(() => {
+    setStackItems([]);
+    showToast('已清空连续粘贴队列');
+  }, [showToast]);
 
   // Listen to ← / → navigation events from the independent QuickLook window
   useEffect(() => {
@@ -779,18 +837,20 @@ export function App() {
       const rawId = e.dataTransfer.getData(DRAG_MIME);
       const itemId = rawId ? Number(rawId) : draggingItemId;
       if (!itemId) return;
-      setStackIds((prev) => {
-        if (prev.includes(itemId)) return prev;
+      const item = items.find((it) => it.id === itemId);
+      if (!item) return;
+      setStackItems((prev) => {
+        if (prev.some((it) => it.id === itemId)) return prev;
         showToast(`已拖入连续粘贴队列 (#${prev.length + 1})`);
-        return [...prev, itemId];
+        return [...prev, item];
       });
     },
-    [draggingItemId, showToast]
+    [draggingItemId, items, showToast]
   );
 
   const handleDragOverCard = useCallback(
     (targetItem: ClipboardItem, e: React.DragEvent<HTMLDivElement>) => {
-      if (activePinboardId === null || draggingItemId === null || draggingItemId === targetItem.id) {
+      if (draggingItemId === null || draggingItemId === targetItem.id) {
         return;
       }
       e.preventDefault();
@@ -809,13 +869,12 @@ export function App() {
           : { itemId: targetItem.id, position }
       );
     },
-    [activePinboardId, draggingItemId, isHorizontal]
+    [draggingItemId, isHorizontal]
   );
 
   const handleDropOnCard = useCallback(
     async (targetItem: ClipboardItem, e: React.DragEvent<HTMLDivElement>) => {
       e.preventDefault();
-      if (activePinboardId === null) return;
       const rawId = e.dataTransfer.getData(DRAG_MIME);
       const sourceId = rawId ? Number(rawId) : draggingItemId;
       const position = dropTarget?.position ?? 'before';
@@ -837,11 +896,13 @@ export function App() {
 
       setItems(nextItems);
       setSelectedIndex(finalIdx);
-      await reorderPinboardItems(
-        activePinboardId,
-        nextItems.map((i) => i.id)
-      );
-      showToast('已调整看板卡片顺序');
+      const orderedIds = nextItems.map((i) => i.id);
+      if (activePinboardId !== null) {
+        await reorderPinboardItems(activePinboardId, orderedIds);
+      } else {
+        await reorderHistoryItems(orderedIds);
+      }
+      showToast('已调整卡片位置');
     },
     [activePinboardId, draggingItemId, dropTarget, items, showToast]
   );
@@ -1018,6 +1079,12 @@ export function App() {
         return;
       }
 
+      if (!inInput && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'q' && items[selectedIndex]) {
+        e.preventDefault();
+        handleToggleStack(items[selectedIndex]);
+        return;
+      }
+
       if (!inInput && e.key === 'Delete' && items[selectedIndex]) {
         e.preventDefault();
         void handleDelete(items[selectedIndex].id);
@@ -1046,6 +1113,7 @@ export function App() {
     settings.quickLookShortcut,
     isHorizontal,
     handleCycleLayoutMode,
+    handleToggleStack,
     handlePaste,
     handleDelete,
     handleOpenQuickLook,
@@ -1279,12 +1347,16 @@ export function App() {
     </nav>
   );
 
-  const renderPasteStackPill = (compact = false) => {
-    if (stackIds.length === 0 && draggingItemId === null) return null;
-    return (
+  const renderPasteStackPill = (compact = false) => (
+    <div className="relative flex shrink-0 items-center gap-1">
       <button
         type="button"
-        onClick={handlePasteNextFromStack}
+        title={
+          stackItems.length > 0
+            ? `管理连续粘贴队列 (${stackItems.length} 条) · 也可拖拽卡片至此入队`
+            : '连续粘贴队列：点击打开管理 / 开启自动收集，或拖拽卡片至此入队'
+        }
+        onClick={() => setStackOpen((v) => !v)}
         onDragOver={(e) => {
           if (draggingItemId === null) return;
           e.preventDefault();
@@ -1293,20 +1365,75 @@ export function App() {
         onDragLeave={() => setDragOverStack(false)}
         onDrop={handleDropOnStack}
         className={[
-          'flex shrink-0 items-center gap-1.5 rounded-xl font-semibold transition-all',
-          compact ? 'px-2 py-1 text-[10.5px]' : 'px-2.5 py-1.5 text-[11px]',
+          'relative flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-xl transition-all',
+          compact && stackItems.length === 0 && draggingItemId === null && !stackAutoCollect
+            ? 'w-8'
+            : compact
+              ? 'px-2 text-[10.5px] font-semibold'
+              : 'px-2.5 text-[11px] font-semibold',
           dragOverStack
             ? 'scale-105 bg-emerald-500 text-white ring-2 ring-emerald-400'
-            : stackIds.length > 0
-              ? 'bg-blue-500 text-white shadow-sm hover:bg-blue-600'
-              : 'border border-dashed border-blue-400/70 bg-blue-500/10 text-blue-500 dark:text-blue-400',
+            : draggingItemId !== null
+              ? 'border border-dashed border-blue-400/70 bg-blue-500/10 text-blue-500 dark:text-blue-400'
+              : stackItems.length > 0 || stackOpen
+                ? 'bg-blue-500/15 text-blue-600 ring-1 ring-blue-500/35 dark:text-blue-400'
+                : stackAutoCollect
+                  ? 'bg-emerald-500/15 text-emerald-600 ring-1 ring-emerald-500/35 dark:text-emerald-400'
+                  : 'text-slate-500 hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10',
         ].join(' ')}
       >
-        <Layers className="h-3.5 w-3.5" />
-        {stackIds.length > 0 ? `粘贴下一条 (${stackIds.length})` : '拖入连续队列'}
+        <Layers className="h-3.5 w-3.5 shrink-0" />
+        {draggingItemId !== null ? (
+          <span>拖入队列</span>
+        ) : stackItems.length > 0 ? (
+          <span>{compact ? stackItems.length : `队列 (${stackItems.length})`}</span>
+        ) : stackAutoCollect ? (
+          <span>{compact ? '收集' : '自动收集'}</span>
+        ) : !compact ? (
+          <span className="hidden xl:inline">队列</span>
+        ) : null}
+        {stackAutoCollect && (
+          <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-zinc-900" />
+        )}
       </button>
-    );
-  };
+
+      {!compact && stackItems.length > 0 && (
+        <button
+          type="button"
+          title={`立即粘贴队列第 1 条 (${settings.pasteNextShortcut || 'Ctrl+Shift+V'})`}
+          onClick={() => void handlePasteNextFromStack()}
+          className="flex h-8 shrink-0 items-center gap-1 rounded-xl bg-blue-500 px-2.5 text-[11px] font-semibold text-white shadow-xs transition-colors hover:bg-blue-600"
+        >
+          <Play className="h-3 w-3 fill-current" />
+          <span>下一条</span>
+        </button>
+      )}
+
+      <PasteStackPopover
+        open={stackOpen}
+        items={stackItems}
+        autoCollect={stackAutoCollect}
+        pasteNextShortcut={settings.pasteNextShortcut}
+        onClose={() => setStackOpen(false)}
+        onToggleAutoCollect={() => {
+          setStackAutoCollect((v) => {
+            const next = !v;
+            showToast(next ? '已开启自动收集：后续 Ctrl+C 将自动入队' : '已关闭自动收集');
+            return next;
+          });
+        }}
+        onPasteNext={() => void handlePasteNextFromStack()}
+        onPasteItemAt={(idx) => void handlePasteStackAt(idx)}
+        onPasteMergedAll={() => void handlePasteMergedStack()}
+        onRemoveAt={(idx) =>
+          setStackItems((prev) => prev.filter((_, i) => i !== idx))
+        }
+        onReorder={handleReorderStack}
+        onReverse={handleReverseStack}
+        onClear={handleClearStack}
+      />
+    </div>
+  );
 
   const renderActionControls = (compact = false) => (
     <div className="flex shrink-0 items-center gap-1">
@@ -1425,13 +1552,13 @@ export function App() {
                   pinboards={pinboards}
                   isDragging={draggingItemId === item.id}
                   dropIndicator={dropTarget?.itemId === item.id ? dropTarget.position : null}
-                  canReorder={activePinboardId !== null}
+                  canReorder={true}
                   onSelect={() => setSelectedIndex(index)}
                   onPaste={(plain) => void handlePaste(item, plain)}
                   onQuickLook={() => handleOpenQuickLook(item)}
                   onDelete={() => void handleDelete(item.id)}
                   onTogglePinboard={(pid) => void handleTogglePinboard(item.id, pid)}
-                  onToggleStack={() => handleToggleStack(item.id)}
+                  onToggleStack={() => handleToggleStack(item)}
                   onDragStartCard={(e) => handleCardDragStart(item, e)}
                   onDragEndCard={handleCardDragEnd}
                   onDragOverCard={(e) => handleDragOverCard(item, e)}
@@ -1587,13 +1714,13 @@ export function App() {
                         pinboards={pinboards}
                         isDragging={draggingItemId === item.id}
                         dropIndicator={dropTarget?.itemId === item.id ? dropTarget.position : null}
-                        canReorder={activePinboardId !== null}
+                        canReorder={true}
                         onSelect={() => setSelectedIndex(index)}
                         onPaste={(plain) => void handlePaste(item, plain)}
                         onQuickLook={() => handleOpenQuickLook(item)}
                         onDelete={() => void handleDelete(item.id)}
                         onTogglePinboard={(pid) => void handleTogglePinboard(item.id, pid)}
-                        onToggleStack={() => handleToggleStack(item.id)}
+                        onToggleStack={() => handleToggleStack(item)}
                         onDragStartCard={(e) => handleCardDragStart(item, e)}
                         onDragEndCard={handleCardDragEnd}
                         onDragOverCard={(e) => handleDragOverCard(item, e)}
@@ -1620,10 +1747,9 @@ export function App() {
               <span>Enter 粘贴</span>
               <span>{settings.plainTextShortcut || 'Shift+Enter'} 纯文本</span>
               <span>{settings.quickLookShortcut || 'Space'} 预览</span>
+              <span>Q 队列</span>
               <span>Ctrl+L 切换模式</span>
-              <span className="hidden xl:inline">
-                {activePinboardId !== null ? '拖拽卡片可排序或跨看板归类' : '拖拽卡片到看板可快速收藏'}
-              </span>
+              <span className="hidden xl:inline">拖拽卡片可交换位置或归类看板</span>
             </div>
             <div>
               已加载 {items.length} 条 · DOM 仅渲染 {visibleCards.length} 张
@@ -1701,7 +1827,7 @@ export function App() {
               }
               onOpenUrl={() => selectedItem && void openExternalUrl(selectedItem.textContent)}
               onRevealFile={() => selectedItem && void revealInExplorer(selectedItem.textContent)}
-              onToggleStack={() => selectedItem && handleToggleStack(selectedItem.id)}
+              onToggleStack={() => selectedItem && handleToggleStack(selectedItem)}
               onTogglePinboard={(pid) =>
                 selectedItem && void handleTogglePinboard(selectedItem.id, pid)
               }
@@ -1957,7 +2083,7 @@ export function App() {
           onOpenUrl={() => void openExternalUrl(contextMenu.item.textContent)}
           onRevealFile={() => void revealInExplorer(contextMenu.item.textContent)}
           onTransformPaste={(kind) => void handleTransformPaste(contextMenu.item, kind)}
-          onToggleStack={() => handleToggleStack(contextMenu.item.id)}
+          onToggleStack={() => handleToggleStack(contextMenu.item)}
           onTogglePinboard={(pid) => void handleTogglePinboard(contextMenu.item.id, pid)}
           onDelete={() => void handleDelete(contextMenu.item.id)}
         />

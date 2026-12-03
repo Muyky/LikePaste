@@ -269,6 +269,19 @@ export async function toggleItemPinboard(itemId: number, pinboardId: number): Pr
   return updatedIds;
 }
 
+export async function reorderHistoryItems(orderedItemIds: number[]): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('reorder_history_items', { orderedItemIds });
+  }
+  const map = new Map(mockItems.map((it) => [it.id, it]));
+  const reordered = orderedItemIds
+    .map((id) => map.get(id))
+    .filter((it): it is ClipboardItem => Boolean(it));
+  const idSet = new Set(orderedItemIds);
+  const rest = mockItems.filter((it) => !idSet.has(it.id));
+  mockItems = [...reordered, ...rest];
+}
+
 export async function reorderPinboardItems(
   pinboardId: number,
   orderedItemIds: number[]
