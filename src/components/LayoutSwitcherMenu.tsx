@@ -75,7 +75,6 @@ interface LayoutSwitcherMenuProps {
 
 export const LayoutSwitcherMenu: React.FC<LayoutSwitcherMenuProps> = ({
   currentMode,
-  compact = false,
   onSelect,
 }) => {
   const [open, setOpen] = useState(false);
@@ -104,22 +103,16 @@ export const LayoutSwitcherMenu: React.FC<LayoutSwitcherMenuProps> = ({
     <div ref={rootRef} className="relative">
       <button
         type="button"
-        title="切换显示与排列模式 (Ctrl+L)"
+        title={`切换显示与排列模式 · 当前：${LAYOUT_MODE_OPTIONS.find((o) => o.id === currentMode)?.label ?? '默认'} (Ctrl+L)`}
         onClick={() => setOpen((v) => !v)}
         className={[
-          'flex h-8 items-center justify-center gap-1 rounded-xl transition-colors',
-          compact ? 'w-8' : 'px-2 text-[11px] font-medium',
+          'flex h-8 w-8 items-center justify-center rounded-xl transition-colors',
           open
             ? 'bg-blue-500/15 text-blue-500'
             : 'text-slate-500 hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10',
         ].join(' ')}
       >
         <CurrentIcon className="h-3.5 w-3.5 shrink-0" />
-        {!compact && (
-          <span className="hidden sm:inline">
-            {LAYOUT_MODE_OPTIONS.find((o) => o.id === currentMode)?.shortLabel ?? '布局'}
-          </span>
-        )}
       </button>
 
       {open && (

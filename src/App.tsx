@@ -1163,8 +1163,20 @@ export function App() {
       }
 
       const activeEl = document.activeElement;
-      const inInput =
-        activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement;
+      const inTextarea = activeEl instanceof HTMLTextAreaElement;
+      const inInput = activeEl instanceof HTMLInputElement || inTextarea;
+
+      if (inTextarea) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          activeEl.blur();
+        } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && items[selectedIndex]) {
+          e.preventDefault();
+          activeEl.blur();
+          void handlePaste(items[selectedIndex], e.shiftKey);
+        }
+        return;
+      }
 
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'l') {
         e.preventDefault();
@@ -2045,6 +2057,12 @@ export function App() {
                   isImage: selectedItem.contentType === 'image',
                 })
               }
+              onInlineSave={async (itemId, newText) => {
+                const target = items.find((it) => it.id === itemId);
+                if (!target) return;
+                const updated = await updateItemContent(itemId, target.alias ?? null, newText);
+                setItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
+              }}
               onOpenUrl={() => selectedItem && void openExternalUrl(selectedItem.textContent)}
               onRevealFile={() => selectedItem && void revealInExplorer(selectedItem.textContent)}
               onToggleStack={() => selectedItem && void handleToggleStack(selectedItem)}

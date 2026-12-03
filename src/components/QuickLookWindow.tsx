@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   ClipboardCopy,
@@ -20,6 +21,7 @@ import {
   pasteItem,
   resolveImageSrc,
   runItemOcr,
+  updateItemContent,
 } from '../lib/api';
 import { looksLikeMarkdown, MarkdownView } from './MarkdownView';
 import { QrCodeModal } from './QrCodeModal';
@@ -33,9 +35,61 @@ export const QuickLookWindow: React.FC = () => {
   const [ocrLoading, setOcrLoading] = useState(false);
   const [ocrError, setOcrError] = useState<string | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
+  const [draftText, setDraftText] = useState('');
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const saveTimerRef = useRef<number | null>(null);
+  const savedBadgeTimerRef = useRef<number | null>(null);
+  const itemRef = useRef<ClipboardItem | null>(null);
+  itemRef.current = item;
+
+  const isEditableText =
+    !!item &&
+    (item.contentType === 'text' || item.contentType === 'code' || item.contentType === 'link');
+
+  const flushSave = useCallback(async (targetItem: ClipboardItem, nextText: string) => {
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (nextText === targetItem.textContent) {
+      setSaveState('idle');
+      return targetItem;
+    }
+    setSaveState('saving');
+    try {
+      const updated = await updateItemContent(targetItem.id, targetItem.alias ?? null, nextText);
+      if (itemRef.current?.id === updated.id) {
+        setItem(updated);
+      }
+      setSaveState('saved');
+      if (savedBadgeTimerRef.current) window.clearTimeout(savedBadgeTimerRef.current);
+      savedBadgeTimerRef.current = window.setTimeout(() => setSaveState('idle'), 1600);
+      return updated;
+    } catch {
+      setSaveState('idle');
+      return targetItem;
+    }
+  }, []);
+
+  const handleDraftChange = (nextText: string) => {
+    setDraftText(nextText);
+    if (!item) return;
+    setSaveState('saving');
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    const snapshot = item;
+    saveTimerRef.current = window.setTimeout(() => {
+      void flushSave(snapshot, nextText);
+    }, 450);
+  };
 
   useEffect(() => {
     if (!item) return;
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    setDraftText(item.textContent);
+    setSaveState('idle');
     setRevealSensitive(false);
     setOcrError(null);
     setMdMode(
@@ -43,6 +97,13 @@ export const QuickLookWindow: React.FC = () => {
         looksLikeMarkdown(item.textContent)
     );
   }, [item?.id]);
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      if (savedBadgeTimerRef.current) window.clearTimeout(savedBadgeTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     const apply = (mode: ThemeMode) => {
@@ -80,6 +141,33 @@ export const QuickLookWindow: React.FC = () => {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const activeEl = document.activeElement as HTMLElement | null;
+      const inTextarea = activeEl?.tagName === 'TEXTAREA' || activeEl?.tagName === 'INPUT';
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && item && isEditableText) {
+        e.preventDefault();
+        void flushSave(item, draftText);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && item) {
+        e.preventDefault();
+        void (async () => {
+          const latest = isEditableText ? await flushSave(item, draftText) : item;
+          await pasteItem(latest, e.shiftKey, true);
+        })();
+        return;
+      }
+
+      if (inTextarea) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          if (item && isEditableText) void flushSave(item, draftText);
+          activeEl?.blur();
+        }
+        return;
+      }
+
       if (e.key === 'Escape' || e.key === ' ') {
         e.preventDefault();
         void closeQuickLook();
@@ -91,12 +179,15 @@ export const QuickLookWindow: React.FC = () => {
         void navigateQuickLook(1);
       } else if (e.key === 'Enter' && item) {
         e.preventDefault();
-        void pasteItem(item, e.shiftKey, true);
+        void (async () => {
+          const latest = isEditableText ? await flushSave(item, draftText) : item;
+          await pasteItem(latest, e.shiftKey, true);
+        })();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [item]);
+  }, [item, draftText, isEditableText, flushSave]);
 
   if (!item) {
     return (
@@ -132,8 +223,27 @@ export const QuickLookWindow: React.FC = () => {
             {item.sourceApp}
           </span>
           <span className="rounded-md bg-slate-900/6 px-2 py-0.5 text-[11px] text-slate-500 dark:bg-white/10 dark:text-slate-300">
-            {isImage ? item.previewTitle || 'PNG 图片' : `${item.charCount} 字符`}
+            {isImage ? item.previewTitle || 'PNG 图片' : `${isEditableText ? draftText.length : item.charCount} 字符`}
           </span>
+          {isEditableText && !mdMode && (
+            <span
+              className={[
+                'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-medium transition-colors',
+                saveState === 'saved'
+                  ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                  : saveState === 'saving'
+                    ? 'bg-blue-500/12 text-blue-600 dark:text-blue-400'
+                    : 'bg-slate-900/5 text-slate-400 dark:bg-white/8 dark:text-slate-400',
+              ].join(' ')}
+            >
+              {saveState === 'saved' && <Check className="h-3 w-3" />}
+              {saveState === 'saving'
+                ? '保存中...'
+                : saveState === 'saved'
+                  ? '已自动保存'
+                  : '支持实时编辑'}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-1">
           {!isImage && item.contentType !== 'files' && (
@@ -273,8 +383,21 @@ export const QuickLookWindow: React.FC = () => {
           </div>
         ) : mdMode ? (
           <div className="min-h-full rounded-xl bg-slate-900/[0.03] p-4 dark:bg-black/30">
-            <MarkdownView content={item.textContent} />
+            <MarkdownView content={draftText} />
           </div>
+        ) : isEditableText ? (
+          <textarea
+            value={draftText}
+            onChange={(e) => handleDraftChange(e.target.value)}
+            onBlur={() => {
+              if (item && draftText !== item.textContent) {
+                void flushSave(item, draftText);
+              }
+            }}
+            spellCheck={false}
+            placeholder="可直接在此实时编辑文本，修改将自动保存..."
+            className="shelf-scroll-y h-full min-h-[260px] w-full resize-none rounded-xl border border-transparent bg-slate-900/[0.04] p-4 font-mono text-[13.5px] leading-relaxed text-slate-800 outline-none transition-colors focus:border-blue-500/45 focus:bg-white/80 dark:bg-black/35 dark:text-slate-100 dark:focus:bg-black/50"
+          />
         ) : (
           <pre className="min-h-full whitespace-pre-wrap break-words rounded-xl bg-slate-900/[0.04] p-4 font-mono text-[13.5px] leading-relaxed text-slate-800 select-text dark:bg-black/35 dark:text-slate-100">
             {item.textContent}
@@ -310,14 +433,19 @@ export const QuickLookWindow: React.FC = () => {
             </button>
           </div>
           <span className="text-[11px] text-slate-400 dark:text-slate-500">
-            ← → 切换 · Space/Esc 关闭 · Enter 粘贴
+            ← → 切换 · Ctrl+S 保存 · Ctrl+Enter 粘贴 · Esc 退出
           </span>
         </div>
         <div className="flex items-center gap-2">
           {!isImage && (
             <button
               type="button"
-              onClick={() => void pasteItem(item, true, true)}
+              onClick={() =>
+                void (async () => {
+                  const latest = isEditableText ? await flushSave(item, draftText) : item;
+                  await pasteItem(latest, true, true);
+                })()
+              }
               className="flex items-center gap-1.5 rounded-lg border border-slate-900/10 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-900/5 dark:border-white/12 dark:text-slate-200 dark:hover:bg-white/10"
             >
               <FileText className="h-3.5 w-3.5" />
@@ -326,7 +454,12 @@ export const QuickLookWindow: React.FC = () => {
           )}
           <button
             type="button"
-            onClick={() => void pasteItem(item, false, true)}
+            onClick={() =>
+              void (async () => {
+                const latest = isEditableText ? await flushSave(item, draftText) : item;
+                await pasteItem(latest, false, true);
+              })()
+            }
             className="flex items-center gap-1.5 rounded-lg bg-blue-500 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-600"
           >
             <ClipboardCopy className="h-3.5 w-3.5" />

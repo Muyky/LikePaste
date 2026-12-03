@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Check,
   ClipboardCopy,
   Code2,
   Copy,
@@ -37,6 +38,7 @@ interface SpotlightPreviewPaneProps {
   onCopyOnly: () => void;
   onQuickLook: () => void;
   onEdit: () => void;
+  onInlineSave?: (itemId: number, newText: string) => Promise<void> | void;
   onOpenUrl: () => void;
   onRevealFile: () => void;
   onToggleStack: () => void;
@@ -57,6 +59,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
   onCopyOnly,
   onQuickLook,
   onEdit,
+  onInlineSave,
   onOpenUrl,
   onRevealFile,
   onToggleStack,
@@ -70,15 +73,55 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
   const [pinMenuOpen, setPinMenuOpen] = useState(false);
   const [mdMode, setMdMode] = useState(false);
   const [revealSensitive, setRevealSensitive] = useState(false);
+  const [draftText, setDraftText] = useState('');
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const saveTimerRef = useRef<number | null>(null);
+  const badgeTimerRef = useRef<number | null>(null);
+
+  const flushInlineSave = useCallback(
+    async (targetId: number, originalText: string, nextText: string) => {
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (!onInlineSave || nextText === originalText) {
+        setSaveState('idle');
+        return;
+      }
+      setSaveState('saving');
+      try {
+        await onInlineSave(targetId, nextText);
+        setSaveState('saved');
+        if (badgeTimerRef.current) window.clearTimeout(badgeTimerRef.current);
+        badgeTimerRef.current = window.setTimeout(() => setSaveState('idle'), 1500);
+      } catch {
+        setSaveState('idle');
+      }
+    },
+    [onInlineSave]
+  );
 
   useEffect(() => {
     if (!item) return;
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    setDraftText(item.textContent);
+    setSaveState('idle');
     setRevealSensitive(false);
     setMdMode(
       (item.contentType === 'text' || item.contentType === 'code') &&
         looksLikeMarkdown(item.textContent)
     );
   }, [item?.id]);
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      if (badgeTimerRef.current) window.clearTimeout(badgeTimerRef.current);
+    };
+  }, []);
 
   if (!item) {
     return (
@@ -95,7 +138,21 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
   const isColor = item.contentType === 'color';
   const isLink = item.contentType === 'link';
   const isFiles = item.contentType === 'files';
+  const isEditableText =
+    item.contentType === 'text' || item.contentType === 'code' || item.contentType === 'link';
   const title = getItemDisplayTitle(item);
+
+  const handleDraftChange = (nextText: string) => {
+    setDraftText(nextText);
+    if (!onInlineSave) return;
+    setSaveState('saving');
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    const id = item.id;
+    const orig = item.textContent;
+    saveTimerRef.current = window.setTimeout(() => {
+      void flushInlineSave(id, orig, nextText);
+    }, 450);
+  };
 
   return (
     <div
@@ -131,7 +188,15 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
             </div>
             <div className="truncate text-[10px] text-slate-400">
               {item.sourceApp} · {formatRelativeTime(item.updatedAt)} ·{' '}
-              {isImage ? item.previewTitle || '图片' : `${item.charCount} 字符`}
+              {isImage ? item.previewTitle || '图片' : `${isEditableText ? draftText.length : item.charCount} 字符`}
+              {isEditableText && !mdMode && saveState === 'saving' && (
+                <span className="ml-1.5 text-blue-500">· 保存中...</span>
+              )}
+              {isEditableText && !mdMode && saveState === 'saved' && (
+                <span className="ml-1.5 inline-flex items-center gap-0.5 text-emerald-500">
+                  · <Check className="inline h-2.5 w-2.5" /> 已保存
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -360,9 +425,20 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
                 打开链接
               </button>
             </div>
-            <pre className="whitespace-pre-wrap break-all rounded-xl bg-slate-900/[0.04] p-3 font-mono text-xs leading-relaxed text-slate-700 select-text dark:bg-black/30 dark:text-slate-200">
-              {item.textContent}
-            </pre>
+            <textarea
+              value={draftText}
+              onChange={(e) => handleDraftChange(e.target.value)}
+              onBlur={() => void flushInlineSave(item.id, item.textContent, draftText)}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                  e.preventDefault();
+                  void flushInlineSave(item.id, item.textContent, draftText);
+                }
+              }}
+              rows={4}
+              spellCheck={false}
+              className="shelf-scroll-y w-full resize-none rounded-xl border border-transparent bg-slate-900/[0.04] p-3 font-mono text-xs leading-relaxed text-slate-700 outline-none transition-colors focus:border-blue-500/45 focus:bg-white/80 dark:bg-black/30 dark:text-slate-200 dark:focus:bg-black/45"
+            />
           </div>
         ) : isFiles ? (
           <div className="space-y-2">
@@ -393,16 +469,38 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
           </div>
         ) : mdMode ? (
           <div className="min-h-full rounded-xl bg-slate-900/[0.03] p-3 dark:bg-black/25">
-            <MarkdownView content={item.textContent} />
+            <MarkdownView content={draftText} />
           </div>
         ) : item.contentType === 'code' ? (
-          <pre className="min-h-full whitespace-pre-wrap break-words rounded-xl bg-slate-900/[0.04] p-3 font-mono text-[12px] leading-relaxed text-slate-800 select-text dark:bg-black/35 dark:text-slate-100">
-            {item.textContent}
-          </pre>
+          <textarea
+            value={draftText}
+            onChange={(e) => handleDraftChange(e.target.value)}
+            onBlur={() => void flushInlineSave(item.id, item.textContent, draftText)}
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                e.preventDefault();
+                void flushInlineSave(item.id, item.textContent, draftText);
+              }
+            }}
+            spellCheck={false}
+            placeholder="点击此处可直接实时编辑代码，自动保存..."
+            className="shelf-scroll-y h-full min-h-[220px] w-full resize-none rounded-xl border border-transparent bg-slate-900/[0.04] p-3 font-mono text-[12px] leading-relaxed text-slate-800 outline-none transition-colors focus:border-blue-500/45 focus:bg-white/80 dark:bg-black/35 dark:text-slate-100 dark:focus:bg-black/50"
+          />
         ) : (
-          <div className="min-h-full whitespace-pre-wrap break-words rounded-xl bg-slate-900/[0.03] p-3 text-[13px] leading-relaxed text-slate-800 select-text dark:bg-black/25 dark:text-slate-100">
-            {item.textContent}
-          </div>
+          <textarea
+            value={draftText}
+            onChange={(e) => handleDraftChange(e.target.value)}
+            onBlur={() => void flushInlineSave(item.id, item.textContent, draftText)}
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                e.preventDefault();
+                void flushInlineSave(item.id, item.textContent, draftText);
+              }
+            }}
+            spellCheck={false}
+            placeholder="点击此处可直接实时编辑文本，自动保存..."
+            className="shelf-scroll-y h-full min-h-[220px] w-full resize-none rounded-xl border border-transparent bg-slate-900/[0.03] p-3 text-[13px] leading-relaxed text-slate-800 outline-none transition-colors focus:border-blue-500/45 focus:bg-white/80 dark:bg-black/25 dark:text-slate-100 dark:focus:bg-black/45"
+          />
         )}
       </div>
 

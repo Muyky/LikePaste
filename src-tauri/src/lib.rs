@@ -622,12 +622,20 @@ fn list_items(
 
 #[tauri::command]
 fn update_item_content(
+    app: AppHandle,
     state: State<AppState>,
     id: i64,
     alias: Option<String>,
     text_content: Option<String>,
 ) -> Result<ClipboardItem, String> {
-    state.db.update_item_content(id, alias, text_content)
+    let updated = state.db.update_item_content(id, alias, text_content)?;
+    if let Ok(mut guard) = state.quicklook_item.lock() {
+        if guard.as_ref().map(|it| it.id) == Some(updated.id) {
+            *guard = Some(updated.clone());
+        }
+    }
+    let _ = app.emit("clipboard-updated", &updated);
+    Ok(updated)
 }
 
 #[tauri::command]
