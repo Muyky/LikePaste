@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AppWindow,
+  BarChart3,
   Bell,
   Check,
   Download,
@@ -45,6 +46,7 @@ import { LAYOUT_MODE_OPTIONS } from '../lib/layouts';
 import { playCopySound } from '../lib/sound';
 import { LayoutMiniPreview } from './LayoutSwitcherMenu';
 import { ShortcutInput } from './ShortcutInput';
+import { StatsContent } from './StatsModal';
 import type {
   AppSettings,
   ContentType,
@@ -56,7 +58,7 @@ import type {
   ThemeMode,
 } from '../types';
 
-type TabId = 'general' | 'layout' | 'rules' | 'shortcuts' | 'privacy';
+type TabId = 'general' | 'layout' | 'rules' | 'shortcuts' | 'privacy' | 'stats';
 
 const SIZE_PRESETS = [
   {
@@ -293,7 +295,7 @@ export const SettingsWindow: React.FC = () => {
       </header>
 
       {/* Segmented Navigation Tabs */}
-      <div className="flex shrink-0 items-center gap-1 border-b border-slate-900/8 px-4 py-2.5 dark:border-white/10">
+      <div className="shelf-scroll flex shrink-0 items-center gap-1 overflow-x-auto border-b border-slate-900/8 px-4 py-2.5 dark:border-white/10">
         {(
           [
             { id: 'general', label: '通用与外观', Icon: Sliders },
@@ -301,6 +303,7 @@ export const SettingsWindow: React.FC = () => {
             { id: 'rules', label: '智能规则', Icon: Sparkles },
             { id: 'shortcuts', label: '快捷键', Icon: Keyboard },
             { id: 'privacy', label: '隐私与存储', Icon: Shield },
+            { id: 'stats', label: '数据统计', Icon: BarChart3 },
           ] as const
         ).map(({ id, label, Icon }) => (
           <button
@@ -308,7 +311,7 @@ export const SettingsWindow: React.FC = () => {
             type="button"
             onClick={() => setTab(id)}
             className={[
-              'flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition-colors',
+              'flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors',
               tab === id
                 ? 'bg-blue-500 text-white shadow-xs'
                 : 'text-slate-600 hover:bg-slate-900/6 dark:text-slate-300 dark:hover:bg-white/10',
@@ -1730,6 +1733,20 @@ export const SettingsWindow: React.FC = () => {
                 立即清空
               </button>
             </div>
+          </div>
+        )}
+
+        {tab === 'stats' && (
+          <div className="space-y-3">
+            <div>
+              <div className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                剪贴板使用统计
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                统计仅基于本地 SQLite 历史记录实时汇总，完全离线不上传。
+              </div>
+            </div>
+            <StatsContent active={tab === 'stats'} />
           </div>
         )}
       </main>

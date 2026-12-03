@@ -2,11 +2,9 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import {
   ArrowLeft,
   ArrowRight,
-  BarChart3,
   Check,
   Layers,
   ListChecks,
-  Moon,
   NotebookPen,
   Pause,
   Pencil,
@@ -15,7 +13,6 @@ import {
   Plus,
   Search,
   Settings,
-  Sun,
   Trash2,
   X,
 } from 'lucide-react';
@@ -94,7 +91,6 @@ import { QuickLookModal } from './components/QuickLookModal';
 import { SettingsModal } from './components/SettingsModal';
 import { matchesShortcut } from './components/ShortcutInput';
 import { SpotlightPreviewPane } from './components/SpotlightPreviewPane';
-import { StatsModal } from './components/StatsModal';
 import type {
   AppSettings,
   ClipboardItem,
@@ -185,7 +181,6 @@ export function App() {
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [batchPinMenuOpen, setBatchPinMenuOpen] = useState(false);
   const [qrText, setQrText] = useState<string | null>(null);
-  const [statsOpen, setStatsOpen] = useState(false);
   const [scratchpadAutoCollect, setScratchpadAutoCollect] = useState(false);
   const [quickLookItem, setQuickLookItem] = useState<ClipboardItem | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; item: ClipboardItem } | null>(null);
@@ -451,7 +446,6 @@ export function App() {
       setAddingBoard(false);
       setStackOpen(false);
       setQrText(null);
-      setStatsOpen(false);
       setSelectedIds([]);
       setBatchPinMenuOpen(false);
       setItems((prev) => (prev.length > PAGE_SIZE ? prev.slice(0, PAGE_SIZE) : prev));
@@ -1127,12 +1121,6 @@ export function App() {
     showToast(nextKeepOpen ? '已常驻钉住窗口（失焦不隐藏）' : '已取消钉住（失焦自动隐藏）');
   }, [settings.keepOpen, showToast]);
 
-  const handleToggleThemeQuick = async () => {
-    const isCurrentlyDark = document.documentElement.classList.contains('dark');
-    const nextTheme: ThemeMode = isCurrentlyDark ? 'light' : 'dark';
-    await handleSaveSettings({ ...settings, theme: nextTheme });
-  };
-
   const handleTogglePause = async () => {
     const next = { ...settings, paused: !settings.paused };
     await handleSaveSettings(next);
@@ -1367,8 +1355,8 @@ export function App() {
   const renderTypeFilters = (compact = false) => (
     <div
       className={[
-        'items-center rounded-xl bg-slate-900/[0.05] p-0.5 dark:bg-white/[0.06]',
-        compact ? 'flex shrink-0 overflow-x-auto' : 'hidden lg:flex',
+        'shelf-scroll items-center rounded-xl bg-slate-900/[0.05] p-0.5 dark:bg-white/[0.06]',
+        compact ? 'flex min-w-0 overflow-x-auto' : 'hidden md:flex',
       ].join(' ')}
     >
       {TYPE_FILTERS.map((f) => (
@@ -1567,9 +1555,10 @@ export function App() {
         }}
         onDrop={(e) => void handleDropOnStack(e)}
         className={[
-          'relative flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-xl transition-all',
+          'relative flex shrink-0 items-center justify-center gap-1.5 rounded-xl transition-all',
+          compact ? 'h-7' : 'h-8',
           compact && stackItems.length === 0 && draggingItemId === null && !stackAutoCollect
-            ? 'w-8'
+            ? 'w-7'
             : compact
               ? 'px-2 text-[10.5px] font-semibold'
               : 'px-2.5 text-[11px] font-semibold',
@@ -1637,10 +1626,57 @@ export function App() {
     </div>
   );
 
-  const renderActionControls = (compact = false) => (
-    <div className="flex shrink-0 items-center gap-1">
-      {!compact && renderPasteStackPill(false)}
+  const renderScratchpadButton = (compact = false) => (
+    <button
+      type="button"
+      title={
+        scratchpadAutoCollect
+          ? '临时收集箱笔记（自动摘录已开启）'
+          : '打开临时收集箱笔记（Markdown 摘录与导出）'
+      }
+      onClick={() => void toggleScratchpadWindow()}
+      className={[
+        'relative flex shrink-0 items-center justify-center rounded-xl transition-colors',
+        compact ? 'h-7 w-7' : 'h-8 w-8',
+        scratchpadAutoCollect
+          ? 'bg-emerald-500/15 text-emerald-600 ring-1 ring-emerald-500/35 dark:text-emerald-400'
+          : 'text-slate-500 hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10',
+      ].join(' ')}
+    >
+      <NotebookPen className="h-3.5 w-3.5" />
+      {scratchpadAutoCollect && (
+        <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-zinc-900" />
+      )}
+    </button>
+  );
 
+  const renderPauseButton = (compact = false) => (
+    <button
+      type="button"
+      title={settings.paused ? '已暂停监听，点击恢复' : '暂停剪贴板监听'}
+      onClick={handleTogglePause}
+      className={[
+        'flex shrink-0 items-center justify-center rounded-xl transition-colors',
+        compact ? 'h-7 w-7' : 'h-8 w-8',
+        settings.paused
+          ? 'bg-amber-500/15 text-amber-500 ring-1 ring-amber-500/35'
+          : 'text-slate-500 hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10',
+      ].join(' ')}
+    >
+      {settings.paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+    </button>
+  );
+
+  const renderQuickTools = (compact = false) => (
+    <div className="flex shrink-0 items-center gap-1">
+      {renderPasteStackPill(compact)}
+      {renderScratchpadButton(compact)}
+      {renderPauseButton(compact)}
+    </div>
+  );
+
+  const renderWindowControls = (compact = false) => (
+    <div className="flex shrink-0 items-center gap-1">
       <LayoutSwitcherMenu
         currentMode={layoutMode}
         compact={compact}
@@ -1671,71 +1707,9 @@ export function App() {
         />
       </button>
 
-      {!compact && (
-        <button
-          type="button"
-          title={settings.paused ? '已暂停监听，点击恢复' : '暂停剪贴板监听'}
-          onClick={handleTogglePause}
-          className={[
-            'flex h-8 w-8 items-center justify-center rounded-xl transition-colors',
-            settings.paused
-              ? 'bg-amber-500/15 text-amber-500'
-              : 'text-slate-500 hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10',
-          ].join(' ')}
-        >
-          {settings.paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-        </button>
-      )}
-
-      {!compact && (
-        <button
-          type="button"
-          title={
-            scratchpadAutoCollect
-              ? '临时收集箱笔记（自动摘录已开启）'
-              : '打开临时收集箱笔记（Markdown 摘录与导出）'
-          }
-          onClick={() => void toggleScratchpadWindow()}
-          className={[
-            'relative flex h-8 w-8 items-center justify-center rounded-xl transition-colors',
-            scratchpadAutoCollect
-              ? 'bg-emerald-500/15 text-emerald-600 ring-1 ring-emerald-500/35 dark:text-emerald-400'
-              : 'text-slate-500 hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10',
-          ].join(' ')}
-        >
-          <NotebookPen className="h-3.5 w-3.5" />
-          {scratchpadAutoCollect && (
-            <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-zinc-900" />
-          )}
-        </button>
-      )}
-
-      {!compact && (
-        <button
-          type="button"
-          title="剪贴板数据统计"
-          onClick={() => setStatsOpen(true)}
-          className="flex h-8 w-8 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10"
-        >
-          <BarChart3 className="h-3.5 w-3.5" />
-        </button>
-      )}
-
-      {!compact && (
-        <button
-          type="button"
-          title="切换浅色 / 暗黑模式"
-          onClick={handleToggleThemeQuick}
-          className="flex h-8 w-8 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10"
-        >
-          <Sun className="hidden h-4 w-4 dark:block" />
-          <Moon className="block h-4 w-4 dark:hidden" />
-        </button>
-      )}
-
       <button
         type="button"
-        title="偏好设置"
+        title="偏好设置（主题 / 统计 / 智能规则 / 清理策略）"
         onClick={() => {
           if (inTauri) {
             void openSettings();
@@ -1747,6 +1721,14 @@ export function App() {
       >
         <Settings className="h-4 w-4" />
       </button>
+    </div>
+  );
+
+  const renderActionControls = (compact = false) => (
+    <div className="flex shrink-0 items-center gap-1">
+      {renderQuickTools(compact)}
+      <span className="mx-0.5 h-4 w-px bg-slate-900/10 dark:bg-white/12" />
+      {renderWindowControls(compact)}
     </div>
   );
 
@@ -2004,14 +1986,14 @@ export function App() {
           <header className="shrink-0 space-y-2 border-b border-slate-900/8 px-3 pt-2.5 pb-2 dark:border-white/10">
             <div className="flex items-center gap-2">
               {renderSearchBox(true)}
-              {renderActionControls(true)}
+              {renderWindowControls(true)}
             </div>
             <div className="flex items-center justify-between gap-2">
               {renderPinboardNav(true)}
             </div>
             <div className="flex items-center justify-between gap-2">
               {renderTypeFilters(true)}
-              {renderPasteStackPill(true)}
+              {renderQuickTools(true)}
             </div>
           </header>
 
@@ -2029,16 +2011,14 @@ export function App() {
       {/* MODE 3: Center Spotlight Dual-Pane */}
       {layoutMode === 'center-spotlight' && (
         <>
-          <header className="flex h-[50px] shrink-0 items-center justify-between gap-2.5 border-b border-slate-900/8 px-3.5 dark:border-white/10">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              {renderSearchBox(true)}
-              {renderTypeFilters(true)}
-            </div>
-            {renderActionControls(false)}
+          <header className="flex h-[48px] shrink-0 items-center justify-between gap-2.5 border-b border-slate-900/8 px-3.5 dark:border-white/10">
+            {renderSearchBox(true)}
+            {renderActionControls(true)}
           </header>
 
-          <div className="flex h-[36px] shrink-0 items-center justify-between gap-2 border-b border-slate-900/8 px-3.5 dark:border-white/10">
-            {renderPinboardNav(true)}
+          <div className="flex h-[38px] shrink-0 items-center justify-between gap-2 border-b border-slate-900/8 px-3.5 dark:border-white/10">
+            <div className="min-w-0 flex-1">{renderPinboardNav(true)}</div>
+            {renderTypeFilters(true)}
           </div>
 
           <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -2095,11 +2075,14 @@ export function App() {
           <header className="shrink-0 space-y-1.5 border-b border-slate-900/8 px-2.5 pt-2.5 pb-2 dark:border-white/10">
             <div className="flex items-center gap-1.5">
               {renderSearchBox(true)}
-              {renderActionControls(true)}
+              {renderWindowControls(true)}
             </div>
             <div className="flex items-center justify-between gap-1.5">
-              {renderPinboardNav(true)}
-              {renderPasteStackPill(true)}
+              <div className="min-w-0 flex-1">{renderPinboardNav(true)}</div>
+              {renderQuickTools(true)}
+            </div>
+            <div className="flex items-center">
+              {renderTypeFilters(true)}
             </div>
           </header>
 
@@ -2456,9 +2439,6 @@ export function App() {
 
       {/* QR Code Modal */}
       <QrCodeModal text={qrText} onClose={() => setQrText(null)} />
-
-      {/* Clipboard Stats Modal */}
-      <StatsModal open={statsOpen} onClose={() => setStatsOpen(false)} />
 
       {/* Settings Modal */}
       <SettingsModal
