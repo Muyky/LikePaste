@@ -4,6 +4,7 @@
 
 @layer base {
   :root {
+    color-scheme: light;
     --shelf-bg: rgba(242, 244, 248, 0.84);
     --shelf-border: rgba(15, 23, 42, 0.08);
     --card-bg: rgba(255, 255, 255, 0.94);
@@ -12,6 +13,7 @@
   }
 
   .dark {
+    color-scheme: dark;
     --shelf-bg: rgba(20, 21, 26, 0.84);
     --shelf-border: rgba(255, 255, 255, 0.09);
     --card-bg: rgba(34, 36, 44, 0.92);
@@ -31,29 +33,35 @@
   }
 }
 
-/* macOS-inspired subtle horizontal & vertical scrollbars */
-.shelf-scroll::-webkit-scrollbar {
+/* macOS-inspired subtle theme-aware scrollbars across all panels & menus */
+*::-webkit-scrollbar {
+  width: 6px;
   height: 6px;
 }
 
-.shelf-scroll-y::-webkit-scrollbar {
-  width: 6px;
-}
-
-.shelf-scroll::-webkit-scrollbar-track,
-.shelf-scroll-y::-webkit-scrollbar-track {
+*::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.shelf-scroll::-webkit-scrollbar-thumb,
-.shelf-scroll-y::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.28);
+*::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.28);
   border-radius: 9999px;
 }
 
-.shelf-scroll::-webkit-scrollbar-thumb:hover,
-.shelf-scroll-y::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.48);
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.48);
+}
+
+.dark *::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.dark *::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.30);
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 /* Directional GPU-composited entrance animations for all 4 layout modes */

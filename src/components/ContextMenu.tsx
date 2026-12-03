@@ -1,7 +1,8 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Ban,
   Check,
+  ChevronRight,
   ClipboardCopy,
   Copy,
   ExternalLink,
@@ -14,6 +15,7 @@ import {
   Pin,
   QrCode,
   ScanText,
+  Shield,
   Sparkles,
   Star,
   Trash2,
@@ -46,6 +48,8 @@ interface ContextMenuProps {
   onDelete: () => void;
 }
 
+type ExpandedSection = 'pinboard' | 'transform' | 'privacy' | null;
+
 export const ContextMenu: React.FC<ContextMenuProps> = ({
   x,
   y,
@@ -70,6 +74,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onDelete,
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState<ExpandedSection>(null);
 
   useEffect(() => {
     const onMouseDown = (e: MouseEvent) => {
@@ -93,11 +98,13 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   const isFiles = item.contentType === 'files';
   const isTextLike = item.contentType === 'text' || item.contentType === 'code';
 
-  const menuWidth = 228;
-  const extraHeight = (isTextLike ? 52 : 0) + (isLink || isFiles ? 30 : 0);
-  const estHeight = 278 + extraHeight + Math.min(pinboards.length, 3) * 26;
+  const menuWidth = 224;
+  const estHeight = 264;
   const left = Math.max(8, Math.min(x, window.innerWidth - menuWidth - 8));
   const top = Math.max(8, Math.min(y, window.innerHeight - estHeight - 8));
+
+  const toggleSection = (sec: ExpandedSection) =>
+    setExpanded((prev) => (prev === sec ? null : sec));
 
   return (
     <div
@@ -105,8 +112,103 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       style={{ left, top, width: menuWidth }}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
-      className="fixed z-50 max-h-[calc(100vh-16px)] overflow-y-auto rounded-xl border border-slate-900/12 bg-white/96 p-1.5 text-xs text-slate-700 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/96 dark:text-slate-200"
+      className="animate-menu-pop shelf-scroll-y fixed z-50 max-h-[calc(100vh-16px)] overflow-y-auto rounded-xl border border-slate-900/12 bg-white/96 p-1.5 text-xs text-slate-700 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/96 dark:text-slate-200"
     >
+      {/* Top Compact Icon Action Strip */}
+      <div className="mb-1 grid grid-cols-5 gap-1 rounded-lg bg-slate-900/[0.04] p-1 dark:bg-white/[0.05]">
+        <button
+          type="button"
+          title="仅复制到剪贴板"
+          onClick={() => {
+            onCopyOnly();
+            onClose();
+          }}
+          className="flex flex-col items-center justify-center gap-0.5 rounded-md py-1 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/12 dark:hover:text-white"
+        >
+          <Copy className="h-3.5 w-3.5" />
+          <span className="text-[9.5px]">复制</span>
+        </button>
+
+        <button
+          type="button"
+          title={item.isFavorite ? '取消星标置顶 (F)' : '星标置顶 (F)'}
+          onClick={() => {
+            onToggleFavorite();
+            onClose();
+          }}
+          className={[
+            'flex flex-col items-center justify-center gap-0.5 rounded-md py-1 transition-colors',
+            item.isFavorite
+              ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+              : 'text-slate-600 hover:bg-white hover:text-amber-600 dark:text-slate-300 dark:hover:bg-white/12',
+          ].join(' ')}
+        >
+          <Star className={`h-3.5 w-3.5 ${item.isFavorite ? 'fill-current' : ''}`} />
+          <span className="text-[9.5px]">{item.isFavorite ? '已星标' : '星标'}</span>
+        </button>
+
+        <button
+          type="button"
+          title={inStack ? '移出连续粘贴队列 (Q)' : '加入连续粘贴队列 (Q)'}
+          onClick={() => {
+            onToggleStack();
+            onClose();
+          }}
+          className={[
+            'flex flex-col items-center justify-center gap-0.5 rounded-md py-1 transition-colors',
+            inStack
+              ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
+              : 'text-slate-600 hover:bg-white hover:text-blue-600 dark:text-slate-300 dark:hover:bg-white/12',
+          ].join(' ')}
+        >
+          <Layers className="h-3.5 w-3.5" />
+          <span className="text-[9.5px]">{inStack ? '已入队' : '队列'}</span>
+        </button>
+
+        <button
+          type="button"
+          title={isImage ? '编辑图片别名' : '编辑别名与内容'}
+          onClick={() => {
+            onEdit();
+            onClose();
+          }}
+          className="flex flex-col items-center justify-center gap-0.5 rounded-md py-1 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/12 dark:hover:text-white"
+        >
+          <Pencil className="h-3.5 w-3.5" />
+          <span className="text-[9.5px]">编辑</span>
+        </button>
+
+        {isImage ? (
+          <button
+            type="button"
+            title="离线 OCR 提取图中文字"
+            onClick={() => {
+              onRunOcr();
+              onClose();
+            }}
+            className="flex flex-col items-center justify-center gap-0.5 rounded-md py-1 text-violet-600 transition-colors hover:bg-violet-500/15 dark:text-violet-400"
+          >
+            <ScanText className="h-3.5 w-3.5" />
+            <span className="text-[9.5px]">OCR</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={isFiles}
+            title="生成二维码（手机扫码）"
+            onClick={() => {
+              onShowQr();
+              onClose();
+            }}
+            className="flex flex-col items-center justify-center gap-0.5 rounded-md py-1 text-slate-600 transition-colors hover:bg-white hover:text-blue-600 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-white/12"
+          >
+            <QrCode className="h-3.5 w-3.5" />
+            <span className="text-[9.5px]">二维码</span>
+          </button>
+        )}
+      </div>
+
+      {/* Primary Actions */}
       <button
         type="button"
         onClick={() => {
@@ -132,24 +234,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition-colors hover:bg-blue-500 hover:text-white"
         >
           <span className="flex items-center gap-2">
-            <FileText className="h-3.5 w-3.5" />
+            <FileText className="h-3.5 w-3.5 opacity-80" />
             纯文本粘贴
           </span>
           <span className="text-[10px] opacity-65">Shift+↵</span>
         </button>
       )}
-
-      <button
-        type="button"
-        onClick={() => {
-          onCopyOnly();
-          onClose();
-        }}
-        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
-      >
-        <Copy className="h-3.5 w-3.5 opacity-75" />
-        仅复制到剪贴板
-      </button>
 
       <button
         type="button"
@@ -164,18 +254,6 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           独立大窗预览
         </span>
         <span className="text-[10px] opacity-55">Space</span>
-      </button>
-
-      <button
-        type="button"
-        onClick={() => {
-          onEdit();
-          onClose();
-        }}
-        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
-      >
-        <Pencil className="h-3.5 w-3.5 opacity-75" />
-        {isImage ? '编辑卡片别名' : '编辑别名与内容'}
       </button>
 
       {isLink && (
@@ -206,153 +284,151 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         </button>
       )}
 
-      {isTextLike && (
-        <>
-          <div className="my-1 border-t border-slate-900/8 dark:border-white/10" />
-          <div className="flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-medium text-slate-400">
-            <Sparkles className="h-3 w-3" />
-            快捷转换并粘贴
-          </div>
-          <div className="grid grid-cols-2 gap-1 px-1 py-0.5">
-            {(
-              [
-                { id: 'single-line', label: '去换行合并' },
-                { id: 'json-pretty', label: 'JSON格式化' },
-                { id: 'uppercase', label: '全转大写' },
-                { id: 'lowercase', label: '全转小写' },
-              ] as const
-            ).map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => {
-                  onTransformPaste(t.id);
-                  onClose();
-                }}
-                className="rounded-md bg-slate-900/[0.04] px-2 py-1 text-[11px] transition-colors hover:bg-blue-500 hover:text-white dark:bg-white/[0.06]"
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-
+      {/* Collapsible Submenus (keeps default menu ultra-clean & zero-scroll) */}
       <div className="my-1 border-t border-slate-900/8 dark:border-white/10" />
-      <button
-        type="button"
-        onClick={() => {
-          onToggleFavorite();
-          onClose();
-        }}
-        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition-colors hover:bg-amber-500/12 hover:text-amber-600 dark:hover:text-amber-400"
-      >
-        <span className="flex items-center gap-2">
-          <Star className={`h-3.5 w-3.5 ${item.isFavorite ? 'fill-amber-400 text-amber-400' : 'opacity-75'}`} />
-          {item.isFavorite ? '取消星标置顶' : '星标置顶'}
-        </span>
-        <span className="text-[10px] opacity-55">F</span>
-      </button>
-
-      {isImage && (
-        <button
-          type="button"
-          onClick={() => {
-            onRunOcr();
-            onClose();
-          }}
-          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-violet-600 transition-colors hover:bg-violet-500/12 dark:text-violet-400"
-        >
-          <ScanText className="h-3.5 w-3.5" />
-          提取图中文字 (离线 OCR)
-        </button>
-      )}
-
-      {!isImage && !isFiles && (
-        <button
-          type="button"
-          onClick={() => {
-            onShowQr();
-            onClose();
-          }}
-          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
-        >
-          <QrCode className="h-3.5 w-3.5 opacity-75" />
-          生成二维码（传手机）
-        </button>
-      )}
-
-      <button
-        type="button"
-        onClick={() => {
-          onToggleSensitive();
-          onClose();
-        }}
-        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
-      >
-        <Lock className="h-3.5 w-3.5 opacity-75" />
-        {item.isSensitive ? '取消敏感脱敏保护' : '标记敏感脱敏 (60s自毁)'}
-      </button>
-
-      <button
-        type="button"
-        onClick={() => {
-          onToggleStack();
-          onClose();
-        }}
-        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
-      >
-        <Layers className="h-3.5 w-3.5 opacity-75" />
-        {inStack ? '移出连续粘贴队列' : '加入连续粘贴队列'}
-      </button>
 
       {pinboards.length > 0 && (
-        <>
-          <div className="my-1 border-t border-slate-900/8 dark:border-white/10" />
-          <div className="flex items-center gap-1.5 px-2.5 py-0.5 text-[10px] font-medium text-slate-400">
-            <Pin className="h-3 w-3" />
-            归类到固定看板
-          </div>
-          <div className="max-h-24 overflow-y-auto">
-            {pinboards.map((pb) => {
-              const pinned = item.pinboardIds.includes(pb.id);
-              return (
-                <button
-                  key={pb.id}
-                  type="button"
-                  onClick={() => {
-                    onTogglePinboard(pb.id);
-                    onClose();
-                  }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1 transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
-                >
-                  <span className="flex items-center gap-2 truncate">
-                    <span
-                      style={{ backgroundColor: pb.color }}
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
-                    />
-                    <span className="truncate">{pb.name}</span>
-                  </span>
-                  {pinned && <Check className="h-3.5 w-3.5 text-blue-500" />}
-                </button>
-              );
-            })}
-          </div>
-        </>
+        <div>
+          <button
+            type="button"
+            onClick={() => toggleSection('pinboard')}
+            className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
+          >
+            <span className="flex items-center gap-2">
+              <Pin className="h-3.5 w-3.5 opacity-75" />
+              归类到看板
+              {item.pinboardIds.length > 0 && (
+                <span className="rounded bg-blue-500/15 px-1 text-[9.5px] font-semibold text-blue-500">
+                  {item.pinboardIds.length}
+                </span>
+              )}
+            </span>
+            <ChevronRight
+              className={`h-3.5 w-3.5 opacity-55 transition-transform ${
+                expanded === 'pinboard' ? 'rotate-90' : ''
+              }`}
+            />
+          </button>
+          {expanded === 'pinboard' && (
+            <div className="shelf-scroll-y mt-0.5 mb-1 max-h-28 space-y-0.5 overflow-y-auto rounded-lg bg-slate-900/[0.03] p-1 dark:bg-white/[0.04]">
+              {pinboards.map((pb) => {
+                const pinned = item.pinboardIds.includes(pb.id);
+                return (
+                  <button
+                    key={pb.id}
+                    type="button"
+                    onClick={() => {
+                      onTogglePinboard(pb.id);
+                      onClose();
+                    }}
+                    className="flex w-full items-center justify-between rounded-md px-2 py-1 transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
+                  >
+                    <span className="flex items-center gap-2 truncate">
+                      <span
+                        style={{ backgroundColor: pb.color }}
+                        className="h-2 w-2 shrink-0 rounded-full"
+                      />
+                      <span className="truncate">{pb.name}</span>
+                    </span>
+                    {pinned && <Check className="h-3.5 w-3.5 text-blue-500" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       )}
 
+      {isTextLike && (
+        <div>
+          <button
+            type="button"
+            onClick={() => toggleSection('transform')}
+            className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
+          >
+            <span className="flex items-center gap-2">
+              <Sparkles className="h-3.5 w-3.5 opacity-75" />
+              文本转换并粘贴
+            </span>
+            <ChevronRight
+              className={`h-3.5 w-3.5 opacity-55 transition-transform ${
+                expanded === 'transform' ? 'rotate-90' : ''
+              }`}
+            />
+          </button>
+          {expanded === 'transform' && (
+            <div className="mt-0.5 mb-1 grid grid-cols-2 gap-1 rounded-lg bg-slate-900/[0.03] p-1 dark:bg-white/[0.04]">
+              {(
+                [
+                  { id: 'single-line', label: '去换行合并' },
+                  { id: 'json-pretty', label: 'JSON格式化' },
+                  { id: 'uppercase', label: '全转大写' },
+                  { id: 'lowercase', label: '全转小写' },
+                ] as const
+              ).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    onTransformPaste(t.id);
+                    onClose();
+                  }}
+                  className="rounded-md bg-white/80 px-2 py-1 text-[11px] transition-colors hover:bg-blue-500 hover:text-white dark:bg-white/[0.06]"
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div>
+        <button
+          type="button"
+          onClick={() => toggleSection('privacy')}
+          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
+        >
+          <span className="flex items-center gap-2">
+            <Shield className="h-3.5 w-3.5 opacity-75" />
+            隐私与屏蔽
+          </span>
+          <ChevronRight
+            className={`h-3.5 w-3.5 opacity-55 transition-transform ${
+              expanded === 'privacy' ? 'rotate-90' : ''
+            }`}
+          />
+        </button>
+        {expanded === 'privacy' && (
+          <div className="mt-0.5 mb-1 space-y-0.5 rounded-lg bg-slate-900/[0.03] p-1 dark:bg-white/[0.04]">
+            <button
+              type="button"
+              onClick={() => {
+                onToggleSensitive();
+                onClose();
+              }}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-[11px] transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
+            >
+              <Lock className="h-3 w-3 opacity-80" />
+              {item.isSensitive ? '取消敏感脱敏保护' : '标记敏感脱敏 (自毁)'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onIgnoreSourceApp();
+                onClose();
+              }}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-[11px] text-amber-600 transition-colors hover:bg-amber-500/12 dark:text-amber-400"
+            >
+              <Ban className="h-3 w-3 shrink-0" />
+              <span className="truncate">屏蔽来自「{item.sourceApp}」</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Danger Action */}
       <div className="my-1 border-t border-slate-900/8 dark:border-white/10" />
-      <button
-        type="button"
-        onClick={() => {
-          onIgnoreSourceApp();
-          onClose();
-        }}
-        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-slate-600 transition-colors hover:bg-amber-500/12 hover:text-amber-600 dark:text-slate-300 dark:hover:text-amber-400"
-      >
-        <Ban className="h-3.5 w-3.5 shrink-0 opacity-80" />
-        <span className="truncate">屏蔽来自「{item.sourceApp}」</span>
-      </button>
       <button
         type="button"
         onClick={() => {
