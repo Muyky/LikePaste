@@ -1,6 +1,6 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import type { AppSettings, ClipboardItem, Pinboard } from '../types';
+import type { AppSettings, ClipboardItem, Pinboard, StackState } from '../types';
 import {
   INITIAL_MOCK_ITEMS,
   INITIAL_MOCK_PINBOARDS,
@@ -409,6 +409,123 @@ export async function subscribeSettingsUpdated(
 export async function subscribeTriggerPasteNext(onTrigger: () => void): Promise<() => void> {
   if (!isTauriRuntime()) return () => {};
   return listen('trigger-paste-next', () => onTrigger());
+}
+
+// --- Paste Stack (Independent Window & Rust-backed State) ---
+let mockStackState: StackState = { items: [], autoCollect: false };
+
+export async function openStackWindow(): Promise<void> {
+  if (isTauriRuntime()) return invoke('open_stack_window');
+}
+
+export async function closeStackWindow(): Promise<void> {
+  if (isTauriRuntime()) return invoke('close_stack_window');
+}
+
+export async function toggleStackWindow(): Promise<void> {
+  if (isTauriRuntime()) return invoke('toggle_stack_window');
+}
+
+export async function getStackState(): Promise<StackState> {
+  if (isTauriRuntime()) return invoke<StackState>('get_stack_state');
+  return { items: [...mockStackState.items], autoCollect: mockStackState.autoCollect };
+}
+
+export async function stackToggleItem(item: ClipboardItem): Promise<StackState> {
+  if (isTauriRuntime()) return invoke<StackState>('stack_toggle_item', { item });
+  const exists = mockStackState.items.some((i) => i.id === item.id);
+  mockStackState = {
+    ...mockStackState,
+    items: exists
+      ? mockStackState.items.filter((i) => i.id !== item.id)
+      : [...mockStackState.items, item],
+  };
+  return { items: [...mockStackState.items], autoCollect: mockStackState.autoCollect };
+}
+
+export async function stackPushItem(item: ClipboardItem): Promise<StackState> {
+  if (isTauriRuntime()) return invoke<StackState>('stack_push_item', { item });
+  if (!mockStackState.items.some((i) => i.id === item.id)) {
+    mockStackState = { ...mockStackState, items: [...mockStackState.items, item] };
+  }
+  return { items: [...mockStackState.items], autoCollect: mockStackState.autoCollect };
+}
+
+export async function stackRemoveAt(index: number): Promise<StackState> {
+  if (isTauriRuntime()) return invoke<StackState>('stack_remove_at', { index });
+  mockStackState = {
+    ...mockStackState,
+    items: mockStackState.items.filter((_, i) => i !== index),
+  };
+  return { items: [...mockStackState.items], autoCollect: mockStackState.autoCollect };
+}
+
+export async function stackReorder(fromIndex: number, toIndex: number): Promise<StackState> {
+  if (isTauriRuntime()) return invoke<StackState>('stack_reorder', { fromIndex, toIndex });
+  const next = [...mockStackState.items];
+  const [moved] = next.splice(fromIndex, 1);
+  if (moved) next.splice(toIndex, 0, moved);
+  mockStackState = { ...mockStackState, items: next };
+  return { items: [...mockStackState.items], autoCollect: mockStackState.autoCollect };
+}
+
+export async function stackReverse(): Promise<StackState> {
+  if (isTauriRuntime()) return invoke<StackState>('stack_reverse');
+  mockStackState = { ...mockStackState, items: [...mockStackState.items].reverse() };
+  return { items: [...mockStackState.items], autoCollect: mockStackState.autoCollect };
+}
+
+export async function stackClear(): Promise<StackState> {
+  if (isTauriRuntime()) return invoke<StackState>('stack_clear');
+  mockStackState = { ...mockStackState, items: [] };
+  return { items: [], autoCollect: mockStackState.autoCollect };
+}
+
+export async function stackSetAutoCollect(enabled: boolean): Promise<StackState> {
+  if (isTauriRuntime()) return invoke<StackState>('stack_set_auto_collect', { enabled });
+  mockStackState = { ...mockStackState, autoCollect: enabled };
+  return { items: [...mockStackState.items], autoCollect: mockStackState.autoCollect };
+}
+
+export async function stackPasteNext(): Promise<boolean> {
+  if (isTauriRuntime()) return invoke<boolean>('stack_paste_next');
+  const [first, ...rest] = mockStackState.items;
+  if (!first) return false;
+  mockStackState = { ...mockStackState, items: rest };
+  await pasteItem(first, false, true);
+  return true;
+}
+
+export async function stackPasteAt(index: number): Promise<boolean> {
+  if (isTauriRuntime()) return invoke<boolean>('stack_paste_at', { index });
+  const target = mockStackState.items[index];
+  if (!target) return false;
+  mockStackState = {
+    ...mockStackState,
+    items: mockStackState.items.filter((_, i) => i !== index),
+  };
+  await pasteItem(target, false, true);
+  return true;
+}
+
+export async function stackPasteMerged(): Promise<number> {
+  if (isTauriRuntime()) return invoke<number>('stack_paste_merged');
+  const textItems = mockStackState.items.filter((i) => i.contentType !== 'image');
+  if (textItems.length === 0) return 0;
+  mockStackState = { ...mockStackState, items: [] };
+  await pasteItem(
+    { ...textItems[0], contentType: 'text', textContent: textItems.map((i) => i.textContent).join('\n') },
+    true,
+    true
+  );
+  return textItems.length;
+}
+
+export async function subscribeStackUpdated(
+  onUpdate: (state: StackState) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<StackState>('stack-updated', (e) => onUpdate(e.payload));
 }
 
 export async function subscribeClipboardCleared(onClear: () => void): Promise<() => void> {

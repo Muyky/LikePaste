@@ -176,7 +176,7 @@ export const INITIAL_MOCK_SETTINGS: AppSettings = {
   copyToastPosition: 'top-center',
   soundEnabled: false,
   shortcut: 'Alt+V',
-  pasteNextShortcut: 'Ctrl+Shift+V',
+  pasteNextShortcut: 'Alt+Shift+V',
   pauseShortcut: '',
   plainTextShortcut: 'Shift+Enter',
   quickLookShortcut: 'Space',

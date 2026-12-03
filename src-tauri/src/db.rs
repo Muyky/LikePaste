@@ -109,6 +109,43 @@ impl Database {
             [],
         );
 
+        // One-time migration: switch legacy Ctrl+Shift+V default to Alt+Shift+V to avoid app conflicts
+        let migrated_paste_next: bool = conn
+            .query_row(
+                "SELECT value FROM kv_settings WHERE key = 'migrated_paste_next_v120'",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            .unwrap_or(None)
+            .is_some();
+        if !migrated_paste_next {
+            if let Ok(Some(raw)) = conn
+                .query_row(
+                    "SELECT value FROM kv_settings WHERE key = 'app_settings'",
+                    [],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()
+            {
+                if let Ok(mut parsed) = serde_json::from_str::<AppSettings>(&raw) {
+                    if parsed.paste_next_shortcut == "Ctrl+Shift+V" {
+                        parsed.paste_next_shortcut = "Alt+Shift+V".to_string();
+                        if let Ok(next_json) = serde_json::to_string(&parsed) {
+                            let _ = conn.execute(
+                                "UPDATE kv_settings SET value = ?1 WHERE key = 'app_settings'",
+                                params![next_json],
+                            );
+                        }
+                    }
+                }
+            }
+            let _ = conn.execute(
+                "INSERT OR REPLACE INTO kv_settings (key, value) VALUES ('migrated_paste_next_v120', '1')",
+                [],
+            );
+        }
+
         // Seed default Pinboards ONLY once on first-ever launch (never re-seed if user deletes them all)
         let already_seeded: bool = conn
             .query_row(

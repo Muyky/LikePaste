@@ -103,7 +103,7 @@ impl Default for AppSettings {
             copy_toast_position: "top-center".to_string(),
             sound_enabled: false,
             shortcut: "Alt+V".to_string(),
-            paste_next_shortcut: "Ctrl+Shift+V".to_string(),
+            paste_next_shortcut: "Alt+Shift+V".to_string(),
             pause_shortcut: "".to_string(),
             plain_text_shortcut: "Shift+Enter".to_string(),
             quick_look_shortcut: "Space".to_string(),
@@ -135,6 +135,13 @@ pub struct BackupData {
     pub settings: AppSettings,
     pub pinboards: Vec<Pinboard>,
     pub pinned_items: Vec<ClipboardItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StackState {
+    pub items: Vec<ClipboardItem>,
+    pub auto_collect: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]

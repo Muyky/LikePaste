@@ -87,7 +87,8 @@ pub mod platform {
     };
     use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL, VK_V,
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL,
+        VK_LMENU, VK_LSHIFT, VK_MENU, VK_RMENU, VK_RSHIFT, VK_SHIFT, VK_V,
     };
     use windows::Win32::UI::Shell::{DragQueryFileW, ExtractIconExW, HDROP};
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -750,14 +751,33 @@ pub mod platform {
 
     pub fn restore_focus_and_paste() {
         let raw = LAST_FOREGROUND_HWND.load(Ordering::SeqCst);
-        if raw == 0 {
-            return;
+        if raw != 0 {
+            unsafe {
+                let hwnd = HWND(raw as *mut core::ffi::c_void);
+                let _ = SetForegroundWindow(hwnd);
+            }
         }
+        // Brief pause so foreground activation settles and hotkey modifiers can release
+        std::thread::sleep(std::time::Duration::from_millis(90));
         unsafe {
-            let hwnd = HWND(raw as *mut core::ffi::c_void);
-            let _ = SetForegroundWindow(hwnd);
+            // Explicitly release any held Alt/Shift/Ctrl keys (e.g. from Alt+Shift+V global shortcut)
+            // so the target app receives a pure, clean Ctrl+V.
+            let release_mods = [
+                VK_MENU, VK_LMENU, VK_RMENU, VK_SHIFT, VK_LSHIFT, VK_RSHIFT, VK_CONTROL,
+            ]
+            .map(|vk| INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: vk,
+                        dwFlags: KEYEVENTF_KEYUP,
+                        ..Default::default()
+                    },
+                },
+            });
+            SendInput(&release_mods, std::mem::size_of::<INPUT>() as i32);
         }
-        std::thread::sleep(std::time::Duration::from_millis(60));
+        std::thread::sleep(std::time::Duration::from_millis(25));
         unsafe {
             let inputs = [
                 INPUT {

@@ -14,7 +14,7 @@ use tauri::{
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::db::Database;
-use crate::models::{AppSettings, BackupData, ClipboardItem, Pinboard};
+use crate::models::{AppSettings, BackupData, ClipboardItem, ContentType, Pinboard, StackState};
 use crate::win32_helper::platform;
 
 static TOAST_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -93,10 +93,14 @@ struct AppState {
     db: Arc<Database>,
     quicklook_item: Mutex<Option<ClipboardItem>>,
     keep_open: AtomicBool,
+    stack_items: Mutex<Vec<ClipboardItem>>,
+    stack_auto_collect: AtomicBool,
 }
 
 const SETTINGS_LOGICAL_WIDTH: f64 = 580.0;
 const SETTINGS_LOGICAL_HEIGHT: f64 = 660.0;
+const STACK_LOGICAL_WIDTH: f64 = 380.0;
+const STACK_LOGICAL_HEIGHT: f64 = 520.0;
 const SPOTLIGHT_LOGICAL_WIDTH: f64 = 780.0;
 const SPOTLIGHT_LOGICAL_HEIGHT: f64 = 500.0;
 const POPOVER_LOGICAL_WIDTH: f64 = 340.0;
@@ -265,6 +269,117 @@ fn show_settings_window(app: &AppHandle) {
     }
 }
 
+fn show_stack_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("stack") {
+        let already_visible = win.is_visible().unwrap_or(false);
+        if !already_visible {
+            if let Some(work) = platform::get_cursor_monitor_work_area() {
+                let w = ((STACK_LOGICAL_WIDTH * work.scale_factor).round() as i32)
+                    .min(work.width - 32)
+                    .max((320.0 * work.scale_factor) as i32);
+                let h = ((STACK_LOGICAL_HEIGHT * work.scale_factor).round() as i32)
+                    .min(work.height - 48)
+                    .max((360.0 * work.scale_factor) as i32);
+                let margin = (24.0 * work.scale_factor).round() as i32;
+                let x = work.x + work.width - w - margin;
+                let y = work.y + ((work.height - h) / 2).max(margin);
+                let target_pos = PhysicalPosition::new(x, y);
+                let target_size = PhysicalSize::new(w as u32, h as u32);
+
+                let _ = win.set_position(target_pos);
+                let _ = win.set_size(target_size);
+                let _ = win.set_position(target_pos);
+            }
+        }
+        let _ = win.show();
+        let _ = win.set_focus();
+        emit_stack_updated(app);
+    }
+}
+
+fn snapshot_stack_state(state: &AppState) -> StackState {
+    let items = state
+        .stack_items
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    let auto_collect = state.stack_auto_collect.load(Ordering::SeqCst);
+    StackState { items, auto_collect }
+}
+
+fn emit_stack_updated(app: &AppHandle) {
+    if let Some(state) = app.try_state::<AppState>() {
+        let snap = snapshot_stack_state(&state);
+        let _ = app.emit("stack-updated", snap);
+    }
+}
+
+pub fn on_item_copied_for_stack(app: &AppHandle, item: &ClipboardItem) {
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    if !state.stack_auto_collect.load(Ordering::SeqCst) {
+        return;
+    }
+    let changed = if let Ok(mut guard) = state.stack_items.lock() {
+        if !guard.iter().any(|it| it.id == item.id) {
+            guard.push(item.clone());
+            true
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+    if changed {
+        emit_stack_updated(app);
+    }
+}
+
+fn paste_clipboard_item_direct(app: &AppHandle, item: &ClipboardItem, hide_main_if_needed: bool) -> Result<(), String> {
+    clipboard::suppress_next_event();
+    if item.content_type == ContentType::Image {
+        platform::write_clipboard_image_from_file(Path::new(&item.text_content))?;
+    } else {
+        platform::write_clipboard_text(&item.text_content)?;
+    }
+
+    if hide_main_if_needed {
+        let keep_open = app
+            .try_state::<AppState>()
+            .map(|s| s.keep_open.load(Ordering::SeqCst))
+            .unwrap_or(false);
+        if !keep_open {
+            hide_shelf_and_quicklook(app);
+        }
+    }
+
+    std::thread::spawn(|| {
+        platform::restore_focus_and_paste();
+    });
+    Ok(())
+}
+
+fn paste_next_from_stack_direct(app: &AppHandle, hide_main_if_needed: bool) -> Result<bool, String> {
+    let Some(state) = app.try_state::<AppState>() else {
+        return Ok(false);
+    };
+    let next_item = {
+        let mut guard = state.stack_items.lock().map_err(|e| e.to_string())?;
+        if guard.is_empty() {
+            None
+        } else {
+            Some(guard.remove(0))
+        }
+    };
+    let Some(item) = next_item else {
+        return Ok(false);
+    };
+    emit_stack_updated(app);
+    paste_clipboard_item_direct(app, &item, hide_main_if_needed)?;
+    Ok(true)
+}
+
 fn hide_shelf_and_quicklook(app: &AppHandle) {
     if let Some(ql) = app.get_webview_window("quicklook") {
         let _ = ql.hide();
@@ -309,7 +424,7 @@ fn sync_global_shortcuts(app: &AppHandle, settings: &AppSettings) -> Result<(), 
             .on_shortcut(paste_next_sc, move |_app, _sc, event| {
                 if event.state == ShortcutState::Pressed {
                     platform::capture_foreground_hwnd();
-                    let _ = app_handle.emit("trigger-paste-next", ());
+                    let _ = paste_next_from_stack_direct(&app_handle, true);
                 }
             })
             .map_err(|e| format!("连续粘贴快捷键 '{paste_next_sc}' 注册失败: {e}"))?;
@@ -748,6 +863,171 @@ fn paste_image_item(
 }
 
 #[tauri::command]
+fn open_stack_window(app: AppHandle) {
+    show_stack_window(&app);
+}
+
+#[tauri::command]
+fn close_stack_window(app: AppHandle) {
+    if let Some(win) = app.get_webview_window("stack") {
+        let _ = win.hide();
+    }
+}
+
+#[tauri::command]
+fn toggle_stack_window(app: AppHandle) {
+    if let Some(win) = app.get_webview_window("stack") {
+        if win.is_visible().unwrap_or(false) {
+            let _ = win.hide();
+        } else {
+            show_stack_window(&app);
+        }
+    }
+}
+
+#[tauri::command]
+fn get_stack_state(state: State<AppState>) -> StackState {
+    snapshot_stack_state(&state)
+}
+
+#[tauri::command]
+fn stack_toggle_item(app: AppHandle, state: State<AppState>, item: ClipboardItem) -> StackState {
+    if let Ok(mut guard) = state.stack_items.lock() {
+        if let Some(pos) = guard.iter().position(|it| it.id == item.id) {
+            guard.remove(pos);
+        } else {
+            guard.push(item);
+        }
+    }
+    let snap = snapshot_stack_state(&state);
+    let _ = app.emit("stack-updated", snap.clone());
+    snap
+}
+
+#[tauri::command]
+fn stack_push_item(app: AppHandle, state: State<AppState>, item: ClipboardItem) -> StackState {
+    if let Ok(mut guard) = state.stack_items.lock() {
+        if !guard.iter().any(|it| it.id == item.id) {
+            guard.push(item);
+        }
+    }
+    let snap = snapshot_stack_state(&state);
+    let _ = app.emit("stack-updated", snap.clone());
+    snap
+}
+
+#[tauri::command]
+fn stack_remove_at(app: AppHandle, state: State<AppState>, index: usize) -> StackState {
+    if let Ok(mut guard) = state.stack_items.lock() {
+        if index < guard.len() {
+            guard.remove(index);
+        }
+    }
+    let snap = snapshot_stack_state(&state);
+    let _ = app.emit("stack-updated", snap.clone());
+    snap
+}
+
+#[tauri::command]
+fn stack_reorder(
+    app: AppHandle,
+    state: State<AppState>,
+    from_index: usize,
+    to_index: usize,
+) -> StackState {
+    if let Ok(mut guard) = state.stack_items.lock() {
+        if from_index < guard.len() && to_index < guard.len() && from_index != to_index {
+            let moved = guard.remove(from_index);
+            guard.insert(to_index, moved);
+        }
+    }
+    let snap = snapshot_stack_state(&state);
+    let _ = app.emit("stack-updated", snap.clone());
+    snap
+}
+
+#[tauri::command]
+fn stack_reverse(app: AppHandle, state: State<AppState>) -> StackState {
+    if let Ok(mut guard) = state.stack_items.lock() {
+        guard.reverse();
+    }
+    let snap = snapshot_stack_state(&state);
+    let _ = app.emit("stack-updated", snap.clone());
+    snap
+}
+
+#[tauri::command]
+fn stack_clear(app: AppHandle, state: State<AppState>) -> StackState {
+    if let Ok(mut guard) = state.stack_items.lock() {
+        guard.clear();
+    }
+    let snap = snapshot_stack_state(&state);
+    let _ = app.emit("stack-updated", snap.clone());
+    snap
+}
+
+#[tauri::command]
+fn stack_set_auto_collect(app: AppHandle, state: State<AppState>, enabled: bool) -> StackState {
+    state.stack_auto_collect.store(enabled, Ordering::SeqCst);
+    let snap = snapshot_stack_state(&state);
+    let _ = app.emit("stack-updated", snap.clone());
+    snap
+}
+
+#[tauri::command]
+fn stack_paste_next(app: AppHandle) -> Result<bool, String> {
+    paste_next_from_stack_direct(&app, true)
+}
+
+#[tauri::command]
+fn stack_paste_at(app: AppHandle, state: State<AppState>, index: usize) -> Result<bool, String> {
+    let target = {
+        let mut guard = state.stack_items.lock().map_err(|e| e.to_string())?;
+        if index < guard.len() {
+            Some(guard.remove(index))
+        } else {
+            None
+        }
+    };
+    let Some(item) = target else {
+        return Ok(false);
+    };
+    emit_stack_updated(&app);
+    paste_clipboard_item_direct(&app, &item, true)?;
+    Ok(true)
+}
+
+#[tauri::command]
+fn stack_paste_merged(app: AppHandle, state: State<AppState>) -> Result<usize, String> {
+    let text_items: Vec<ClipboardItem> = {
+        let mut guard = state.stack_items.lock().map_err(|e| e.to_string())?;
+        let filtered: Vec<ClipboardItem> = guard
+            .iter()
+            .filter(|it| it.content_type != ContentType::Image)
+            .cloned()
+            .collect();
+        if !filtered.is_empty() {
+            guard.clear();
+        }
+        filtered
+    };
+    if text_items.is_empty() {
+        return Ok(0);
+    }
+    emit_stack_updated(&app);
+    let merged = text_items
+        .iter()
+        .map(|it| it.text_content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut synthetic = text_items[0].clone();
+    synthetic.content_type = ContentType::Text;
+    synthetic.text_content = merged;
+    paste_clipboard_item_direct(&app, &synthetic, true)?;
+    Ok(text_items.len())
+}
+
+#[tauri::command]
 fn hide_shelf(app: AppHandle) {
     hide_shelf_and_quicklook(&app);
 }
@@ -822,6 +1102,8 @@ pub fn run() {
                 db: db.clone(),
                 quicklook_item: Mutex::new(None),
                 keep_open: AtomicBool::new(initial_keep_open),
+                stack_items: Mutex::new(Vec::new()),
+                stack_auto_collect: AtomicBool::new(false),
             });
 
             if let Some(window) = app.get_webview_window("main") {
@@ -850,7 +1132,11 @@ pub fn run() {
                             .get_webview_window("settings")
                             .and_then(|w| w.is_visible().ok())
                             .unwrap_or(false);
-                        if !ql_visible && !settings_visible {
+                        let stack_focused = app_handle
+                            .get_webview_window("stack")
+                            .and_then(|w| w.is_focused().ok())
+                            .unwrap_or(false);
+                        if !ql_visible && !settings_visible && !stack_focused {
                             hide_shelf_and_quicklook(&app_handle);
                         }
                     }
@@ -882,6 +1168,19 @@ pub fn run() {
                 });
             }
 
+            if let Some(stack_win) = app.get_webview_window("stack") {
+                apply_frameless_polish(&stack_win, true, 225);
+                let app_handle = app.handle().clone();
+                stack_win.on_window_event(move |event| {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        if let Some(w) = app_handle.get_webview_window("stack") {
+                            let _ = w.hide();
+                        }
+                    }
+                });
+            }
+
             if let Some(toast_win) = app.get_webview_window("toast") {
                 #[cfg(target_os = "windows")]
                 {
@@ -894,18 +1193,20 @@ pub fn run() {
 
             let _ = sync_global_shortcuts(app.handle(), &initial_settings);
 
-            // Windows System Tray right-click menu (Show / Settings / Quit)
+            // Windows System Tray right-click menu (Show / Stack / Settings / Quit)
             let show_item = MenuItem::with_id(app, "show", "打开 LikePaste", true, None::<&str>)?;
+            let stack_item = MenuItem::with_id(app, "stack", "连续粘贴队列...", true, None::<&str>)?;
             let settings_item = MenuItem::with_id(app, "settings", "偏好设置...", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
             let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_item, &settings_item, &sep, &quit_item])?;
+            let menu = Menu::with_items(app, &[&show_item, &stack_item, &settings_item, &sep, &quit_item])?;
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
                 .tooltip("LikePaste v1.2.0")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => show_shelf_on_active_monitor(app),
+                    "stack" => show_stack_window(app),
                     "settings" => show_settings_window(app),
                     "quit" => app.exit(0),
                     _ => {}
@@ -953,6 +1254,20 @@ pub fn run() {
             close_quicklook,
             paste_item,
             paste_image_item,
+            open_stack_window,
+            close_stack_window,
+            toggle_stack_window,
+            get_stack_state,
+            stack_toggle_item,
+            stack_push_item,
+            stack_remove_at,
+            stack_reorder,
+            stack_reverse,
+            stack_clear,
+            stack_set_auto_collect,
+            stack_paste_next,
+            stack_paste_at,
+            stack_paste_merged,
             hide_shelf,
         ])
         .run(tauri::generate_context!())

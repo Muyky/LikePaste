@@ -36,6 +36,11 @@ export interface Pinboard {
   itemCount: number;
 }
 
+export interface StackState {
+  items: ClipboardItem[];
+  autoCollect: boolean;
+}
+
 export interface AppSettings {
   theme: ThemeMode;
   cardColorMode: CardColorMode;

@@ -23,6 +23,7 @@ import {
   deleteItem,
   deletePinboard,
   getSettings,
+  getStackState,
   hideShelf,
   isTauriRuntime,
   listItems,
@@ -39,13 +40,24 @@ import {
   revealInExplorer,
   saveSettings,
   setKeepOpen,
+  stackClear,
+  stackPasteAt,
+  stackPasteMerged,
+  stackPasteNext,
+  stackPushItem,
+  stackRemoveAt,
+  stackReorder,
+  stackReverse,
+  stackSetAutoCollect,
+  stackToggleItem,
   subscribeClipboardCleared,
   subscribeClipboardUpdates,
   subscribeQuickLookNavigate,
   subscribeSettingsUpdated,
   subscribeShelfVisibility,
-  subscribeTriggerPasteNext,
+  subscribeStackUpdated,
   toggleItemPinboard,
+  toggleStackWindow,
   updateItemContent,
   updatePinboard,
   updateQuickLookItem,
@@ -122,7 +134,7 @@ export function App() {
     copyToastPosition: 'top-center',
     soundEnabled: false,
     shortcut: 'Alt+V',
-    pasteNextShortcut: 'Ctrl+Shift+V',
+    pasteNextShortcut: 'Alt+Shift+V',
     pauseShortcut: '',
     plainTextShortcut: 'Shift+Enter',
     quickLookShortcut: 'Space',
@@ -325,23 +337,29 @@ export function App() {
 
   useEffect(() => {
     void getSettings().then(setSettings);
+    void getStackState().then((st) => {
+      setStackItems(st.items);
+      setStackAutoCollect(st.autoCollect);
+    });
   }, []);
 
   useEffect(() => {
     void refreshData();
   }, [refreshData]);
 
-  // Subscribe to real-time clipboard updates, settings sync, and clipboard clear from Rust backend
+  // Subscribe to real-time clipboard updates, settings sync, stack sync, and clipboard clear from Rust backend
   useEffect(() => {
     let unClip: (() => void) | undefined;
     let unSettings: (() => void) | undefined;
     let unClear: (() => void) | undefined;
+    let unStack: (() => void) | undefined;
 
     void subscribeClipboardUpdates((newItem) => {
       if (settings.soundEnabled && !settings.copyToastEnabled) {
         playCopySound();
       }
-      if (stackAutoCollectRef.current && newItem) {
+      // Browser preview fallback (in Tauri, Rust handles auto-collect even when main is hidden)
+      if (!inTauri && stackAutoCollectRef.current && newItem) {
         setStackItems((prev) => {
           if (prev.some((it) => it.id === newItem.id)) return prev;
           return [...prev, newItem];
@@ -364,12 +382,20 @@ export function App() {
       unClear = fn;
     });
 
+    void subscribeStackUpdated((st) => {
+      setStackItems(st.items);
+      setStackAutoCollect(st.autoCollect);
+    }).then((fn) => {
+      unStack = fn;
+    });
+
     return () => {
       unClip?.();
       unSettings?.();
       unClear?.();
+      unStack?.();
     };
-  }, [refreshData]);
+  }, [refreshData, inTauri]);
 
   // Memory optimization: release heavy modal state and trim loaded items when shelf hides
   useEffect(() => {
@@ -646,67 +672,65 @@ export function App() {
   );
 
   const handleToggleStack = useCallback(
-    (item: ClipboardItem) => {
-      setStackItems((prev) => {
-        if (prev.some((it) => it.id === item.id)) {
-          showToast('已移出连续粘贴队列');
-          return prev.filter((it) => it.id !== item.id);
-        }
-        showToast(`已加入连续粘贴队列 (#${prev.length + 1})`);
-        return [...prev, item];
-      });
+    async (item: ClipboardItem) => {
+      const existed = stackItems.some((it) => it.id === item.id);
+      const next = await stackToggleItem(item);
+      setStackItems(next.items);
+      setStackAutoCollect(next.autoCollect);
+      showToast(
+        existed ? '已移出连续粘贴队列' : `已加入连续粘贴队列 (#${next.items.length})`
+      );
     },
-    [showToast]
+    [stackItems, showToast]
   );
 
   const handlePasteNextFromStack = useCallback(async () => {
     if (stackItems.length === 0) return;
-    const [nextItem, ...rest] = stackItems;
-    setStackItems(rest);
-    await handlePaste(nextItem, false);
-    if (rest.length === 0) {
-      showToast('队列已全部粘贴完毕');
+    if (settings.soundEnabled) playPasteSound();
+    const pasted = await stackPasteNext();
+    if (pasted) {
+      const next = await getStackState();
+      setStackItems(next.items);
+      showToast(next.items.length === 0 ? '队列已全部粘贴完毕' : `已粘贴，剩余 ${next.items.length} 条`);
     }
-  }, [stackItems, handlePaste, showToast]);
+  }, [stackItems.length, settings.soundEnabled, showToast]);
 
   const handlePasteStackAt = useCallback(
     async (idx: number) => {
-      const target = stackItems[idx];
-      if (!target) return;
-      setStackItems((prev) => prev.filter((_, i) => i !== idx));
-      await handlePaste(target, false);
+      if (settings.soundEnabled) playPasteSound();
+      const pasted = await stackPasteAt(idx);
+      if (pasted) {
+        const next = await getStackState();
+        setStackItems(next.items);
+      }
     },
-    [stackItems, handlePaste]
+    [settings.soundEnabled]
   );
 
   const handlePasteMergedStack = useCallback(async () => {
-    const textItems = stackItems.filter((it) => it.contentType !== 'image');
-    if (textItems.length === 0) return;
-    const mergedText = textItems.map((it) => it.textContent).join('\n');
-    const first = textItems[0];
-    setStackItems([]);
-    setStackOpen(false);
-    await handlePaste({ ...first, contentType: 'text', textContent: mergedText }, true, true);
-    showToast(`已合并粘贴 ${textItems.length} 条队列内容`);
-  }, [stackItems, handlePaste, showToast]);
+    if (settings.soundEnabled) playPasteSound();
+    const count = await stackPasteMerged();
+    if (count > 0) {
+      setStackItems([]);
+      setStackOpen(false);
+      showToast(`已合并粘贴 ${count} 条队列内容`);
+    }
+  }, [settings.soundEnabled, showToast]);
 
-  const handleReorderStack = useCallback((fromIdx: number, toIdx: number) => {
-    setStackItems((prev) => {
-      if (fromIdx < 0 || toIdx < 0 || fromIdx >= prev.length || toIdx >= prev.length) return prev;
-      const next = [...prev];
-      const [moved] = next.splice(fromIdx, 1);
-      next.splice(toIdx, 0, moved);
-      return next;
-    });
+  const handleReorderStack = useCallback(async (fromIdx: number, toIdx: number) => {
+    const next = await stackReorder(fromIdx, toIdx);
+    setStackItems(next.items);
   }, []);
 
-  const handleReverseStack = useCallback(() => {
-    setStackItems((prev) => [...prev].reverse());
+  const handleReverseStack = useCallback(async () => {
+    const next = await stackReverse();
+    setStackItems(next.items);
     showToast('已反转队列顺序');
   }, [showToast]);
 
-  const handleClearStack = useCallback(() => {
-    setStackItems([]);
+  const handleClearStack = useCallback(async () => {
+    const next = await stackClear();
+    setStackItems(next.items);
     showToast('已清空连续粘贴队列');
   }, [showToast]);
 
@@ -727,19 +751,6 @@ export function App() {
       unlisten?.();
     };
   }, [items, selectedIndex]);
-
-  // Listen to global Paste Stack shortcut from Rust backend
-  useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    void subscribeTriggerPasteNext(() => {
-      void handlePasteNextFromStack();
-    }).then((fn) => {
-      unlisten = fn;
-    });
-    return () => {
-      unlisten?.();
-    };
-  }, [handlePasteNextFromStack]);
 
   // --- Drag & Drop Handlers ---
   const handleCardDragStart = useCallback(
@@ -834,7 +845,7 @@ export function App() {
   };
 
   const handleDropOnStack = useCallback(
-    (e: React.DragEvent) => {
+    async (e: React.DragEvent) => {
       e.preventDefault();
       setDragOverStack(false);
       const rawId = e.dataTransfer.getData(DRAG_MIME);
@@ -844,11 +855,10 @@ export function App() {
       if (!itemId) return;
       const item = items.find((it) => it.id === itemId);
       if (!item) return;
-      setStackItems((prev) => {
-        if (prev.some((it) => it.id === itemId)) return prev;
-        showToast(`已拖入连续粘贴队列 (#${prev.length + 1})`);
-        return [...prev, item];
-      });
+      const next = await stackPushItem(item);
+      setStackItems(next.items);
+      setStackAutoCollect(next.autoCollect);
+      showToast(`已拖入连续粘贴队列 (#${next.items.length})`);
     },
     [draggingItemId, items, showToast]
   );
@@ -1362,10 +1372,16 @@ export function App() {
         type="button"
         title={
           stackItems.length > 0
-            ? `管理连续粘贴队列 (${stackItems.length} 条) · 也可拖拽卡片至此入队`
-            : '连续粘贴队列：点击打开管理 / 开启自动收集，或拖拽卡片至此入队'
+            ? `打开独立连续粘贴队列窗口 (${stackItems.length} 条) · 也可拖拽卡片至此入队`
+            : '打开独立连续粘贴队列窗口 / 开启自动收集，或拖拽卡片至此入队'
         }
-        onClick={() => setStackOpen((v) => !v)}
+        onClick={() => {
+          if (inTauri) {
+            void toggleStackWindow();
+          } else {
+            setStackOpen((v) => !v);
+          }
+        }}
         onDragOver={(e) => {
           if ((draggingItemIdRef.current ?? draggingItemId) === null) return;
           e.preventDefault();
@@ -1377,7 +1393,7 @@ export function App() {
             setDragOverStack(false);
           }
         }}
-        onDrop={handleDropOnStack}
+        onDrop={(e) => void handleDropOnStack(e)}
         className={[
           'relative flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-xl transition-all',
           compact && stackItems.length === 0 && draggingItemId === null && !stackAutoCollect
@@ -1414,7 +1430,7 @@ export function App() {
       {!compact && stackItems.length > 0 && (
         <button
           type="button"
-          title={`立即粘贴队列第 1 条 (${settings.pasteNextShortcut || 'Ctrl+Shift+V'})`}
+          title={`立即粘贴队列第 1 条 (${settings.pasteNextShortcut || 'Alt+Shift+V'})`}
           onClick={() => void handlePasteNextFromStack()}
           className="flex h-8 shrink-0 items-center gap-1 rounded-xl bg-blue-500 px-2.5 text-[11px] font-semibold text-white shadow-xs transition-colors hover:bg-blue-600"
         >
@@ -1423,30 +1439,29 @@ export function App() {
         </button>
       )}
 
-      <PasteStackPopover
-        open={stackOpen}
-        items={stackItems}
-        autoCollect={stackAutoCollect}
-        pasteNextShortcut={settings.pasteNextShortcut}
-        onClose={() => setStackOpen(false)}
-        onToggleAutoCollect={() => {
-          setStackAutoCollect((v) => {
-            const next = !v;
-            showToast(next ? '已开启自动收集：后续 Ctrl+C 将自动入队' : '已关闭自动收集');
-            return next;
-          });
-        }}
-        onPasteNext={() => void handlePasteNextFromStack()}
-        onPasteItemAt={(idx) => void handlePasteStackAt(idx)}
-        onPasteMergedAll={() => void handlePasteMergedStack()}
-        onRemoveAt={(idx) =>
-          setStackItems((prev) => prev.filter((_, i) => i !== idx))
-        }
-        onReorder={handleReorderStack}
-        onDropExternalCard={handleDropOnStack}
-        onReverse={handleReverseStack}
-        onClear={handleClearStack}
-      />
+      {!inTauri && (
+        <PasteStackPopover
+          open={stackOpen}
+          items={stackItems}
+          autoCollect={stackAutoCollect}
+          pasteNextShortcut={settings.pasteNextShortcut || 'Alt+Shift+V'}
+          onClose={() => setStackOpen(false)}
+          onToggleAutoCollect={() => {
+            void stackSetAutoCollect(!stackAutoCollect).then((next) => {
+              setStackAutoCollect(next.autoCollect);
+              showToast(next.autoCollect ? '已开启自动收集：后续 Ctrl+C 将自动入队' : '已关闭自动收集');
+            });
+          }}
+          onPasteNext={() => void handlePasteNextFromStack()}
+          onPasteItemAt={(idx) => void handlePasteStackAt(idx)}
+          onPasteMergedAll={() => void handlePasteMergedStack()}
+          onRemoveAt={(idx) => void stackRemoveAt(idx).then((next) => setStackItems(next.items))}
+          onReorder={(from, to) => void handleReorderStack(from, to)}
+          onDropExternalCard={(e) => void handleDropOnStack(e)}
+          onReverse={() => void handleReverseStack()}
+          onClear={() => void handleClearStack()}
+        />
+      )}
     </div>
   );
 
