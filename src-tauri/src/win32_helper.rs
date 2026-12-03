@@ -70,8 +70,9 @@ pub mod platform {
         MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
     use windows::Win32::System::DataExchange::{
-        CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable,
-        OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+        CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardOwner,
+        GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+        RegisterClipboardFormatW, SetClipboardData,
     };
     use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
     use windows::Win32::System::Ole::{CF_DIB, CF_UNICODETEXT};
@@ -409,9 +410,21 @@ pub mod platform {
         }
     }
 
-    pub fn get_foreground_app_info(icons_dir: &Path) -> ForegroundAppInfo {
+    pub fn get_clipboard_sequence_number() -> u32 {
+        unsafe { GetClipboardSequenceNumber() }
+    }
+
+    /// Resolves the app that placed the current data on the clipboard.
+    /// Prefers Win32 GetClipboardOwner() so switching to another window after copying
+    /// never misattributes the source app; falls back to GetForegroundWindow() when owner is null.
+    pub fn get_clipboard_source_app_info(icons_dir: &Path) -> ForegroundAppInfo {
         unsafe {
-            let hwnd = GetForegroundWindow();
+            let owner = GetClipboardOwner().unwrap_or_default();
+            let hwnd = if !owner.0.is_null() {
+                owner
+            } else {
+                GetForegroundWindow()
+            };
             if hwnd.0.is_null() {
                 return ForegroundAppInfo {
                     app_name: "Windows".to_string(),
@@ -799,7 +812,8 @@ pub mod platform {
     pub fn set_launch_at_startup(_enabled: bool) -> Result<(), String> { Ok(()) }
     pub fn trim_working_set() {}
     pub fn capture_foreground_hwnd() {}
-    pub fn get_foreground_app_info(_icons_dir: &Path) -> ForegroundAppInfo {
+    pub fn get_clipboard_sequence_number() -> u32 { 0 }
+    pub fn get_clipboard_source_app_info(_icons_dir: &Path) -> ForegroundAppInfo {
         ForegroundAppInfo {
             app_name: "System".to_string(),
             process_exe: "system".to_string(),

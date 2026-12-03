@@ -1,5 +1,6 @@
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use once_cell::sync::Lazy;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
 
@@ -8,6 +9,8 @@ use crate::models::{ContentType, NewClipboardPayload};
 use crate::win32_helper::platform;
 
 static SUPPRESS_NEXT_CLIPBOARD_EVENT: AtomicBool = AtomicBool::new(false);
+static LAST_CLIPBOARD_SEQ: AtomicU32 = AtomicU32::new(0);
+static LAST_PAYLOAD_SIG: Lazy<Mutex<String>> = Lazy::new(|| Mutex::new(String::new()));
 
 pub fn suppress_next_event() {
     SUPPRESS_NEXT_CLIPBOARD_EVENT.store(true, Ordering::SeqCst);
@@ -222,6 +225,11 @@ fn save_bmp_to_png(bmp_bytes: &[u8], images_dir: &std::path::Path) -> Option<(St
 }
 
 pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
+    let seq = platform::get_clipboard_sequence_number();
+    if seq != 0 && LAST_CLIPBOARD_SEQ.swap(seq, Ordering::SeqCst) == seq {
+        return;
+    }
+
     if SUPPRESS_NEXT_CLIPBOARD_EVENT.swap(false, Ordering::SeqCst) {
         return;
     }
@@ -235,7 +243,7 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
         return;
     }
 
-    let app_info = platform::get_foreground_app_info(db.images_dir());
+    let app_info = platform::get_clipboard_source_app_info(db.images_dir());
     let exe_lower = app_info.process_exe.to_lowercase();
     if settings.ignore_apps.iter().any(|ignored| exe_lower == ignored.to_lowercase()) {
         return;
@@ -332,6 +340,15 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
     };
 
     if let Some(p) = payload {
+        // Ignore redundant delayed-rendering WM_CLIPBOARDUPDATE for identical content
+        // so switching to another window never overwrites the original source app!
+        let sig = format!("{}::{}", p.content_type.as_str(), p.text_content);
+        if let Ok(mut last) = LAST_PAYLOAD_SIG.lock() {
+            if *last == sig {
+                return;
+            }
+            *last = sig;
+        }
         if let Ok(item) = db.upsert_item(p, settings.max_history) {
             let _ = app.emit("clipboard-updated", item.clone());
             if settings.copy_toast_enabled {

@@ -75,7 +75,7 @@ export const CopyToastView: React.FC = () => {
     <div className="pointer-events-none flex h-screen w-screen items-center justify-center bg-transparent">
       <div
         key={seq}
-        className="flex h-8 max-w-full items-center gap-2 rounded-full border border-slate-900/15 bg-white/96 px-3.5 text-xs font-medium text-slate-800 dark:border-white/15 dark:bg-zinc-900/96 dark:text-slate-100"
+        className="animate-toast-pill flex h-8 max-w-full items-center gap-2 rounded-full border border-slate-900/15 bg-white/96 px-3.5 text-xs font-medium text-slate-800 dark:border-white/15 dark:bg-zinc-900/96 dark:text-slate-100"
       >
         {item.contentType === 'color' ? (
           <span

@@ -74,7 +74,7 @@ pub fn show_copy_toast(app: &AppHandle, item: ClipboardItem, position: &str) {
     let seq = TOAST_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
     let app_clone = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(800));
+        std::thread::sleep(std::time::Duration::from_millis(860));
         if TOAST_SEQ.load(Ordering::SeqCst) == seq {
             if let Some(t) = app_clone.get_webview_window("toast") {
                 #[cfg(target_os = "windows")]
