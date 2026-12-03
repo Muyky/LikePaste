@@ -72,10 +72,10 @@ export const CopyToastView: React.FC = () => {
   if (!item) return null;
 
   return (
-    <div className="pointer-events-none flex h-screen w-screen items-center justify-center p-1">
+    <div className="pointer-events-none flex h-screen w-screen items-center justify-center bg-transparent">
       <div
         key={seq}
-        className="animate-shelf-in flex h-9 max-w-full items-center gap-2 rounded-full border border-slate-900/12 bg-white/92 px-3.5 text-xs font-medium text-slate-800 shadow-lg backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/92 dark:text-slate-100"
+        className="flex h-8 max-w-full items-center gap-2 rounded-full border border-slate-900/15 bg-white/96 px-3.5 text-xs font-medium text-slate-800 dark:border-white/15 dark:bg-zinc-900/96 dark:text-slate-100"
       >
         {item.contentType === 'color' ? (
           <span

@@ -92,7 +92,7 @@ pub mod platform {
     use windows::Win32::UI::WindowsAndMessaging::{
         DestroyIcon, DrawIconEx, GetCursorPos, GetForegroundWindow, GetWindowLongW,
         GetWindowThreadProcessId, SetForegroundWindow, SetWindowLongW, ShowWindow, DI_NORMAL,
-        GWL_EXSTYLE, HICON, SW_SHOWNOACTIVATE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        GWL_EXSTYLE, HICON, SW_HIDE, SW_SHOWNOACTIVATE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
         WS_EX_TRANSPARENT,
     };
 
@@ -117,6 +117,13 @@ pub mod platform {
         unsafe {
             let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+    }
+
+    pub fn hide_window_direct(hwnd_raw: isize) {
+        unsafe {
+            let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+            let _ = ShowWindow(hwnd, SW_HIDE);
         }
     }
 
@@ -785,6 +792,7 @@ pub mod platform {
     use super::*;
     pub fn make_window_click_through_no_activate(_hwnd_raw: isize) {}
     pub fn show_window_no_activate(_hwnd_raw: isize) {}
+    pub fn hide_window_direct(_hwnd_raw: isize) {}
     pub fn get_cursor_position() -> Option<(i32, i32)> { None }
     pub fn remove_window_border_artifacts(_hwnd_raw: isize, _round_corners: bool) {}
     pub fn is_launch_at_startup_enabled() -> bool { false }

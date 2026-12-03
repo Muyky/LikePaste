@@ -19,8 +19,8 @@ use crate::win32_helper::platform;
 
 static TOAST_SEQ: AtomicU64 = AtomicU64::new(0);
 
-const TOAST_LOGICAL_WIDTH: f64 = 280.0;
-const TOAST_LOGICAL_HEIGHT: f64 = 48.0;
+const TOAST_LOGICAL_WIDTH: f64 = 240.0;
+const TOAST_LOGICAL_HEIGHT: f64 = 38.0;
 
 pub fn show_copy_toast(app: &AppHandle, item: ClipboardItem, position: &str) {
     let Some(toast) = app.get_webview_window("toast") else {
@@ -74,9 +74,15 @@ pub fn show_copy_toast(app: &AppHandle, item: ClipboardItem, position: &str) {
     let seq = TOAST_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
     let app_clone = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(1400));
+        std::thread::sleep(std::time::Duration::from_millis(800));
         if TOAST_SEQ.load(Ordering::SeqCst) == seq {
             if let Some(t) = app_clone.get_webview_window("toast") {
+                #[cfg(target_os = "windows")]
+                {
+                    if let Ok(hwnd) = t.hwnd() {
+                        platform::hide_window_direct(hwnd.0 as isize);
+                    }
+                }
                 let _ = t.hide();
             }
         }
@@ -699,7 +705,7 @@ pub fn run() {
                 #[cfg(target_os = "windows")]
                 {
                     if let Ok(hwnd) = toast_win.hwnd() {
-                        platform::remove_window_border_artifacts(hwnd.0 as isize, true);
+                        platform::remove_window_border_artifacts(hwnd.0 as isize, false);
                         platform::make_window_click_through_no_activate(hwnd.0 as isize);
                     }
                 }
