@@ -159,6 +159,7 @@ export function App() {
 
   // Drag & Drop state
   const [draggingItemId, setDraggingItemId] = useState<number | null>(null);
+  const draggingItemIdRef = useRef<number | null>(null);
   const [draggingBoardId, setDraggingBoardId] = useState<number | null>(null);
   const [dragOverBoardId, setDragOverBoardId] = useState<number | null>(null);
   const [dragOverStack, setDragOverStack] = useState(false);
@@ -743,6 +744,7 @@ export function App() {
   // --- Drag & Drop Handlers ---
   const handleCardDragStart = useCallback(
     (item: ClipboardItem, e: React.DragEvent<HTMLDivElement>) => {
+      draggingItemIdRef.current = item.id;
       setDraggingItemId(item.id);
       e.dataTransfer.effectAllowed = 'copyMove';
       e.dataTransfer.setData(DRAG_MIME, String(item.id));
@@ -755,6 +757,7 @@ export function App() {
   );
 
   const handleCardDragEnd = useCallback(() => {
+    draggingItemIdRef.current = null;
     setDraggingItemId(null);
     setDragOverBoardId(null);
     setDragOverStack(false);
@@ -835,7 +838,9 @@ export function App() {
       e.preventDefault();
       setDragOverStack(false);
       const rawId = e.dataTransfer.getData(DRAG_MIME);
-      const itemId = rawId ? Number(rawId) : draggingItemId;
+      const itemId = rawId ? Number(rawId) : draggingItemIdRef.current ?? draggingItemId;
+      draggingItemIdRef.current = null;
+      setDraggingItemId(null);
       if (!itemId) return;
       const item = items.find((it) => it.id === itemId);
       if (!item) return;
@@ -850,7 +855,8 @@ export function App() {
 
   const handleDragOverCard = useCallback(
     (targetItem: ClipboardItem, e: React.DragEvent<HTMLDivElement>) => {
-      if (draggingItemId === null || draggingItemId === targetItem.id) {
+      const activeDragId = draggingItemIdRef.current ?? draggingItemId;
+      if (activeDragId === null || activeDragId === targetItem.id) {
         return;
       }
       e.preventDefault();
@@ -876,9 +882,10 @@ export function App() {
     async (targetItem: ClipboardItem, e: React.DragEvent<HTMLDivElement>) => {
       e.preventDefault();
       const rawId = e.dataTransfer.getData(DRAG_MIME);
-      const sourceId = rawId ? Number(rawId) : draggingItemId;
+      const sourceId = rawId ? Number(rawId) : draggingItemIdRef.current ?? draggingItemId;
       const position = dropTarget?.position ?? 'before';
       setDropTarget(null);
+      draggingItemIdRef.current = null;
       setDraggingItemId(null);
 
       if (!sourceId || sourceId === targetItem.id) return;
@@ -1257,8 +1264,10 @@ export function App() {
               e.dataTransfer.dropEffect = draggingBoardId !== null ? 'move' : 'copy';
               setDragOverBoardId(pb.id);
             }}
-            onDragLeave={() => {
-              setDragOverBoardId((prev) => (prev === pb.id ? null : prev));
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                setDragOverBoardId((prev) => (prev === pb.id ? null : prev));
+              }
             }}
             onDrop={(e) => void handleDropOnPinboard(pb, e)}
             className={[
@@ -1358,11 +1367,16 @@ export function App() {
         }
         onClick={() => setStackOpen((v) => !v)}
         onDragOver={(e) => {
-          if (draggingItemId === null) return;
+          if ((draggingItemIdRef.current ?? draggingItemId) === null) return;
           e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
           setDragOverStack(true);
         }}
-        onDragLeave={() => setDragOverStack(false)}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+            setDragOverStack(false);
+          }
+        }}
         onDrop={handleDropOnStack}
         className={[
           'relative flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-xl transition-all',
@@ -1429,6 +1443,7 @@ export function App() {
           setStackItems((prev) => prev.filter((_, i) => i !== idx))
         }
         onReorder={handleReorderStack}
+        onDropExternalCard={handleDropOnStack}
         onReverse={handleReverseStack}
         onClear={handleClearStack}
       />

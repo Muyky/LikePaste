@@ -27,6 +27,7 @@ interface PasteStackPopoverProps {
   onPasteMergedAll: () => void;
   onRemoveAt: (index: number) => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
+  onDropExternalCard?: (e: React.DragEvent) => void;
   onReverse: () => void;
   onClear: () => void;
 }
@@ -43,6 +44,7 @@ export const PasteStackPopover: React.FC<PasteStackPopoverProps> = ({
   onPasteMergedAll,
   onRemoveAt,
   onReorder,
+  onDropExternalCard,
   onReverse,
   onClear,
 }) => {
@@ -90,6 +92,17 @@ export const PasteStackPopover: React.FC<PasteStackPopoverProps> = ({
     <div
       ref={rootRef}
       onClick={(e) => e.stopPropagation()}
+      onDragOver={(e) => {
+        if (dragIdx === null && onDropExternalCard) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
+        }
+      }}
+      onDrop={(e) => {
+        if (dragIdx === null && onDropExternalCard) {
+          onDropExternalCard(e);
+        }
+      }}
       className="animate-menu-pop absolute top-10 right-0 z-50 flex w-[300px] max-w-[calc(100vw-20px)] flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white/96 text-xs shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/96"
     >
       {/* Header */}
@@ -180,8 +193,10 @@ export const PasteStackPopover: React.FC<PasteStackPopoverProps> = ({
                   e.preventDefault();
                   setOverIdx(idx);
                 }}
-                onDragLeave={() => {
-                  setOverIdx((prev) => (prev === idx ? null : prev));
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                    setOverIdx((prev) => (prev === idx ? null : prev));
+                  }
                 }}
                 onDrop={(e) => {
                   e.preventDefault();

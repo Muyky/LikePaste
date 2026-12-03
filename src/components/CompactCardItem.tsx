@@ -88,13 +88,17 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
         onDragStart={onDragStartCard}
         onDragEnd={onDragEndCard}
         onDragOver={onDragOverCard}
-        onDragLeave={onDragLeaveCard}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+            onDragLeaveCard();
+          }
+        }}
         onDrop={onDropOnCard}
         onClick={onSelect}
         onDoubleClick={() => onPaste(false)}
         onContextMenu={onContextMenuCard}
         className={[
-          'group relative flex h-[54px] w-full cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 transition-all duration-120',
+          'group relative flex h-[54px] w-full select-none cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 transition-all duration-120',
           isDragging ? 'scale-[0.98] opacity-45' : '',
           selected
             ? 'border-blue-500/60 bg-blue-500/12 shadow-xs dark:bg-blue-500/16'
@@ -219,7 +223,11 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
       onDragStart={onDragStartCard}
       onDragEnd={onDragEndCard}
       onDragOver={onDragOverCard}
-      onDragLeave={onDragLeaveCard}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+          onDragLeaveCard();
+        }
+      }}
       onDrop={onDropOnCard}
       onClick={onSelect}
       onDoubleClick={() => onPaste(false)}
@@ -232,7 +240,7 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
           : 'var(--card-shadow)',
       }}
       className={[
-        'group relative flex h-[112px] w-full cursor-grab active:cursor-grabbing flex-col overflow-hidden rounded-xl border transition-all duration-150',
+        'group relative flex h-[112px] w-full select-none cursor-grab active:cursor-grabbing flex-col overflow-hidden rounded-xl border transition-all duration-150',
         isDragging ? 'scale-[0.97] opacity-45 ring-2 ring-blue-400/60' : '',
         selected
           ? 'border-blue-500'

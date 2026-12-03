@@ -84,7 +84,11 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
       onDragStart={onDragStartCard}
       onDragEnd={onDragEndCard}
       onDragOver={onDragOverCard}
-      onDragLeave={onDragLeaveCard}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+          onDragLeaveCard();
+        }
+      }}
       onDrop={onDropOnCard}
       onClick={onSelect}
       onDoubleClick={() => onPaste(false)}
@@ -98,7 +102,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
           : 'var(--card-shadow)',
       }}
       className={[
-        'group relative flex h-full shrink-0 cursor-grab active:cursor-grabbing flex-col overflow-hidden rounded-2xl border transition-all duration-150',
+        'group relative flex h-full shrink-0 select-none cursor-grab active:cursor-grabbing flex-col overflow-hidden rounded-2xl border transition-all duration-150',
         isDragging ? 'scale-95 opacity-45 ring-2 ring-blue-400/60' : '',
         selected
           ? 'border-blue-500 -translate-y-0.5'
