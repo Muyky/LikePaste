@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
 
 use crate::db::Database;
-use crate::models::{ContentType, NewClipboardPayload};
+use crate::models::{AppSettings, ContentType, NewClipboardPayload};
 use crate::win32_helper::platform;
 
 static SUPPRESS_NEXT_CLIPBOARD_EVENT: AtomicBool = AtomicBool::new(false);
@@ -224,6 +224,175 @@ fn save_bmp_to_png(bmp_bytes: &[u8], images_dir: &std::path::Path) -> Option<(St
     Some((file_path.to_string_lossy().to_string(), width, height))
 }
 
+pub fn detect_sensitive_text(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.len() < 8 || trimmed.len() > 8000 {
+        return false;
+    }
+    let lower = trimmed.to_lowercase();
+    if lower.contains("-----begin") && lower.contains("private key-----") {
+        return true;
+    }
+    let token_prefixes = [
+        "sk-",
+        "sk_live_",
+        "sk_test_",
+        "ghp_",
+        "gho_",
+        "ghu_",
+        "github_pat_",
+        "akia",
+        "aiza",
+        "xoxb-",
+        "xoxp-",
+        "xoxa-",
+        "bearer eyj",
+    ];
+    for p in token_prefixes {
+        if let Some(pos) = lower.find(p) {
+            let rest = &trimmed[pos..];
+            let token_len = rest
+                .chars()
+                .take_while(|c| !c.is_whitespace())
+                .count();
+            if token_len >= 16 {
+                return true;
+            }
+        }
+    }
+    // JWT token detection (header.payload.signature)
+    if trimmed.starts_with("eyJ") && trimmed.matches('.').count() == 2 && !trimmed.contains(char::is_whitespace) && trimmed.len() >= 40 {
+        return true;
+    }
+    // Explicit secret / password key-value pairs
+    for line in lower.lines().take(12) {
+        let l = line.trim();
+        for key in ["password=", "password:", "passwd=", "api_key=", "apikey=", "secret_key=", "access_token="] {
+            if let Some(idx) = l.find(key) {
+                let val = l[idx + key.len()..].trim().trim_matches('"').trim_matches('\'');
+                if val.len() >= 4 {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+pub fn strip_url_tracking_params(raw_url: &str) -> String {
+    let trimmed = raw_url.trim();
+    let Some(q_idx) = trimmed.find('?') else {
+        return trimmed.to_string();
+    };
+    let (base, rest) = trimmed.split_at(q_idx);
+    let (query_str, hash_part) = match rest[1..].find('#') {
+        Some(h_idx) => (&rest[1..1 + h_idx], &rest[1 + h_idx..]),
+        None => (&rest[1..], ""),
+    };
+    let kept: Vec<&str> = query_str
+        .split('&')
+        .filter(|pair| {
+            let key = pair.split('=').next().unwrap_or("").to_lowercase();
+            if key.is_empty() {
+                return false;
+            }
+            if key.starts_with("utm_") {
+                return false;
+            }
+            !matches!(
+                key.as_str(),
+                "fbclid"
+                    | "gclid"
+                    | "spm_id_from"
+                    | "vd_source"
+                    | "share_source"
+                    | "share_medium"
+                    | "share_plat"
+                    | "share_session_id"
+                    | "igshid"
+                    | "si"
+                    | "mc_cid"
+                    | "mc_eid"
+                    | "yclid"
+                    | "_hsenc"
+                    | "_hsmi"
+            )
+        })
+        .collect();
+    if kept.is_empty() {
+        format!("{}{}", base, hash_part)
+    } else {
+        format!("{}?{}{}", base, kept.join("&"), hash_part)
+    }
+}
+
+fn apply_smart_rules(
+    payload: &mut NewClipboardPayload,
+    process_exe: &str,
+    settings: &AppSettings,
+) -> Vec<i64> {
+    let mut target_pinboards = Vec::new();
+    let exe_lower = process_exe.to_lowercase();
+    let app_lower = payload.source_app.to_lowercase();
+    let now = chrono::Utc::now().timestamp_millis();
+
+    for rule in &settings.smart_rules {
+        if !rule.enabled {
+            continue;
+        }
+        if rule.match_type != "any" && rule.match_type != payload.content_type.as_str() {
+            continue;
+        }
+        let app_filter = rule.match_app.trim();
+        if !app_filter.is_empty() {
+            let matched_app = app_filter.split(',').any(|tok| {
+                let t = tok.trim().to_lowercase();
+                !t.is_empty() && (exe_lower.contains(&t) || app_lower.contains(&t))
+            });
+            if !matched_app {
+                continue;
+            }
+        }
+        let kw_filter = rule.match_keyword.trim();
+        if !kw_filter.is_empty() {
+            let text_lower = payload.text_content.to_lowercase();
+            let title_lower = payload
+                .preview_title
+                .as_deref()
+                .unwrap_or("")
+                .to_lowercase();
+            let matched_kw = kw_filter.split(',').any(|tok| {
+                let t = tok.trim().to_lowercase();
+                !t.is_empty() && (text_lower.contains(&t) || title_lower.contains(&t))
+            });
+            if !matched_kw {
+                continue;
+            }
+        }
+
+        // Rule matched! Apply actions
+        if rule.action_strip_tracking && payload.content_type == ContentType::Link {
+            payload.text_content = strip_url_tracking_params(&payload.text_content);
+        }
+        if rule.action_favorite {
+            payload.is_favorite = true;
+        }
+        if let Some(ttl) = rule.action_sensitive_ttl {
+            payload.is_sensitive = true;
+            if ttl > 0 {
+                payload.expires_at = Some(now + (ttl as i64) * 1000);
+            }
+        }
+        if let Some(pid) = rule.action_pinboard_id {
+            if !target_pinboards.contains(&pid) {
+                target_pinboards.push(pid);
+            }
+        }
+    }
+
+    target_pinboards
+}
+
 pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
     let seq = platform::get_clipboard_sequence_number();
     if seq != 0 && LAST_CLIPBOARD_SEQ.swap(seq, Ordering::SeqCst) == seq {
@@ -274,9 +443,12 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                     text_content: cached_path,
                     preview_title: Some(title),
                     metadata_json: Some(meta.to_string()),
-                    source_app: app_info.app_name,
-                    source_color: app_info.accent_color,
-                    source_icon: app_info.icon_path,
+                    source_app: app_info.app_name.clone(),
+                    source_color: app_info.accent_color.clone(),
+                    source_icon: app_info.icon_path.clone(),
+                    is_favorite: false,
+                    is_sensitive: false,
+                    expires_at: None,
                 })
             } else {
                 let joined = files.join("\n");
@@ -286,9 +458,12 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                     text_content: joined,
                     preview_title: Some("1 个文件".to_string()),
                     metadata_json: Some(meta),
-                    source_app: app_info.app_name,
-                    source_color: app_info.accent_color,
-                    source_icon: app_info.icon_path,
+                    source_app: app_info.app_name.clone(),
+                    source_color: app_info.accent_color.clone(),
+                    source_icon: app_info.icon_path.clone(),
+                    is_favorite: false,
+                    is_sensitive: false,
+                    expires_at: None,
                 })
             }
         } else {
@@ -301,9 +476,12 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                 text_content: joined,
                 preview_title: Some(title),
                 metadata_json: Some(meta),
-                source_app: app_info.app_name,
-                source_color: app_info.accent_color,
-                source_icon: app_info.icon_path,
+                source_app: app_info.app_name.clone(),
+                source_color: app_info.accent_color.clone(),
+                source_icon: app_info.icon_path.clone(),
+                is_favorite: false,
+                is_sensitive: false,
+                expires_at: None,
             })
         }
     } else if let Some(png_bytes) = platform::read_clipboard_png() {
@@ -313,9 +491,12 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                 text_content: path,
                 preview_title: Some(format!("{} × {} · PNG", width, height)),
                 metadata_json: Some(serde_json::json!({ "width": width, "height": height }).to_string()),
-                source_app: app_info.app_name,
-                source_color: app_info.accent_color,
-                source_icon: app_info.icon_path,
+                source_app: app_info.app_name.clone(),
+                source_color: app_info.accent_color.clone(),
+                source_icon: app_info.icon_path.clone(),
+                is_favorite: false,
+                is_sensitive: false,
+                expires_at: None,
             }
         })
     } else if let Some(bmp_bytes) = platform::read_clipboard_bmp() {
@@ -325,9 +506,12 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                 text_content: path,
                 preview_title: Some(format!("{} × {} · PNG", width, height)),
                 metadata_json: Some(serde_json::json!({ "width": width, "height": height }).to_string()),
-                source_app: app_info.app_name,
-                source_color: app_info.accent_color,
-                source_icon: app_info.icon_path,
+                source_app: app_info.app_name.clone(),
+                source_color: app_info.accent_color.clone(),
+                source_icon: app_info.icon_path.clone(),
+                is_favorite: false,
+                is_sensitive: false,
+                expires_at: None,
             }
         })
     } else if let Some(text) = platform::read_clipboard_text() {
@@ -335,21 +519,30 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
             None
         } else {
             let (content_type, preview_title, metadata_json) = classify_text(&text);
+            let is_sensitive = settings.sensitive_protect_enabled && detect_sensitive_text(&text);
+            let expires_at = if is_sensitive && settings.sensitive_ttl_seconds > 0 {
+                Some(chrono::Utc::now().timestamp_millis() + (settings.sensitive_ttl_seconds as i64) * 1000)
+            } else {
+                None
+            };
             Some(NewClipboardPayload {
                 content_type,
                 text_content: text,
                 preview_title,
                 metadata_json,
-                source_app: app_info.app_name,
-                source_color: app_info.accent_color,
-                source_icon: app_info.icon_path,
+                source_app: app_info.app_name.clone(),
+                source_color: app_info.accent_color.clone(),
+                source_icon: app_info.icon_path.clone(),
+                is_favorite: false,
+                is_sensitive,
+                expires_at,
             })
         }
     } else {
         None
     };
 
-    if let Some(p) = payload {
+    if let Some(mut p) = payload {
         // Ignore redundant delayed-rendering WM_CLIPBOARDUPDATE for identical content
         // so switching to another window never overwrites the original source app!
         let sig = format!("{}::{}", p.content_type.as_str(), p.text_content);
@@ -359,9 +552,36 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
             }
             *last = sig;
         }
-        if let Ok(item) = db.upsert_item(p, settings.max_history) {
+
+        // Apply Smart Rules Engine (auto-clean URLs, auto-favorite, auto-TTL, auto-pinboard)
+        let rule_pinboards = apply_smart_rules(&mut p, &app_info.process_exe, &settings);
+
+        if let Ok(mut item) = db.upsert_item(p, settings.max_history) {
+            for pid in rule_pinboards {
+                if let Ok(next_pids) = db.assign_item_to_pinboard(item.id, pid) {
+                    item.pinboard_ids = next_pids;
+                }
+            }
             crate::on_item_copied_for_stack(&app, &item);
             let _ = app.emit("clipboard-updated", item.clone());
+
+            // Background Windows Offline OCR for newly copied images
+            if item.content_type == ContentType::Image && settings.ocr_enabled && item.ocr_text.is_none() {
+                let db_clone = db.clone();
+                let app_clone = app.clone();
+                let item_id = item.id;
+                let img_path = item.text_content.clone();
+                std::thread::spawn(move || {
+                    if let Ok(text) = crate::ocr::recognize_image_text(std::path::Path::new(&img_path)) {
+                        if !text.trim().is_empty() {
+                            if let Ok(updated) = db_clone.update_item_ocr_text(item_id, text) {
+                                let _ = app_clone.emit("clipboard-updated", updated);
+                            }
+                        }
+                    }
+                });
+            }
+
             if settings.copy_toast_enabled {
                 crate::show_copy_toast(&app, item, &settings.copy_toast_position);
             }

@@ -42,6 +42,7 @@ pub struct ClipboardItem {
     pub content_type: ContentType,
     pub text_content: String,
     pub alias: Option<String>,
+    pub ocr_text: Option<String>,
     pub preview_title: Option<String>,
     pub metadata_json: Option<String>,
     pub source_app: String,
@@ -49,9 +50,44 @@ pub struct ClipboardItem {
     pub source_icon: Option<String>,
     pub char_count: usize,
     pub content_hash: String,
+    pub is_favorite: bool,
+    pub is_sensitive: bool,
+    pub expires_at: Option<i64>,
     pub created_at: i64,
     pub updated_at: i64,
     pub pinboard_ids: Vec<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SmartRule {
+    pub id: String,
+    pub name: String,
+    pub enabled: bool,
+    pub match_type: String,
+    pub match_app: String,
+    pub match_keyword: String,
+    pub action_pinboard_id: Option<i64>,
+    pub action_strip_tracking: bool,
+    pub action_favorite: bool,
+    pub action_sensitive_ttl: Option<u32>,
+}
+
+impl Default for SmartRule {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            enabled: true,
+            match_type: "any".to_string(),
+            match_app: String::new(),
+            match_keyword: String::new(),
+            action_pinboard_id: None,
+            action_strip_tracking: false,
+            action_favorite: false,
+            action_sensitive_ttl: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -88,6 +124,10 @@ pub struct AppSettings {
     pub quick_look_height: u32,
     pub max_history: usize,
     pub plain_text_default: bool,
+    pub ocr_enabled: bool,
+    pub sensitive_protect_enabled: bool,
+    pub sensitive_ttl_seconds: u32,
+    pub smart_rules: Vec<SmartRule>,
     pub ignore_apps: Vec<String>,
     pub paused: bool,
 }
@@ -116,6 +156,35 @@ impl Default for AppSettings {
             quick_look_height: 520,
             max_history: 500,
             plain_text_default: false,
+            ocr_enabled: true,
+            sensitive_protect_enabled: true,
+            sensitive_ttl_seconds: 60,
+            smart_rules: vec![
+                SmartRule {
+                    id: "rule-strip-tracking".to_string(),
+                    name: "链接自动净化追踪参数".to_string(),
+                    enabled: false,
+                    match_type: "link".to_string(),
+                    match_app: String::new(),
+                    match_keyword: String::new(),
+                    action_pinboard_id: None,
+                    action_strip_tracking: true,
+                    action_favorite: false,
+                    action_sensitive_ttl: None,
+                },
+                SmartRule {
+                    id: "rule-github-star".to_string(),
+                    name: "GitHub 链接自动星标置顶".to_string(),
+                    enabled: false,
+                    match_type: "link".to_string(),
+                    match_app: String::new(),
+                    match_keyword: "github.com".to_string(),
+                    action_pinboard_id: None,
+                    action_strip_tracking: false,
+                    action_favorite: true,
+                    action_sensitive_ttl: None,
+                },
+            ],
             ignore_apps: vec![
                 "1password.exe".to_string(),
                 "bitwarden.exe".to_string(),
@@ -153,6 +222,43 @@ pub struct RunningAppInfo {
     pub icon_path: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TypeStat {
+    pub content_type: String,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppStat {
+    pub source_app: String,
+    pub source_color: String,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DailyStat {
+    pub date: String,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardStats {
+    pub total_items: i64,
+    pub today_items: i64,
+    pub week_items: i64,
+    pub favorite_items: i64,
+    pub pinned_items: i64,
+    pub sensitive_items: i64,
+    pub total_chars: i64,
+    pub by_type: Vec<TypeStat>,
+    pub top_apps: Vec<AppStat>,
+    pub daily_last_7_days: Vec<DailyStat>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewClipboardPayload {
@@ -163,4 +269,10 @@ pub struct NewClipboardPayload {
     pub source_app: String,
     pub source_color: String,
     pub source_icon: Option<String>,
+    #[serde(default)]
+    pub is_favorite: bool,
+    #[serde(default)]
+    pub is_sensitive: bool,
+    #[serde(default)]
+    pub expires_at: Option<i64>,
 }

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, FolderOpen, Globe, Layers, Pin, Trash2 } from 'lucide-react';
+import { Check, Eye, FolderOpen, Globe, Layers, Lock, Pin, Star, Trash2 } from 'lucide-react';
 import { resolveImageSrc } from '../lib/api';
 import {
   formatRelativeTime,
@@ -15,15 +15,17 @@ export interface CompactCardItemProps {
   variant: 'drawer' | 'row';
   colorMode: CardColorMode;
   selected: boolean;
+  multiSelected?: boolean;
   inStackIndex: number;
   pinboards: Pinboard[];
   isDragging: boolean;
   dropIndicator: 'before' | 'after' | null;
   canReorder: boolean;
-  onSelect: () => void;
+  onSelect: (e: React.MouseEvent) => void;
   onPaste: (plainText: boolean) => void;
   onQuickLook: () => void;
   onDelete: () => void;
+  onToggleFavorite: () => void;
   onTogglePinboard: (pinboardId: number) => void;
   onToggleStack: () => void;
   onDragStartCard: (e: React.DragEvent<HTMLDivElement>) => void;
@@ -40,6 +42,7 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
   variant,
   colorMode,
   selected,
+  multiSelected = false,
   inStackIndex,
   pinboards,
   isDragging,
@@ -49,6 +52,7 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
   onPaste,
   onQuickLook,
   onDelete,
+  onToggleFavorite,
   onTogglePinboard,
   onToggleStack,
   onDragStartCard,
@@ -68,13 +72,20 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
   const title = getItemDisplayTitle(item);
 
   const summaryText = (() => {
+    if (item.isSensitive) {
+      return '••••••••••••（敏感内容已脱敏）';
+    }
     if (item.contentType === 'files') {
       const files = parseFiles(item);
       const first = files[0]?.split(/[/\\]/).pop() || item.textContent;
       return files.length > 1 ? `${first} 等 ${files.length} 个文件` : first;
     }
     if (isImage) {
-      return item.previewTitle ? `图片 · ${item.previewTitle}` : '剪贴板图片';
+      return item.ocrText
+        ? `[OCR] ${item.ocrText.replace(/\s+/g, ' ').trim()}`
+        : item.previewTitle
+          ? `图片 · ${item.previewTitle}`
+          : '剪贴板图片';
     }
     return item.textContent.replace(/\s+/g, ' ').trim();
   })();
@@ -100,9 +111,11 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
         className={[
           'group relative flex h-[54px] w-full select-none cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 transition-all duration-120',
           isDragging ? 'scale-[0.98] opacity-45' : '',
-          selected
-            ? 'border-blue-500/60 bg-blue-500/12 shadow-xs dark:bg-blue-500/16'
-            : 'border-transparent bg-white/55 hover:border-slate-900/10 hover:bg-white/85 dark:bg-white/[0.04] dark:hover:border-white/12 dark:hover:bg-white/[0.08]',
+          multiSelected
+            ? 'border-blue-600 bg-blue-500/18 ring-1 ring-blue-500/50'
+            : selected
+              ? 'border-blue-500/60 bg-blue-500/12 shadow-xs dark:bg-blue-500/16'
+              : 'border-transparent bg-white/55 hover:border-slate-900/10 hover:bg-white/85 dark:bg-white/[0.04] dark:hover:border-white/12 dark:hover:bg-white/[0.08]',
         ].join(' ')}
       >
         {canReorder && dropIndicator === 'before' && (
@@ -151,6 +164,13 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
         {/* Middle Primary & Secondary text */}
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
+            {multiSelected && (
+              <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-blue-500 text-white">
+                <Check className="h-2.5 w-2.5 stroke-[3]" />
+              </span>
+            )}
+            {item.isFavorite && <Star className="h-3 w-3 shrink-0 fill-amber-400 text-amber-400" />}
+            {item.isSensitive && <Lock className="h-3 w-3 shrink-0 text-amber-500" />}
             <span className="truncate text-[12px] font-semibold text-slate-800 dark:text-slate-100">
               {item.alias || summaryText || title}
             </span>
@@ -281,6 +301,27 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          {multiSelected && (
+            <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-white text-blue-600">
+              <Check className="h-2.5 w-2.5 stroke-[3]" />
+            </span>
+          )}
+          <button
+            type="button"
+            title={item.isFavorite ? '取消星标置顶 (F)' : '星标置顶 (F)'}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleFavorite();
+            }}
+            className={[
+              'rounded p-0.5 transition-all',
+              item.isFavorite
+                ? 'text-amber-300 opacity-100'
+                : 'text-white/65 opacity-0 hover:text-white group-hover:opacity-100',
+            ].join(' ')}
+          >
+            <Star className={`h-3 w-3 ${item.isFavorite ? 'fill-current' : ''}`} />
+          </button>
           <span className="text-[10px] text-white/80">{formatRelativeTime(item.updatedAt)}</span>
           {index < 9 && (
             <span className="rounded bg-black/25 px-1.5 py-0.5 text-[9.5px] font-medium text-white/95">
@@ -292,7 +333,12 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
 
       {/* Body */}
       <div className="flex min-h-0 flex-1 items-center gap-2.5 px-3 py-1.5">
-        {isColor ? (
+        {item.isSensitive ? (
+          <div className="flex flex-1 items-center gap-2 text-amber-600 dark:text-amber-400">
+            <Lock className="h-4 w-4 shrink-0" />
+            <span className="font-mono text-xs tracking-wider">••••••••••••（敏感内容）</span>
+          </div>
+        ) : isColor ? (
           <div className="flex flex-1 items-center gap-2.5">
             <div
               style={{ backgroundColor: item.textContent.trim() }}

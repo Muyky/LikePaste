@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import {
   ArrowLeft,
   ArrowRight,
+  BarChart3,
   Check,
   Layers,
+  ListChecks,
   Moon,
   Pause,
   Pencil,
@@ -18,9 +20,11 @@ import {
 } from 'lucide-react';
 import {
   assignItemToPinboard,
+  assignItemsToPinboardBatch,
   clearUnpinned,
   createPinboard,
   deleteItem,
+  deleteItemsBatch,
   deletePinboard,
   getSettings,
   getStackState,
@@ -38,13 +42,17 @@ import {
   resizeShelfHeight,
   resizeSideWidth,
   revealInExplorer,
+  runItemOcr,
   saveSettings,
+  setDraggingItem,
+  setItemSensitive,
   setKeepOpen,
   stackClear,
   stackPasteAt,
   stackPasteMerged,
   stackPasteNext,
   stackPushItem,
+  stackPushItemsBatch,
   stackRemoveAt,
   stackReorder,
   stackReverse,
@@ -56,6 +64,7 @@ import {
   subscribeSettingsUpdated,
   subscribeShelfVisibility,
   subscribeStackUpdated,
+  toggleItemFavorite,
   toggleItemPinboard,
   toggleStackWindow,
   updateItemContent,
@@ -74,10 +83,12 @@ import { CompactCardItem } from './components/CompactCardItem';
 import { ContextMenu, type TextTransformKind } from './components/ContextMenu';
 import { LayoutSwitcherMenu } from './components/LayoutSwitcherMenu';
 import { PasteStackPopover } from './components/PasteStackPopover';
+import { QrCodeModal } from './components/QrCodeModal';
 import { QuickLookModal } from './components/QuickLookModal';
 import { SettingsModal } from './components/SettingsModal';
 import { matchesShortcut } from './components/ShortcutInput';
 import { SpotlightPreviewPane } from './components/SpotlightPreviewPane';
+import { StatsModal } from './components/StatsModal';
 import type {
   AppSettings,
   ClipboardItem,
@@ -98,8 +109,9 @@ const BOARD_COLORS = [
   '#64748B',
 ];
 
-const TYPE_FILTERS: { id: 'all' | ContentType; label: string }[] = [
+const TYPE_FILTERS: { id: 'all' | 'favorite' | ContentType; label: string }[] = [
   { id: 'all', label: '全部' },
+  { id: 'favorite', label: '★ 置顶' },
   { id: 'text', label: '文本' },
   { id: 'code', label: '代码' },
   { id: 'link', label: '链接' },
@@ -147,14 +159,22 @@ export function App() {
     quickLookHeight: 520,
     maxHistory: 500,
     plainTextDefault: false,
+    ocrEnabled: true,
+    sensitiveProtectEnabled: true,
+    sensitiveTtlSeconds: 60,
+    smartRules: [],
     ignoreApps: [],
     paused: false,
   });
 
   const [query, setQuery] = useState('');
   const [activePinboardId, setActivePinboardId] = useState<number | null>(null);
-  const [activeType, setActiveType] = useState<'all' | ContentType>('all');
+  const [activeType, setActiveType] = useState<'all' | 'favorite' | ContentType>('all');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [batchPinMenuOpen, setBatchPinMenuOpen] = useState(false);
+  const [qrText, setQrText] = useState<string | null>(null);
+  const [statsOpen, setStatsOpen] = useState(false);
   const [quickLookItem, setQuickLookItem] = useState<ClipboardItem | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; item: ClipboardItem } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -409,6 +429,10 @@ export function App() {
       setSettingsOpen(false);
       setAddingBoard(false);
       setStackOpen(false);
+      setQrText(null);
+      setStatsOpen(false);
+      setSelectedIds([]);
+      setBatchPinMenuOpen(false);
       setItems((prev) => (prev.length > PAGE_SIZE ? prev.slice(0, PAGE_SIZE) : prev));
       setHasMore(true);
     };
@@ -671,6 +695,117 @@ export function App() {
     [refreshData]
   );
 
+  const handleToggleFavorite = useCallback(
+    async (id: number) => {
+      const updated = await toggleItemFavorite(id);
+      await refreshData();
+      showToast(updated.isFavorite ? '已星标置顶（永不被清理）' : '已取消星标置顶');
+    },
+    [refreshData, showToast]
+  );
+
+  const handleRunOcr = useCallback(
+    async (item: ClipboardItem) => {
+      showToast('正在离线识别图片文字...');
+      try {
+        const updated = await runItemOcr(item.id);
+        await refreshData();
+        if (updated.ocrText) {
+          showToast(`OCR 识别完成（${updated.ocrText.length} 字），可直接搜索或粘贴`);
+        } else {
+          showToast('未在图片中识别到文字');
+        }
+      } catch (e) {
+        showToast(String(e));
+      }
+    },
+    [refreshData, showToast]
+  );
+
+  const handleToggleSensitive = useCallback(
+    async (item: ClipboardItem) => {
+      const nextSensitive = !item.isSensitive;
+      const ttl = nextSensitive ? settings.sensitiveTtlSeconds || 60 : null;
+      await setItemSensitive(item.id, nextSensitive, ttl);
+      await refreshData();
+      showToast(
+        nextSensitive
+          ? ttl
+            ? `已开启敏感脱敏保护（${ttl}s 后自动销毁）`
+            : '已开启敏感脱敏保护'
+          : '已取消敏感脱敏保护'
+      );
+    },
+    [settings.sensitiveTtlSeconds, refreshData, showToast]
+  );
+
+  const handleCardSelect = useCallback(
+    (index: number, item: ClipboardItem, e: React.MouseEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        setSelectedIds((prev) =>
+          prev.includes(item.id) ? prev.filter((id) => id !== item.id) : [...prev, item.id]
+        );
+        setSelectedIndex(index);
+      } else if (e.shiftKey) {
+        const start = Math.min(selectedIndex, index);
+        const end = Math.max(selectedIndex, index);
+        const rangeIds = items.slice(start, end + 1).map((it) => it.id);
+        setSelectedIds(rangeIds);
+        setSelectedIndex(index);
+      } else {
+        if (selectedIds.length > 0) setSelectedIds([]);
+        setSelectedIndex(index);
+      }
+    },
+    [items, selectedIndex, selectedIds.length]
+  );
+
+  const handleBatchPushStack = useCallback(async () => {
+    const picked = selectedIds
+      .map((id) => items.find((it) => it.id === id))
+      .filter((it): it is ClipboardItem => Boolean(it));
+    if (picked.length === 0) return;
+    const next = await stackPushItemsBatch(picked);
+    setStackItems(next.items);
+    setSelectedIds([]);
+    showToast(`已将 ${picked.length} 项批量加入连续粘贴队列`);
+  }, [selectedIds, items, showToast]);
+
+  const handleBatchMergePaste = useCallback(async () => {
+    const picked = selectedIds
+      .map((id) => items.find((it) => it.id === id))
+      .filter((it): it is ClipboardItem => it !== undefined && it.contentType !== 'image');
+    if (picked.length === 0) {
+      showToast('选中的条目中没有可合并粘贴的文本');
+      return;
+    }
+    const merged = picked.map((it) => it.textContent).join('\n');
+    setSelectedIds([]);
+    await handlePaste({ ...picked[0], contentType: 'text', textContent: merged }, true, true);
+    showToast(`已合并粘贴 ${picked.length} 项内容`);
+  }, [selectedIds, items, handlePaste, showToast]);
+
+  const handleBatchAssignPinboard = useCallback(
+    async (pinboardId: number) => {
+      if (selectedIds.length === 0) return;
+      const count = await assignItemsToPinboardBatch(selectedIds, pinboardId);
+      setBatchPinMenuOpen(false);
+      setSelectedIds([]);
+      await refreshData();
+      const board = pinboards.find((b) => b.id === pinboardId);
+      showToast(`已将 ${count} 项归类到「${board?.name ?? '看板'}」`);
+    },
+    [selectedIds, pinboards, refreshData, showToast]
+  );
+
+  const handleBatchDelete = useCallback(async () => {
+    if (selectedIds.length === 0) return;
+    const count = await deleteItemsBatch(selectedIds);
+    setSelectedIds([]);
+    await refreshData();
+    showToast(`已批量删除 ${count} 条记录`);
+  }, [selectedIds, refreshData, showToast]);
+
   const handleToggleStack = useCallback(
     async (item: ClipboardItem) => {
       const existed = stackItems.some((it) => it.id === item.id);
@@ -757,11 +892,14 @@ export function App() {
     (item: ClipboardItem, e: React.DragEvent<HTMLDivElement>) => {
       draggingItemIdRef.current = item.id;
       setDraggingItemId(item.id);
+      void setDraggingItem(item);
       e.dataTransfer.effectAllowed = 'copyMove';
       e.dataTransfer.setData(DRAG_MIME, String(item.id));
-      // Also populate text/plain so cards can be dragged directly into external apps
+      // Also populate text/plain so cards can be dragged directly into external apps or stack window
       if (item.contentType !== 'image') {
         e.dataTransfer.setData('text/plain', item.textContent);
+      } else {
+        e.dataTransfer.setData('text/plain', item.previewTitle || item.textContent);
       }
     },
     []
@@ -770,6 +908,7 @@ export function App() {
   const handleCardDragEnd = useCallback(() => {
     draggingItemIdRef.current = null;
     setDraggingItemId(null);
+    void setDraggingItem(null);
     setDragOverBoardId(null);
     setDragOverStack(false);
     setDropTarget(null);
@@ -897,6 +1036,7 @@ export function App() {
       setDropTarget(null);
       draggingItemIdRef.current = null;
       setDraggingItemId(null);
+      void setDraggingItem(null);
 
       if (!sourceId || sourceId === targetItem.id) return;
 
@@ -1025,7 +1165,10 @@ export function App() {
 
       if (e.key === 'Escape') {
         e.preventDefault();
-        if (query) {
+        if (selectedIds.length > 0) {
+          setSelectedIds([]);
+          setBatchPinMenuOpen(false);
+        } else if (query) {
           setQuery('');
         } else {
           void hideShelf();
@@ -1098,7 +1241,13 @@ export function App() {
 
       if (!inInput && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'q' && items[selectedIndex]) {
         e.preventDefault();
-        handleToggleStack(items[selectedIndex]);
+        void handleToggleStack(items[selectedIndex]);
+        return;
+      }
+
+      if (!inInput && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'f' && items[selectedIndex]) {
+        e.preventDefault();
+        void handleToggleFavorite(items[selectedIndex].id);
         return;
       }
 
@@ -1129,8 +1278,10 @@ export function App() {
     settings.plainTextShortcut,
     settings.quickLookShortcut,
     isHorizontal,
+    selectedIds.length,
     handleCycleLayoutMode,
     handleToggleStack,
+    handleToggleFavorite,
     handlePaste,
     handleDelete,
     handleOpenQuickLook,
@@ -1518,6 +1669,17 @@ export function App() {
       {!compact && (
         <button
           type="button"
+          title="剪贴板数据统计"
+          onClick={() => setStatsOpen(true)}
+          className="flex h-8 w-8 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10"
+        >
+          <BarChart3 className="h-3.5 w-3.5" />
+        </button>
+      )}
+
+      {!compact && (
+        <button
+          type="button"
           title="切换浅色 / 暗黑模式"
           onClick={handleToggleThemeQuick}
           className="flex h-8 w-8 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10"
@@ -1578,17 +1740,19 @@ export function App() {
                   variant={variant}
                   colorMode={settings.cardColorMode || 'app'}
                   selected={index === selectedIndex}
+                  multiSelected={selectedIds.includes(item.id)}
                   inStackIndex={stackIds.indexOf(item.id)}
                   pinboards={pinboards}
                   isDragging={draggingItemId === item.id}
                   dropIndicator={dropTarget?.itemId === item.id ? dropTarget.position : null}
                   canReorder={true}
-                  onSelect={() => setSelectedIndex(index)}
+                  onSelect={(e) => handleCardSelect(index, item, e)}
                   onPaste={(plain) => void handlePaste(item, plain)}
                   onQuickLook={() => handleOpenQuickLook(item)}
                   onDelete={() => void handleDelete(item.id)}
+                  onToggleFavorite={() => void handleToggleFavorite(item.id)}
                   onTogglePinboard={(pid) => void handleTogglePinboard(item.id, pid)}
-                  onToggleStack={() => handleToggleStack(item)}
+                  onToggleStack={() => void handleToggleStack(item)}
                   onDragStartCard={(e) => handleCardDragStart(item, e)}
                   onDragEndCard={handleCardDragEnd}
                   onDragOverCard={(e) => handleDragOverCard(item, e)}
@@ -1740,17 +1904,19 @@ export function App() {
                         cardWidth={cardWidth}
                         colorMode={settings.cardColorMode || 'app'}
                         selected={index === selectedIndex}
+                        multiSelected={selectedIds.includes(item.id)}
                         inStackIndex={stackIds.indexOf(item.id)}
                         pinboards={pinboards}
                         isDragging={draggingItemId === item.id}
                         dropIndicator={dropTarget?.itemId === item.id ? dropTarget.position : null}
                         canReorder={true}
-                        onSelect={() => setSelectedIndex(index)}
+                        onSelect={(e) => handleCardSelect(index, item, e)}
                         onPaste={(plain) => void handlePaste(item, plain)}
                         onQuickLook={() => handleOpenQuickLook(item)}
                         onDelete={() => void handleDelete(item.id)}
+                        onToggleFavorite={() => void handleToggleFavorite(item.id)}
                         onTogglePinboard={(pid) => void handleTogglePinboard(item.id, pid)}
-                        onToggleStack={() => handleToggleStack(item)}
+                        onToggleStack={() => void handleToggleStack(item)}
                         onDragStartCard={(e) => handleCardDragStart(item, e)}
                         onDragEndCard={handleCardDragEnd}
                         onDragOverCard={(e) => handleDragOverCard(item, e)}
@@ -1857,9 +2023,16 @@ export function App() {
               }
               onOpenUrl={() => selectedItem && void openExternalUrl(selectedItem.textContent)}
               onRevealFile={() => selectedItem && void revealInExplorer(selectedItem.textContent)}
-              onToggleStack={() => selectedItem && handleToggleStack(selectedItem)}
+              onToggleStack={() => selectedItem && void handleToggleStack(selectedItem)}
+              onToggleFavorite={() => selectedItem && void handleToggleFavorite(selectedItem.id)}
               onTogglePinboard={(pid) =>
                 selectedItem && void handleTogglePinboard(selectedItem.id, pid)
+              }
+              onShowQr={() => selectedItem && setQrText(selectedItem.textContent)}
+              onRunOcr={() => selectedItem && void handleRunOcr(selectedItem)}
+              onPasteOcrText={(txt) =>
+                selectedItem &&
+                void handlePaste({ ...selectedItem, contentType: 'text', textContent: txt }, true, true)
               }
               onDelete={() => selectedItem && void handleDelete(selectedItem.id)}
             />
@@ -1893,6 +2066,80 @@ export function App() {
             <span>{items.length} 条</span>
           </footer>
         </>
+      )}
+
+      {/* Floating Multi-Select Batch Action Bar */}
+      {selectedIds.length > 0 && (
+        <div className="animate-menu-pop fixed bottom-8 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-2xl border border-blue-500/30 bg-white/95 px-3 py-1.5 text-xs shadow-2xl backdrop-blur-2xl dark:bg-zinc-900/95">
+          <span className="rounded-lg bg-blue-500 px-2 py-0.5 font-mono text-[11px] font-bold text-white">
+            已选 {selectedIds.length} 项
+          </span>
+          <button
+            type="button"
+            onClick={() => void handleBatchPushStack()}
+            className="flex items-center gap-1 rounded-xl px-2.5 py-1 font-medium text-slate-700 hover:bg-blue-500/12 hover:text-blue-600 dark:text-slate-200 dark:hover:text-blue-400"
+          >
+            <Layers className="h-3.5 w-3.5" />
+            加入队列
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleBatchMergePaste()}
+            className="flex items-center gap-1 rounded-xl px-2.5 py-1 font-medium text-slate-700 hover:bg-blue-500/12 hover:text-blue-600 dark:text-slate-200 dark:hover:text-blue-400"
+          >
+            <ListChecks className="h-3.5 w-3.5" />
+            合并粘贴
+          </button>
+          {pinboards.length > 0 && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setBatchPinMenuOpen((v) => !v)}
+                className="flex items-center gap-1 rounded-xl px-2.5 py-1 font-medium text-slate-700 hover:bg-amber-500/12 hover:text-amber-600 dark:text-slate-200 dark:hover:text-amber-400"
+              >
+                <Pin className="h-3.5 w-3.5" />
+                归类看板
+              </button>
+              {batchPinMenuOpen && (
+                <div className="animate-menu-pop absolute bottom-9 left-0 z-50 w-40 rounded-xl border border-slate-900/12 bg-white/96 p-1 shadow-xl backdrop-blur-xl dark:border-white/14 dark:bg-zinc-900/96">
+                  {pinboards.map((pb) => (
+                    <button
+                      key={pb.id}
+                      type="button"
+                      onClick={() => void handleBatchAssignPinboard(pb.id)}
+                      className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] hover:bg-slate-900/6 dark:hover:bg-white/10"
+                    >
+                      <span
+                        style={{ backgroundColor: pb.color }}
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      />
+                      <span className="truncate">{pb.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => void handleBatchDelete()}
+            className="flex items-center gap-1 rounded-xl px-2.5 py-1 font-medium text-red-500 hover:bg-red-500/12"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            删除
+          </button>
+          <button
+            type="button"
+            title="取消多选 (Esc)"
+            onClick={() => {
+              setSelectedIds([]);
+              setBatchPinMenuOpen(false);
+            }}
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-900/8 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
       )}
 
       {/* Floating Toast */}
@@ -2114,6 +2361,10 @@ export function App() {
           onRevealFile={() => void revealInExplorer(contextMenu.item.textContent)}
           onTransformPaste={(kind) => void handleTransformPaste(contextMenu.item, kind)}
           onToggleStack={() => void handleToggleStack(contextMenu.item)}
+          onToggleFavorite={() => void handleToggleFavorite(contextMenu.item.id)}
+          onShowQr={() => setQrText(contextMenu.item.textContent)}
+          onRunOcr={() => void handleRunOcr(contextMenu.item)}
+          onToggleSensitive={() => void handleToggleSensitive(contextMenu.item)}
           onTogglePinboard={(pid) => void handleTogglePinboard(contextMenu.item.id, pid)}
           onIgnoreSourceApp={() => {
             const appName = contextMenu.item.sourceApp.trim();
@@ -2138,6 +2389,12 @@ export function App() {
         onClose={() => setQuickLookItem(null)}
         onPaste={(it, plain) => void handlePaste(it, plain)}
       />
+
+      {/* QR Code Modal */}
+      <QrCodeModal text={qrText} onClose={() => setQrText(null)} />
+
+      {/* Clipboard Stats Modal */}
+      <StatsModal open={statsOpen} onClose={() => setStatsOpen(false)} />
 
       {/* Settings Modal */}
       <SettingsModal
@@ -2182,7 +2439,7 @@ export function App() {
       {layoutMode === 'bottom' && (
         <div className="pointer-events-none absolute inset-x-0 top-10 flex flex-col items-center gap-2 px-6 text-center">
           <span className="rounded-full border border-slate-900/10 bg-white/60 px-3 py-1 text-[11px] font-semibold tracking-wide text-slate-600 backdrop-blur-md dark:border-white/10 dark:bg-white/8 dark:text-slate-300">
-            LikePaste v1.2.0 · 4 种显示模式 + 常驻钉住预览
+            LikePaste v1.3.0 · 4 种显示模式 + OCR + 智能规则 + 统计预览
           </span>
           <h1 className="text-2xl font-bold tracking-tight text-slate-800 dark:text-white">
             底部/顶部横向流 · 侧边抽屉 · 居中双栏 · 鼠标浮窗

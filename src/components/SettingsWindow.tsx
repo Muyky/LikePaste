@@ -5,6 +5,7 @@ import {
   Check,
   Download,
   Keyboard,
+  Lock,
   Maximize2,
   Monitor,
   Moon,
@@ -13,9 +14,11 @@ import {
   Power,
   RefreshCw,
   RotateCcw,
+  ScanText,
   Search,
   Shield,
   Sliders,
+  Sparkles,
   Sun,
   Trash2,
   Upload,
@@ -28,6 +31,7 @@ import {
   exportBackupJson,
   getSettings,
   importBackupJson,
+  listPinboards,
   listRunningApps,
   resolveImageSrc,
   saveSettings,
@@ -38,9 +42,17 @@ import { LAYOUT_MODE_OPTIONS } from '../lib/layouts';
 import { playCopySound } from '../lib/sound';
 import { LayoutMiniPreview } from './LayoutSwitcherMenu';
 import { ShortcutInput } from './ShortcutInput';
-import type { AppSettings, CopyToastPosition, RunningAppInfo, ThemeMode } from '../types';
+import type {
+  AppSettings,
+  ContentType,
+  CopyToastPosition,
+  Pinboard,
+  RunningAppInfo,
+  SmartRule,
+  ThemeMode,
+} from '../types';
 
-type TabId = 'general' | 'layout' | 'shortcuts' | 'privacy';
+type TabId = 'general' | 'layout' | 'rules' | 'shortcuts' | 'privacy';
 
 const SIZE_PRESETS = [
   {
@@ -103,6 +115,10 @@ export const SettingsWindow: React.FC = () => {
     quickLookHeight: 520,
     maxHistory: 500,
     plainTextDefault: false,
+    ocrEnabled: true,
+    sensitiveProtectEnabled: true,
+    sensitiveTtlSeconds: 60,
+    smartRules: [],
     ignoreApps: ['1password.exe', 'bitwarden.exe', 'keepass.exe', 'keepassxc.exe'],
     paused: false,
   });
@@ -110,6 +126,18 @@ export const SettingsWindow: React.FC = () => {
   const [runningApps, setRunningApps] = useState<RunningAppInfo[]>([]);
   const [runningLoading, setRunningLoading] = useState(false);
   const [runningFilter, setRunningFilter] = useState('');
+  const [pinboards, setPinboards] = useState<Pinboard[]>([]);
+  const [newRule, setNewRule] = useState<Omit<SmartRule, 'id'>>({
+    name: '',
+    enabled: true,
+    matchType: 'any',
+    matchApp: '',
+    matchKeyword: '',
+    actionPinboardId: null,
+    actionStripTracking: false,
+    actionFavorite: false,
+    actionSensitiveTtl: null,
+  });
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -126,6 +154,8 @@ export const SettingsWindow: React.FC = () => {
   useEffect(() => {
     if (tab === 'privacy') {
       void loadRunningApps();
+    } else if (tab === 'rules') {
+      void listPinboards().then(setPinboards);
     }
   }, [tab]);
 
@@ -239,7 +269,7 @@ export const SettingsWindow: React.FC = () => {
           <Sliders className="h-4 w-4 text-blue-500" />
           <span className="text-sm font-semibold">LikePaste · 偏好设置</span>
           <span className="rounded-md bg-blue-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-600 dark:text-blue-400">
-            v1.2.0
+            v1.3.0
           </span>
         </div>
         <button
@@ -257,6 +287,7 @@ export const SettingsWindow: React.FC = () => {
           [
             { id: 'general', label: '通用与外观', Icon: Sliders },
             { id: 'layout', label: '窗口与尺寸', Icon: Maximize2 },
+            { id: 'rules', label: '智能规则', Icon: Sparkles },
             { id: 'shortcuts', label: '快捷键', Icon: Keyboard },
             { id: 'privacy', label: '隐私与存储', Icon: Shield },
           ] as const
@@ -754,6 +785,236 @@ export const SettingsWindow: React.FC = () => {
           </div>
         )}
 
+        {tab === 'rules' && (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-blue-500/20 bg-blue-500/[0.05] px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+              <span className="font-semibold text-blue-600 dark:text-blue-400">智能规则引擎：</span>
+              每次复制新内容时按顺序匹配已启用的规则（同一规则内所有非空条件为「且」关系，逗号分隔多个词为「或」关系），自动完成归类看板、净化链接追踪参数、星标置顶或设置敏感自毁。
+            </div>
+
+            {/* Existing Rules List */}
+            <div className="space-y-2">
+              {(draft.smartRules || []).length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-900/10 py-5 text-center text-[11px] text-slate-400 dark:border-white/10">
+                  暂无智能规则，可在下方创建
+                </div>
+              ) : (
+                (draft.smartRules || []).map((rule) => {
+                  const targetBoard = pinboards.find((p) => p.id === rule.actionPinboardId);
+                  return (
+                    <div
+                      key={rule.id}
+                      className="flex items-center justify-between gap-2.5 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] px-3.5 py-2.5 dark:border-white/10 dark:bg-white/[0.03]"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate font-semibold text-slate-800 dark:text-slate-100">
+                            {rule.name || '未命名规则'}
+                          </span>
+                          <span className="rounded bg-slate-900/6 px-1.5 py-0.5 text-[10px] text-slate-500 dark:bg-white/10 dark:text-slate-300">
+                            类型: {rule.matchType === 'any' ? '全部' : rule.matchType}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-500 dark:text-slate-400">
+                          {rule.matchApp && <span>来源含「{rule.matchApp}」</span>}
+                          {rule.matchKeyword && <span>内容含「{rule.matchKeyword}」</span>}
+                          <span>→</span>
+                          {targetBoard && (
+                            <span className="rounded bg-blue-500/12 px-1.5 py-0.2 text-blue-600 dark:text-blue-400">
+                              归类至「{targetBoard.name}」
+                            </span>
+                          )}
+                          {rule.actionStripTracking && (
+                            <span className="rounded bg-emerald-500/12 px-1.5 py-0.2 text-emerald-600 dark:text-emerald-400">
+                              净化链接追踪参数
+                            </span>
+                          )}
+                          {rule.actionFavorite && (
+                            <span className="rounded bg-amber-500/12 px-1.5 py-0.2 text-amber-600 dark:text-amber-400">
+                              自动星标置顶
+                            </span>
+                          )}
+                          {rule.actionSensitiveTtl && (
+                            <span className="rounded bg-rose-500/12 px-1.5 py-0.2 text-rose-600 dark:text-rose-400">
+                              脱敏 ({rule.actionSensitiveTtl}s 自毁)
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={rule.enabled}
+                          onClick={() => {
+                            const nextRules = (draft.smartRules || []).map((r) =>
+                              r.id === rule.id ? { ...r, enabled: !r.enabled } : r
+                            );
+                            void persist(
+                              { ...draft, smartRules: nextRules },
+                              !rule.enabled ? `已启用规则「${rule.name}」` : `已停用规则「${rule.name}」`
+                            );
+                          }}
+                          className={[
+                            'relative h-5.5 w-10 shrink-0 rounded-full transition-colors',
+                            rule.enabled ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+                          ].join(' ')}
+                        >
+                          <span
+                            className={[
+                              'block h-4.5 w-4.5 rounded-full bg-white shadow transition-transform',
+                              rule.enabled ? 'translate-x-5' : 'translate-x-0.5',
+                            ].join(' ')}
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          title="删除规则"
+                          onClick={() => {
+                            const nextRules = (draft.smartRules || []).filter(
+                              (r) => r.id !== rule.id
+                            );
+                            void persist({ ...draft, smartRules: nextRules }, '已删除规则');
+                          }}
+                          className="rounded-lg p-1 text-slate-400 hover:bg-red-500/12 hover:text-red-500"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Add New Rule Form */}
+            <div className="space-y-3 rounded-2xl border border-slate-900/10 bg-white/70 p-3.5 dark:border-white/12 dark:bg-white/[0.04]">
+              <div className="font-semibold text-slate-800 dark:text-slate-100">新建智能规则</div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  value={newRule.name}
+                  onChange={(e) => setNewRule({ ...newRule, name: e.target.value })}
+                  placeholder="规则名称（如：代码自动进看板）"
+                  className="h-8 rounded-xl border border-slate-900/12 bg-white px-2.5 text-xs outline-none focus:border-blue-500 dark:border-white/12 dark:bg-zinc-800"
+                />
+                <select
+                  value={newRule.matchType}
+                  onChange={(e) =>
+                    setNewRule({ ...newRule, matchType: e.target.value as 'any' | ContentType })
+                  }
+                  className="h-8 rounded-xl border border-slate-900/12 bg-white px-2.5 text-xs outline-none focus:border-blue-500 dark:border-white/12 dark:bg-zinc-800"
+                >
+                  <option value="any">匹配类型：全部</option>
+                  <option value="text">仅文本</option>
+                  <option value="code">仅代码</option>
+                  <option value="link">仅链接</option>
+                  <option value="image">仅图片</option>
+                  <option value="color">仅颜色</option>
+                  <option value="files">仅文件</option>
+                </select>
+                <input
+                  type="text"
+                  value={newRule.matchApp}
+                  onChange={(e) => setNewRule({ ...newRule, matchApp: e.target.value })}
+                  placeholder="来源程序关键词（可选，如 code,chrome）"
+                  className="h-8 rounded-xl border border-slate-900/12 bg-white px-2.5 text-xs outline-none focus:border-blue-500 dark:border-white/12 dark:bg-zinc-800"
+                />
+                <input
+                  type="text"
+                  value={newRule.matchKeyword}
+                  onChange={(e) => setNewRule({ ...newRule, matchKeyword: e.target.value })}
+                  placeholder="内容关键词（可选，如 github.com,SELECT）"
+                  className="h-8 rounded-xl border border-slate-900/12 bg-white px-2.5 text-xs outline-none focus:border-blue-500 dark:border-white/12 dark:bg-zinc-800"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 text-[11px]">
+                <select
+                  value={newRule.actionPinboardId ?? ''}
+                  onChange={(e) =>
+                    setNewRule({
+                      ...newRule,
+                      actionPinboardId: e.target.value ? Number(e.target.value) : null,
+                    })
+                  }
+                  className="h-8 rounded-xl border border-slate-900/12 bg-white px-2.5 text-[11px] outline-none focus:border-blue-500 dark:border-white/12 dark:bg-zinc-800"
+                >
+                  <option value="">不自动归类看板</option>
+                  {pinboards.map((pb) => (
+                    <option key={pb.id} value={pb.id}>
+                      自动归类 → {pb.name}
+                    </option>
+                  ))}
+                </select>
+
+                <label className="flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={newRule.actionStripTracking}
+                    onChange={(e) =>
+                      setNewRule({ ...newRule, actionStripTracking: e.target.checked })
+                    }
+                    className="accent-blue-500"
+                  />
+                  净化链接追踪参数
+                </label>
+
+                <label className="flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={newRule.actionFavorite}
+                    onChange={(e) => setNewRule({ ...newRule, actionFavorite: e.target.checked })}
+                    className="accent-blue-500"
+                  />
+                  自动星标置顶
+                </label>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const name = newRule.name.trim() || '自定义规则';
+                    if (
+                      !newRule.actionPinboardId &&
+                      !newRule.actionStripTracking &&
+                      !newRule.actionFavorite &&
+                      !newRule.actionSensitiveTtl
+                    ) {
+                      setStatusMsg({ type: 'err', text: '请至少选择一个执行动作' });
+                      return;
+                    }
+                    const created: SmartRule = {
+                      ...newRule,
+                      id: `rule-${Date.now()}`,
+                      name,
+                    };
+                    const nextRules = [...(draft.smartRules || []), created];
+                    setNewRule({
+                      name: '',
+                      enabled: true,
+                      matchType: 'any',
+                      matchApp: '',
+                      matchKeyword: '',
+                      actionPinboardId: null,
+                      actionStripTracking: false,
+                      actionFavorite: false,
+                      actionSensitiveTtl: null,
+                    });
+                    void persist({ ...draft, smartRules: nextRules }, `已添加规则「${name}」`);
+                  }}
+                  className="flex items-center gap-1 rounded-xl bg-blue-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-600"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  添加规则
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {tab === 'shortcuts' && (
           <div className="space-y-3">
             <div className="flex items-center justify-between">
@@ -827,6 +1088,118 @@ export const SettingsWindow: React.FC = () => {
 
         {tab === 'privacy' && (
           <div className="space-y-4">
+            {/* Offline OCR & Sensitive Protection */}
+            <div className="grid grid-cols-1 gap-2.5">
+              <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-violet-500/12 text-violet-500">
+                    <ScanText className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <div className="font-semibold text-slate-800 dark:text-slate-100">
+                      图片本地离线 OCR 自动建索引
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      复制图片时调用 Windows 内置离线引擎后台识别文字，直接支持按图中文字搜索
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draft.ocrEnabled}
+                  onClick={() =>
+                    void persist(
+                      { ...draft, ocrEnabled: !draft.ocrEnabled },
+                      !draft.ocrEnabled ? '已开启图片自动离线 OCR' : '已关闭图片自动 OCR'
+                    )
+                  }
+                  className={[
+                    'relative h-6 w-11 shrink-0 rounded-full transition-colors',
+                    draft.ocrEnabled ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+                  ].join(' ')}
+                >
+                  <span
+                    className={[
+                      'block h-5 w-5 rounded-full bg-white shadow transition-transform',
+                      draft.ocrEnabled ? 'translate-x-5.5' : 'translate-x-0.5',
+                    ].join(' ')}
+                  />
+                </button>
+              </div>
+
+              <div className="space-y-2.5 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/12 text-amber-500">
+                      <Lock className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <div className="font-semibold text-slate-800 dark:text-slate-100">
+                        敏感信息自动脱敏与定时自毁
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        自动识别 API Key / Token / 私钥 / 密码，默认打码隐藏并可到期自动销毁
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={draft.sensitiveProtectEnabled}
+                    onClick={() =>
+                      void persist(
+                        { ...draft, sensitiveProtectEnabled: !draft.sensitiveProtectEnabled },
+                        !draft.sensitiveProtectEnabled ? '已开启敏感信息保护' : '已关闭敏感信息保护'
+                      )
+                    }
+                    className={[
+                      'relative h-6 w-11 shrink-0 rounded-full transition-colors',
+                      draft.sensitiveProtectEnabled ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+                    ].join(' ')}
+                  >
+                    <span
+                      className={[
+                        'block h-5 w-5 rounded-full bg-white shadow transition-transform',
+                        draft.sensitiveProtectEnabled ? 'translate-x-5.5' : 'translate-x-0.5',
+                      ].join(' ')}
+                    />
+                  </button>
+                </div>
+
+                {draft.sensitiveProtectEnabled && (
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-900/6 pt-2 dark:border-white/8">
+                    <span className="text-[11px] text-slate-500">自动销毁倒计时：</span>
+                    {[
+                      { sec: 0, label: '仅脱敏不销毁' },
+                      { sec: 30, label: '30 秒' },
+                      { sec: 60, label: '60 秒' },
+                      { sec: 300, label: '5 分钟' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.sec}
+                        type="button"
+                        onClick={() =>
+                          void persist(
+                            { ...draft, sensitiveTtlSeconds: opt.sec },
+                            `敏感自毁时间：${opt.label}`
+                          )
+                        }
+                        className={[
+                          'rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors',
+                          draft.sensitiveTtlSeconds === opt.sec
+                            ? 'bg-amber-500 text-white'
+                            : 'bg-slate-900/5 text-slate-600 hover:bg-slate-900/10 dark:bg-white/8 dark:text-slate-300',
+                        ].join(' ')}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
             <div className="space-y-1.5">
               <label className="font-semibold text-slate-700 dark:text-slate-200">
                 最大保留历史条数（不含已收藏到看板的记录）

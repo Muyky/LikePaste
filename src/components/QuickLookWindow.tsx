@@ -1,5 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, ClipboardCopy, FileText, X } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCopy,
+  Code2,
+  Eye,
+  EyeOff,
+  FileText,
+  QrCode,
+  ScanText,
+  X,
+} from 'lucide-react';
 import { listen } from '@tauri-apps/api/event';
 import {
   closeQuickLook,
@@ -8,12 +19,30 @@ import {
   navigateQuickLook,
   pasteItem,
   resolveImageSrc,
+  runItemOcr,
 } from '../lib/api';
+import { looksLikeMarkdown, MarkdownView } from './MarkdownView';
+import { QrCodeModal } from './QrCodeModal';
 import type { AppSettings, ClipboardItem, ThemeMode } from '../types';
 
 export const QuickLookWindow: React.FC = () => {
   const [item, setItem] = useState<ClipboardItem | null>(null);
   const [theme, setTheme] = useState<ThemeMode>('dark');
+  const [mdMode, setMdMode] = useState(false);
+  const [revealSensitive, setRevealSensitive] = useState(false);
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const [ocrError, setOcrError] = useState<string | null>(null);
+  const [qrOpen, setQrOpen] = useState(false);
+
+  useEffect(() => {
+    if (!item) return;
+    setRevealSensitive(false);
+    setOcrError(null);
+    setMdMode(
+      (item.contentType === 'text' || item.contentType === 'code') &&
+        looksLikeMarkdown(item.textContent)
+    );
+  }, [item?.id]);
 
   useEffect(() => {
     const apply = (mode: ThemeMode) => {
@@ -106,18 +135,94 @@ export const QuickLookWindow: React.FC = () => {
             {isImage ? item.previewTitle || 'PNG 图片' : `${item.charCount} 字符`}
           </span>
         </div>
-        <button
-          type="button"
-          onClick={() => void closeQuickLook()}
-          className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-900/6 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
-        >
-          <X className="h-4 w-4" />
-        </button>
+        <div className="flex items-center gap-1">
+          {!isImage && item.contentType !== 'files' && (
+            <button
+              type="button"
+              title="生成二维码"
+              onClick={() => setQrOpen(true)}
+              className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-900/6 hover:text-blue-500 dark:text-slate-400 dark:hover:bg-white/10"
+            >
+              <QrCode className="h-4 w-4" />
+            </button>
+          )}
+          {(item.contentType === 'text' || item.contentType === 'code') && (
+            <button
+              type="button"
+              title={mdMode ? '切换为纯文本源码' : 'Markdown 渲染预览'}
+              onClick={() => setMdMode((v) => !v)}
+              className={[
+                'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
+                mdMode
+                  ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
+                  : 'text-slate-500 hover:bg-slate-900/6 dark:text-slate-400 dark:hover:bg-white/10',
+              ].join(' ')}
+            >
+              <Code2 className="h-3.5 w-3.5" />
+              {mdMode ? 'MD 渲染' : '源码'}
+            </button>
+          )}
+          {isImage && (
+            <button
+              type="button"
+              disabled={ocrLoading}
+              title="使用 Windows 本地离线 OCR 提取图片文字"
+              onClick={async () => {
+                setOcrLoading(true);
+                setOcrError(null);
+                try {
+                  const updated = await runItemOcr(item.id);
+                  setItem(updated);
+                  if (!updated.ocrText) setOcrError('未在图片中识别到文字');
+                } catch (e) {
+                  setOcrError(String(e));
+                } finally {
+                  setOcrLoading(false);
+                }
+              }}
+              className="flex items-center gap-1 rounded-lg bg-violet-500/12 px-2 py-1 text-[11px] font-medium text-violet-600 transition-colors hover:bg-violet-500/20 disabled:opacity-50 dark:text-violet-400"
+            >
+              <ScanText className="h-3.5 w-3.5" />
+              {ocrLoading ? '识别中...' : 'OCR 提字'}
+            </button>
+          )}
+          {item.isSensitive && (
+            <button
+              type="button"
+              title={revealSensitive ? '隐藏敏感原文' : '临时显示敏感原文'}
+              onClick={() => setRevealSensitive((v) => !v)}
+              className="rounded-lg p-1.5 text-amber-500 hover:bg-amber-500/12"
+            >
+              {revealSensitive ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void closeQuickLook()}
+            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-900/6 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
       {/* Main Preview Area (unconstrained height) */}
       <div className="flex-1 overflow-auto p-5">
-        {item.contentType === 'color' ? (
+        {item.isSensitive && !revealSensitive ? (
+          <div className="flex h-full min-h-[200px] flex-col items-center justify-center gap-3 rounded-2xl border border-amber-500/25 bg-amber-500/[0.05] p-6 text-center">
+            <EyeOff className="h-8 w-8 text-amber-500" />
+            <div className="text-sm font-semibold text-amber-600 dark:text-amber-400">
+              已自动脱敏隐藏敏感内容
+            </div>
+            <button
+              type="button"
+              onClick={() => setRevealSensitive(true)}
+              className="rounded-xl bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-600"
+            >
+              点击临时查看原文
+            </button>
+          </div>
+        ) : item.contentType === 'color' ? (
           <div
             style={{ backgroundColor: item.textContent.trim() }}
             className="flex h-full min-h-[240px] flex-col items-center justify-center gap-2 rounded-2xl font-mono text-3xl font-bold text-white shadow-inner"
@@ -125,12 +230,50 @@ export const QuickLookWindow: React.FC = () => {
             <span>{item.textContent.trim().toUpperCase()}</span>
           </div>
         ) : isImage ? (
-          <div className="flex h-full items-center justify-center rounded-xl bg-slate-900/[0.04] p-3 dark:bg-black/40">
-            <img
-              src={resolveImageSrc(item.textContent)}
-              alt={item.previewTitle || '剪贴板图片'}
-              className="max-h-full max-w-full rounded-lg object-contain shadow-lg"
-            />
+          <div className="flex h-full flex-col gap-3">
+            <div className="flex min-h-0 flex-1 items-center justify-center rounded-xl bg-slate-900/[0.04] p-3 dark:bg-black/40">
+              <img
+                src={resolveImageSrc(item.textContent)}
+                alt={item.previewTitle || '剪贴板图片'}
+                className="max-h-full max-w-full rounded-lg object-contain shadow-lg"
+              />
+            </div>
+            {(item.ocrText || ocrError) && (
+              <div className="shrink-0 rounded-xl border border-slate-900/8 bg-slate-900/[0.03] p-3 dark:border-white/10 dark:bg-white/[0.04]">
+                <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                  <span className="flex items-center gap-1 font-semibold text-violet-600 dark:text-violet-400">
+                    <ScanText className="h-3.5 w-3.5" />
+                    OCR 识别文字
+                  </span>
+                  {item.ocrText && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void pasteItem(
+                          { ...item, contentType: 'text', textContent: item.ocrText! },
+                          true,
+                          true
+                        )
+                      }
+                      className="rounded-lg bg-violet-500 px-2 py-0.5 text-[10.5px] font-semibold text-white hover:bg-violet-600"
+                    >
+                      粘贴识别文字
+                    </button>
+                  )}
+                </div>
+                {ocrError ? (
+                  <p className="text-xs text-red-500">{ocrError}</p>
+                ) : (
+                  <pre className="max-h-28 overflow-y-auto whitespace-pre-wrap break-words font-mono text-xs text-slate-700 select-text dark:text-slate-200">
+                    {item.ocrText}
+                  </pre>
+                )}
+              </div>
+            )}
+          </div>
+        ) : mdMode ? (
+          <div className="min-h-full rounded-xl bg-slate-900/[0.03] p-4 dark:bg-black/30">
+            <MarkdownView content={item.textContent} />
           </div>
         ) : (
           <pre className="min-h-full whitespace-pre-wrap break-words rounded-xl bg-slate-900/[0.04] p-4 font-mono text-[13.5px] leading-relaxed text-slate-800 select-text dark:bg-black/35 dark:text-slate-100">
@@ -138,6 +281,12 @@ export const QuickLookWindow: React.FC = () => {
           </pre>
         )}
       </div>
+
+      <QrCodeModal
+        text={qrOpen ? item.textContent : null}
+        title="手机扫码获取内容"
+        onClose={() => setQrOpen(false)}
+      />
 
       {/* Footer Actions */}
       <div className="flex h-12 shrink-0 items-center justify-between border-t border-slate-900/8 px-4 dark:border-white/10">

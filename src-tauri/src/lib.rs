@@ -1,6 +1,7 @@
 mod clipboard;
 mod db;
 mod models;
+mod ocr;
 mod win32_helper;
 
 use std::path::Path;
@@ -14,7 +15,10 @@ use tauri::{
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::db::Database;
-use crate::models::{AppSettings, BackupData, ClipboardItem, ContentType, Pinboard, RunningAppInfo, StackState};
+use crate::models::{
+    AppSettings, BackupData, ClipboardItem, ClipboardStats, ContentType, Pinboard, RunningAppInfo,
+    StackState,
+};
 use crate::win32_helper::platform;
 
 static TOAST_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -95,6 +99,7 @@ struct AppState {
     keep_open: AtomicBool,
     stack_items: Mutex<Vec<ClipboardItem>>,
     stack_auto_collect: AtomicBool,
+    dragging_item: Mutex<Option<ClipboardItem>>,
 }
 
 const SETTINGS_LOGICAL_WIDTH: f64 = 580.0;
@@ -538,6 +543,7 @@ fn test_copy_toast(app: AppHandle, position: String) {
         content_type: crate::models::ContentType::Text,
         text_content: "复制轻提示位置预览".to_string(),
         alias: None,
+        ocr_text: None,
         preview_title: None,
         metadata_json: None,
         source_app: "LikePaste".to_string(),
@@ -545,6 +551,9 @@ fn test_copy_toast(app: AppHandle, position: String) {
         source_icon: None,
         char_count: 9,
         content_hash: String::new(),
+        is_favorite: false,
+        is_sensitive: false,
+        expires_at: None,
         created_at: 0,
         updated_at: 0,
         pinboard_ids: vec![],
@@ -1033,6 +1042,140 @@ fn stack_paste_merged(app: AppHandle, state: State<AppState>) -> Result<usize, S
 }
 
 #[tauri::command]
+fn run_item_ocr(
+    app: AppHandle,
+    state: State<AppState>,
+    id: i64,
+) -> Result<ClipboardItem, String> {
+    let item = state
+        .db
+        .get_item_by_id(id)?
+        .ok_or_else(|| "未找到该图片记录".to_string())?;
+    if item.content_type != ContentType::Image {
+        return Err("仅支持对图片执行 OCR 文字识别".to_string());
+    }
+    let text = ocr::recognize_image_text(Path::new(&item.text_content))?;
+    let updated = state.db.update_item_ocr_text(id, text)?;
+    let _ = app.emit("clipboard-updated", updated.clone());
+    Ok(updated)
+}
+
+#[tauri::command]
+fn toggle_item_favorite(
+    app: AppHandle,
+    state: State<AppState>,
+    id: i64,
+) -> Result<ClipboardItem, String> {
+    let updated = state.db.toggle_item_favorite(id)?;
+    let _ = app.emit("clipboard-updated", updated.clone());
+    Ok(updated)
+}
+
+#[tauri::command]
+fn set_item_sensitive(
+    app: AppHandle,
+    state: State<AppState>,
+    id: i64,
+    is_sensitive: bool,
+    ttl_seconds: Option<u32>,
+) -> Result<ClipboardItem, String> {
+    let expires_at = if is_sensitive {
+        ttl_seconds.filter(|&s| s > 0).map(|s| {
+            chrono::Utc::now().timestamp_millis() + (s as i64) * 1000
+        })
+    } else {
+        None
+    };
+    let updated = state.db.set_item_sensitive(id, is_sensitive, expires_at)?;
+    let _ = app.emit("clipboard-updated", updated.clone());
+    Ok(updated)
+}
+
+#[tauri::command]
+fn delete_items_batch(
+    app: AppHandle,
+    state: State<AppState>,
+    ids: Vec<i64>,
+) -> Result<usize, String> {
+    if let Ok(mut guard) = state.stack_items.lock() {
+        guard.retain(|it| !ids.contains(&it.id));
+    }
+    let n = state.db.delete_items_batch(ids)?;
+    emit_stack_updated(&app);
+    let _ = app.emit("clipboard-cleared", ());
+    Ok(n)
+}
+
+#[tauri::command]
+fn assign_items_to_pinboard_batch(
+    state: State<AppState>,
+    item_ids: Vec<i64>,
+    pinboard_id: i64,
+) -> Result<usize, String> {
+    state.db.assign_items_to_pinboard_batch(item_ids, pinboard_id)
+}
+
+#[tauri::command]
+fn get_clipboard_stats(state: State<AppState>) -> Result<ClipboardStats, String> {
+    state.db.get_clipboard_stats()
+}
+
+#[tauri::command]
+fn set_dragging_item(state: State<AppState>, item: Option<ClipboardItem>) {
+    if let Ok(mut slot) = state.dragging_item.lock() {
+        *slot = item;
+    }
+}
+
+#[tauri::command]
+fn stack_push_dragging_item(
+    app: AppHandle,
+    state: State<AppState>,
+    fallback_text: Option<String>,
+) -> StackState {
+    let dragged = state.dragging_item.lock().ok().and_then(|mut s| s.take());
+    if let Some(item) = dragged {
+        if let Ok(mut guard) = state.stack_items.lock() {
+            if !guard.iter().any(|it| it.id == item.id) {
+                guard.push(item);
+            }
+        }
+    } else if let Some(txt) = fallback_text.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+        // Fallback if dragged text came from external app or without dragging_item
+        if let Ok(items) = state.db.list_items(Some(txt.clone()), None, None, 5, 0) {
+            if let Some(found) = items.into_iter().find(|it| it.text_content == txt) {
+                if let Ok(mut guard) = state.stack_items.lock() {
+                    if !guard.iter().any(|it| it.id == found.id) {
+                        guard.push(found);
+                    }
+                }
+            }
+        }
+    }
+    let snap = snapshot_stack_state(&state);
+    let _ = app.emit("stack-updated", snap.clone());
+    snap
+}
+
+#[tauri::command]
+fn stack_push_items_batch(
+    app: AppHandle,
+    state: State<AppState>,
+    items: Vec<ClipboardItem>,
+) -> StackState {
+    if let Ok(mut guard) = state.stack_items.lock() {
+        for item in items {
+            if !guard.iter().any(|it| it.id == item.id) {
+                guard.push(item);
+            }
+        }
+    }
+    let snap = snapshot_stack_state(&state);
+    let _ = app.emit("stack-updated", snap.clone());
+    snap
+}
+
+#[tauri::command]
 fn hide_shelf(app: AppHandle) {
     hide_shelf_and_quicklook(&app);
 }
@@ -1109,6 +1252,7 @@ pub fn run() {
                 keep_open: AtomicBool::new(initial_keep_open),
                 stack_items: Mutex::new(Vec::new()),
                 stack_auto_collect: AtomicBool::new(false),
+                dragging_item: Mutex::new(None),
             });
 
             if let Some(window) = app.get_webview_window("main") {
@@ -1208,7 +1352,7 @@ pub fn run() {
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("LikePaste v1.2.0")
+                .tooltip("LikePaste v1.3.0")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => show_shelf_on_active_monitor(app),
                     "stack" => show_stack_window(app),
@@ -1221,6 +1365,18 @@ pub fn run() {
                 tray_builder = tray_builder.icon(icon.clone());
             }
             let _tray = tray_builder.build(app)?;
+
+            // Background sweeper for auto-expiring sensitive items (checks every 5s)
+            let db_sweeper = db.clone();
+            let app_sweeper = app.handle().clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                if let Ok(purged) = db_sweeper.purge_expired_items() {
+                    if purged > 0 {
+                        let _ = app_sweeper.emit("clipboard-cleared", ());
+                    }
+                }
+            });
 
             clipboard::spawn_clipboard_monitor(app.handle().clone(), db);
 
@@ -1274,6 +1430,15 @@ pub fn run() {
             stack_paste_next,
             stack_paste_at,
             stack_paste_merged,
+            run_item_ocr,
+            toggle_item_favorite,
+            set_item_sensitive,
+            delete_items_batch,
+            assign_items_to_pinboard_batch,
+            get_clipboard_stats,
+            set_dragging_item,
+            stack_push_dragging_item,
+            stack_push_items_batch,
             hide_shelf,
         ])
         .run(tauri::generate_context!())

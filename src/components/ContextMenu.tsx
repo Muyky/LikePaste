@@ -9,9 +9,13 @@ import {
   FileText,
   FolderOpen,
   Layers,
+  Lock,
   Pencil,
   Pin,
+  QrCode,
+  ScanText,
   Sparkles,
+  Star,
   Trash2,
 } from 'lucide-react';
 import type { ClipboardItem, Pinboard } from '../types';
@@ -33,6 +37,10 @@ interface ContextMenuProps {
   onRevealFile: () => void;
   onTransformPaste: (kind: TextTransformKind) => void;
   onToggleStack: () => void;
+  onToggleFavorite: () => void;
+  onShowQr: () => void;
+  onRunOcr: () => void;
+  onToggleSensitive: () => void;
   onTogglePinboard: (pinboardId: number) => void;
   onIgnoreSourceApp: () => void;
   onDelete: () => void;
@@ -53,6 +61,10 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onRevealFile,
   onTransformPaste,
   onToggleStack,
+  onToggleFavorite,
+  onShowQr,
+  onRunOcr,
+  onToggleSensitive,
   onTogglePinboard,
   onIgnoreSourceApp,
   onDelete,
@@ -227,6 +239,61 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       )}
 
       <div className="my-1 border-t border-slate-900/8 dark:border-white/10" />
+      <button
+        type="button"
+        onClick={() => {
+          onToggleFavorite();
+          onClose();
+        }}
+        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition-colors hover:bg-amber-500/12 hover:text-amber-600 dark:hover:text-amber-400"
+      >
+        <span className="flex items-center gap-2">
+          <Star className={`h-3.5 w-3.5 ${item.isFavorite ? 'fill-amber-400 text-amber-400' : 'opacity-75'}`} />
+          {item.isFavorite ? '取消星标置顶' : '星标置顶'}
+        </span>
+        <span className="text-[10px] opacity-55">F</span>
+      </button>
+
+      {isImage && (
+        <button
+          type="button"
+          onClick={() => {
+            onRunOcr();
+            onClose();
+          }}
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-violet-600 transition-colors hover:bg-violet-500/12 dark:text-violet-400"
+        >
+          <ScanText className="h-3.5 w-3.5" />
+          提取图中文字 (离线 OCR)
+        </button>
+      )}
+
+      {!isImage && !isFiles && (
+        <button
+          type="button"
+          onClick={() => {
+            onShowQr();
+            onClose();
+          }}
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
+        >
+          <QrCode className="h-3.5 w-3.5 opacity-75" />
+          生成二维码（传手机）
+        </button>
+      )}
+
+      <button
+        type="button"
+        onClick={() => {
+          onToggleSensitive();
+          onClose();
+        }}
+        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
+      >
+        <Lock className="h-3.5 w-3.5 opacity-75" />
+        {item.isSensitive ? '取消敏感脱敏保护' : '标记敏感脱敏 (60s自毁)'}
+      </button>
+
       <button
         type="button"
         onClick={() => {

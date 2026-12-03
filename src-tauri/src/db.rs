@@ -1,11 +1,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use chrono::Utc;
+use chrono::{Duration, Local, TimeZone, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 
-use crate::models::{AppSettings, BackupData, ClipboardItem, ContentType, NewClipboardPayload, Pinboard};
+use crate::models::{
+    AppSettings, AppStat, BackupData, ClipboardItem, ClipboardStats, ContentType, DailyStat,
+    NewClipboardPayload, Pinboard, TypeStat,
+};
 
 pub struct Database {
     conn: Mutex<Connection>,
@@ -32,6 +35,7 @@ impl Database {
                 content_type TEXT NOT NULL,
                 text_content TEXT NOT NULL,
                 alias TEXT,
+                ocr_text TEXT,
                 preview_title TEXT,
                 metadata_json TEXT,
                 source_app TEXT NOT NULL,
@@ -39,6 +43,9 @@ impl Database {
                 source_icon TEXT,
                 char_count INTEGER NOT NULL,
                 content_hash TEXT NOT NULL UNIQUE,
+                is_favorite INTEGER NOT NULL DEFAULT 0,
+                is_sensitive INTEGER NOT NULL DEFAULT 0,
+                expires_at INTEGER,
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL,
                 sort_order INTEGER NOT NULL DEFAULT 0
@@ -100,6 +107,16 @@ impl Database {
         );
         let _ = conn.execute("ALTER TABLE items ADD COLUMN source_icon TEXT", []);
         let _ = conn.execute("ALTER TABLE items ADD COLUMN alias TEXT", []);
+        let _ = conn.execute("ALTER TABLE items ADD COLUMN ocr_text TEXT", []);
+        let _ = conn.execute(
+            "ALTER TABLE items ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE items ADD COLUMN is_sensitive INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = conn.execute("ALTER TABLE items ADD COLUMN expires_at INTEGER", []);
         let _ = conn.execute(
             "ALTER TABLE items ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
             [],
@@ -217,15 +234,29 @@ impl Database {
 
         let id = if let Some(id) = existing_id {
             conn.execute(
-                "UPDATE items SET updated_at = ?1, sort_order = ?2, source_app = ?3, source_color = ?4, source_icon = ?5 WHERE id = ?6",
-                params![now, next_sort, payload.source_app, payload.source_color, payload.source_icon, id],
+                "UPDATE items SET updated_at = ?1, sort_order = ?2, source_app = ?3, source_color = ?4, source_icon = ?5,
+                        is_favorite = CASE WHEN ?6 = 1 THEN 1 ELSE is_favorite END,
+                        is_sensitive = CASE WHEN ?7 = 1 THEN 1 ELSE is_sensitive END,
+                        expires_at = COALESCE(?8, expires_at)
+                 WHERE id = ?9",
+                params![
+                    now,
+                    next_sort,
+                    payload.source_app,
+                    payload.source_color,
+                    payload.source_icon,
+                    if payload.is_favorite { 1i64 } else { 0i64 },
+                    if payload.is_sensitive { 1i64 } else { 0i64 },
+                    payload.expires_at,
+                    id
+                ],
             )
             .map_err(|e| e.to_string())?;
             id
         } else {
             conn.execute(
-                "INSERT INTO items (content_type, text_content, preview_title, metadata_json, source_app, source_color, source_icon, char_count, content_hash, created_at, updated_at, sort_order)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                "INSERT INTO items (content_type, text_content, preview_title, metadata_json, source_app, source_color, source_icon, char_count, content_hash, is_favorite, is_sensitive, expires_at, created_at, updated_at, sort_order)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
                 params![
                     payload.content_type.as_str(),
                     payload.text_content,
@@ -236,6 +267,9 @@ impl Database {
                     payload.source_icon,
                     char_count as i64,
                     content_hash,
+                    if payload.is_favorite { 1i64 } else { 0i64 },
+                    if payload.is_sensitive { 1i64 } else { 0i64 },
+                    payload.expires_at,
                     now,
                     now,
                     next_sort
@@ -245,12 +279,12 @@ impl Database {
             conn.last_insert_rowid()
         };
 
-        // Prune unpinned oldest items beyond max_history and remove orphan image files
+        // Prune unpinned & non-favorite oldest items beyond max_history and remove orphan image files
         let mut prune_stmt = conn
             .prepare(
                 "SELECT i.id, i.content_type, i.text_content FROM items i
                  LEFT JOIN item_pinboards ip ON i.id = ip.item_id
-                 WHERE ip.item_id IS NULL
+                 WHERE ip.item_id IS NULL AND i.is_favorite = 0
                  ORDER BY i.updated_at DESC
                  LIMIT -1 OFFSET ?1",
             )
@@ -282,13 +316,18 @@ impl Database {
     ) -> Result<Vec<ClipboardItem>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
 
+        let now = Utc::now().timestamp_millis();
         let mut sql = String::from(
-            "SELECT DISTINCT i.id, i.content_type, i.text_content, i.alias, i.preview_title, i.metadata_json,
-                    i.source_app, i.source_color, i.source_icon, i.char_count, i.content_hash, i.created_at, i.updated_at
+            "SELECT DISTINCT i.id, i.content_type, i.text_content, i.alias, i.ocr_text, i.preview_title, i.metadata_json,
+                    i.source_app, i.source_color, i.source_icon, i.char_count, i.content_hash,
+                    i.is_favorite, i.is_sensitive, i.expires_at, i.created_at, i.updated_at
              FROM items i ",
         );
         let mut conditions: Vec<String> = Vec::new();
         let mut bind_values: Vec<rusqlite::types::Value> = Vec::new();
+
+        conditions.push("(i.expires_at IS NULL OR i.expires_at > ?)".to_string());
+        bind_values.push(rusqlite::types::Value::Integer(now));
 
         if let Some(pid) = pinboard_id {
             sql.push_str("INNER JOIN item_pinboards ip ON i.id = ip.item_id ");
@@ -299,8 +338,9 @@ impl Database {
         if let Some(q) = query.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
             let like = format!("%{}%", q);
             conditions.push(
-                "(i.text_content LIKE ? OR COALESCE(i.alias, '') LIKE ? OR COALESCE(i.preview_title, '') LIKE ? OR i.source_app LIKE ?)".to_string(),
+                "(i.text_content LIKE ? OR COALESCE(i.alias, '') LIKE ? OR COALESCE(i.ocr_text, '') LIKE ? OR COALESCE(i.preview_title, '') LIKE ? OR i.source_app LIKE ?)".to_string(),
             );
+            bind_values.push(rusqlite::types::Value::Text(like.clone()));
             bind_values.push(rusqlite::types::Value::Text(like.clone()));
             bind_values.push(rusqlite::types::Value::Text(like.clone()));
             bind_values.push(rusqlite::types::Value::Text(like.clone()));
@@ -308,8 +348,12 @@ impl Database {
         }
 
         if let Some(ct) = content_type.filter(|s| !s.is_empty() && s != "all") {
-            conditions.push("i.content_type = ?".to_string());
-            bind_values.push(rusqlite::types::Value::Text(ct));
+            if ct == "favorite" {
+                conditions.push("i.is_favorite = 1".to_string());
+            } else {
+                conditions.push("i.content_type = ?".to_string());
+                bind_values.push(rusqlite::types::Value::Text(ct));
+            }
         }
 
         if !conditions.is_empty() {
@@ -321,7 +365,7 @@ impl Database {
         if pinboard_id.is_some() {
             sql.push_str("ORDER BY ip.sort_order ASC, i.updated_at DESC LIMIT ? OFFSET ?");
         } else {
-            sql.push_str("ORDER BY i.sort_order DESC, i.updated_at DESC LIMIT ? OFFSET ?");
+            sql.push_str("ORDER BY i.is_favorite DESC, i.sort_order DESC, i.updated_at DESC LIMIT ? OFFSET ?");
         }
         bind_values.push(rusqlite::types::Value::Integer(limit as i64));
         bind_values.push(rusqlite::types::Value::Integer(offset as i64));
@@ -334,15 +378,19 @@ impl Database {
                     content_type: ContentType::from_str(&row.get::<_, String>(1)?),
                     text_content: row.get(2)?,
                     alias: row.get(3)?,
-                    preview_title: row.get(4)?,
-                    metadata_json: row.get(5)?,
-                    source_app: row.get(6)?,
-                    source_color: row.get(7)?,
-                    source_icon: row.get(8)?,
-                    char_count: row.get::<_, i64>(9)? as usize,
-                    content_hash: row.get(10)?,
-                    created_at: row.get(11)?,
-                    updated_at: row.get(12)?,
+                    ocr_text: row.get(4)?,
+                    preview_title: row.get(5)?,
+                    metadata_json: row.get(6)?,
+                    source_app: row.get(7)?,
+                    source_color: row.get(8)?,
+                    source_icon: row.get(9)?,
+                    char_count: row.get::<_, i64>(10)? as usize,
+                    content_hash: row.get(11)?,
+                    is_favorite: row.get::<_, i64>(12).unwrap_or(0) != 0,
+                    is_sensitive: row.get::<_, i64>(13).unwrap_or(0) != 0,
+                    expires_at: row.get(14)?,
+                    created_at: row.get(15)?,
+                    updated_at: row.get(16)?,
                     pinboard_ids: vec![],
                 })
             })
@@ -394,10 +442,12 @@ impl Database {
 
         let mut stmt = conn
             .prepare(
-                "SELECT DISTINCT i.id, i.content_type, i.text_content, i.alias, i.preview_title, i.metadata_json,
-                        i.source_app, i.source_color, i.source_icon, i.char_count, i.content_hash, i.created_at, i.updated_at
+                "SELECT DISTINCT i.id, i.content_type, i.text_content, i.alias, i.ocr_text, i.preview_title, i.metadata_json,
+                        i.source_app, i.source_color, i.source_icon, i.char_count, i.content_hash,
+                        i.is_favorite, i.is_sensitive, i.expires_at, i.created_at, i.updated_at
                  FROM items i
-                 INNER JOIN item_pinboards ip ON i.id = ip.item_id
+                 LEFT JOIN item_pinboards ip ON i.id = ip.item_id
+                 WHERE ip.item_id IS NOT NULL OR i.is_favorite = 1
                  ORDER BY i.updated_at DESC",
             )
             .map_err(|e| e.to_string())?;
@@ -409,15 +459,19 @@ impl Database {
                     content_type: ContentType::from_str(&row.get::<_, String>(1)?),
                     text_content: row.get(2)?,
                     alias: row.get(3)?,
-                    preview_title: row.get(4)?,
-                    metadata_json: row.get(5)?,
-                    source_app: row.get(6)?,
-                    source_color: row.get(7)?,
-                    source_icon: row.get(8)?,
-                    char_count: row.get::<_, i64>(9)? as usize,
-                    content_hash: row.get(10)?,
-                    created_at: row.get(11)?,
-                    updated_at: row.get(12)?,
+                    ocr_text: row.get(4)?,
+                    preview_title: row.get(5)?,
+                    metadata_json: row.get(6)?,
+                    source_app: row.get(7)?,
+                    source_color: row.get(8)?,
+                    source_icon: row.get(9)?,
+                    char_count: row.get::<_, i64>(10)? as usize,
+                    content_hash: row.get(11)?,
+                    is_favorite: row.get::<_, i64>(12).unwrap_or(0) != 0,
+                    is_sensitive: row.get::<_, i64>(13).unwrap_or(0) != 0,
+                    expires_at: row.get(14)?,
+                    created_at: row.get(15)?,
+                    updated_at: row.get(16)?,
                     pinboard_ids: vec![],
                 })
             })
@@ -431,7 +485,7 @@ impl Database {
         }
 
         Ok(BackupData {
-            version: "1.2.0".to_string(),
+            version: "1.3.0".to_string(),
             exported_at: Utc::now().timestamp_millis(),
             settings,
             pinboards,
@@ -490,8 +544,8 @@ impl Database {
                 eid
             } else {
                 tx.execute(
-                    "INSERT INTO items (content_type, text_content, alias, preview_title, metadata_json, source_app, source_color, source_icon, char_count, content_hash, created_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                    "INSERT INTO items (content_type, text_content, alias, preview_title, metadata_json, source_app, source_color, source_icon, char_count, content_hash, is_favorite, created_at, updated_at, sort_order)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
                     params![
                         it.content_type.as_str(),
                         it.text_content,
@@ -503,7 +557,9 @@ impl Database {
                         it.source_icon,
                         it.char_count as i64,
                         it.content_hash,
+                        if it.is_favorite { 1i64 } else { 0i64 },
                         it.created_at,
+                        it.updated_at,
                         it.updated_at,
                     ],
                 )
@@ -560,6 +616,7 @@ impl Database {
             .prepare(
                 "SELECT text_content FROM items
                  WHERE content_type = 'image'
+                 AND is_favorite = 0
                  AND id NOT IN (SELECT item_id FROM item_pinboards)",
             )
             .map_err(|e| e.to_string())?;
@@ -571,7 +628,7 @@ impl Database {
         drop(stmt);
 
         conn.execute(
-            "DELETE FROM items WHERE id NOT IN (SELECT item_id FROM item_pinboards)",
+            "DELETE FROM items WHERE is_favorite = 0 AND id NOT IN (SELECT item_id FROM item_pinboards)",
             [],
         )
         .map_err(|e| e.to_string())?;
@@ -814,11 +871,268 @@ impl Database {
         rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
     }
 
+    pub fn get_item_by_id(&self, id: i64) -> Result<Option<ClipboardItem>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        Self::get_item_by_id_locked(&conn, id)
+    }
+
+    pub fn update_item_ocr_text(&self, id: i64, ocr_text: String) -> Result<ClipboardItem, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let clean = ocr_text.trim().to_string();
+        let val = if clean.is_empty() { None } else { Some(clean) };
+        conn.execute(
+            "UPDATE items SET ocr_text = ?1 WHERE id = ?2",
+            params![val, id],
+        )
+        .map_err(|e| e.to_string())?;
+        Self::get_item_by_id_locked(&conn, id)?.ok_or_else(|| "Item not found".to_string())
+    }
+
+    pub fn toggle_item_favorite(&self, id: i64) -> Result<ClipboardItem, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE items SET is_favorite = CASE WHEN is_favorite = 0 THEN 1 ELSE 0 END WHERE id = ?1",
+            params![id],
+        )
+        .map_err(|e| e.to_string())?;
+        Self::get_item_by_id_locked(&conn, id)?.ok_or_else(|| "Item not found".to_string())
+    }
+
+    pub fn set_item_sensitive(
+        &self,
+        id: i64,
+        is_sensitive: bool,
+        expires_at: Option<i64>,
+    ) -> Result<ClipboardItem, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE items SET is_sensitive = ?1, expires_at = ?2 WHERE id = ?3",
+            params![if is_sensitive { 1i64 } else { 0i64 }, expires_at, id],
+        )
+        .map_err(|e| e.to_string())?;
+        Self::get_item_by_id_locked(&conn, id)?.ok_or_else(|| "Item not found".to_string())
+    }
+
+    pub fn delete_items_batch(&self, ids: Vec<i64>) -> Result<usize, String> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let mut img_paths = Vec::new();
+        let mut deleted = 0usize;
+        for id in ids {
+            if let Ok(Some(p)) = tx
+                .query_row(
+                    "SELECT text_content FROM items WHERE id = ?1 AND content_type = 'image'",
+                    params![id],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()
+            {
+                img_paths.push(p);
+            }
+            if let Ok(n) = tx.execute("DELETE FROM items WHERE id = ?1", params![id]) {
+                deleted += n;
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        for p in img_paths {
+            let _ = std::fs::remove_file(p);
+        }
+        Ok(deleted)
+    }
+
+    pub fn assign_items_to_pinboard_batch(
+        &self,
+        item_ids: Vec<i64>,
+        pinboard_id: i64,
+    ) -> Result<usize, String> {
+        if item_ids.is_empty() {
+            return Ok(0);
+        }
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let mut next_order: i64 = tx
+            .query_row(
+                "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM item_pinboards WHERE pinboard_id = ?1",
+                params![pinboard_id],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        let mut added = 0usize;
+        for id in item_ids {
+            if let Ok(n) = tx.execute(
+                "INSERT OR IGNORE INTO item_pinboards (item_id, pinboard_id, sort_order) VALUES (?1, ?2, ?3)",
+                params![id, pinboard_id, next_order],
+            ) {
+                if n > 0 {
+                    next_order += 1;
+                    added += 1;
+                }
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(added)
+    }
+
+    pub fn purge_expired_items(&self) -> Result<usize, String> {
+        let now = Utc::now().timestamp_millis();
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, content_type, text_content FROM items
+                 WHERE expires_at IS NOT NULL AND expires_at <= ?1",
+            )
+            .map_err(|e| e.to_string())?;
+        let expired: Vec<(i64, String, String)> = stmt
+            .query_map(params![now], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .collect();
+        drop(stmt);
+
+        if expired.is_empty() {
+            return Ok(0);
+        }
+        let count = expired.len();
+        for (id, ctype, path) in expired {
+            let _ = conn.execute("DELETE FROM items WHERE id = ?1", params![id]);
+            if ctype == "image" {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+        Ok(count)
+    }
+
+    pub fn get_clipboard_stats(&self) -> Result<ClipboardStats, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let now_local = Local::now();
+        let today_start = Local
+            .from_local_datetime(&now_local.date_naive().and_hms_opt(0, 0, 0).unwrap())
+            .single()
+            .map(|dt| dt.timestamp_millis())
+            .unwrap_or(0);
+        let week_start = (now_local - Duration::days(6))
+            .date_naive()
+            .and_hms_opt(0, 0, 0)
+            .and_then(|dt| Local.from_local_datetime(&dt).single())
+            .map(|dt| dt.timestamp_millis())
+            .unwrap_or(0);
+
+        let total_items: i64 = conn
+            .query_row("SELECT COUNT(*) FROM items", [], |r| r.get(0))
+            .unwrap_or(0);
+        let today_items: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM items WHERE updated_at >= ?1",
+                params![today_start],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        let week_items: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM items WHERE updated_at >= ?1",
+                params![week_start],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        let favorite_items: i64 = conn
+            .query_row("SELECT COUNT(*) FROM items WHERE is_favorite = 1", [], |r| r.get(0))
+            .unwrap_or(0);
+        let pinned_items: i64 = conn
+            .query_row(
+                "SELECT COUNT(DISTINCT item_id) FROM item_pinboards",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        let sensitive_items: i64 = conn
+            .query_row("SELECT COUNT(*) FROM items WHERE is_sensitive = 1", [], |r| r.get(0))
+            .unwrap_or(0);
+        let total_chars: i64 = conn
+            .query_row("SELECT COALESCE(SUM(char_count), 0) FROM items", [], |r| r.get(0))
+            .unwrap_or(0);
+
+        let mut type_stmt = conn
+            .prepare("SELECT content_type, COUNT(*) as cnt FROM items GROUP BY content_type ORDER BY cnt DESC")
+            .map_err(|e| e.to_string())?;
+        let by_type: Vec<TypeStat> = type_stmt
+            .query_map([], |r| {
+                Ok(TypeStat {
+                    content_type: r.get(0)?,
+                    count: r.get(1)?,
+                })
+            })
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .collect();
+        drop(type_stmt);
+
+        let mut app_stmt = conn
+            .prepare(
+                "SELECT source_app, MAX(source_color), COUNT(*) as cnt
+                 FROM items
+                 GROUP BY source_app
+                 ORDER BY cnt DESC
+                 LIMIT 6",
+            )
+            .map_err(|e| e.to_string())?;
+        let top_apps: Vec<AppStat> = app_stmt
+            .query_map([], |r| {
+                Ok(AppStat {
+                    source_app: r.get(0)?,
+                    source_color: r.get(1)?,
+                    count: r.get(2)?,
+                })
+            })
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .collect();
+        drop(app_stmt);
+
+        let mut daily_last_7_days = Vec::with_capacity(7);
+        for offset in (0..7).rev() {
+            let day_date = (now_local - Duration::days(offset)).date_naive();
+            let start_ms = Local
+                .from_local_datetime(&day_date.and_hms_opt(0, 0, 0).unwrap())
+                .single()
+                .map(|dt| dt.timestamp_millis())
+                .unwrap_or(0);
+            let end_ms = start_ms + 86_400_000;
+            let cnt: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM items WHERE updated_at >= ?1 AND updated_at < ?2",
+                    params![start_ms, end_ms],
+                    |r| r.get(0),
+                )
+                .unwrap_or(0);
+            daily_last_7_days.push(DailyStat {
+                date: day_date.format("%m/%d").to_string(),
+                count: cnt,
+            });
+        }
+
+        Ok(ClipboardStats {
+            total_items,
+            today_items,
+            week_items,
+            favorite_items,
+            pinned_items,
+            sensitive_items,
+            total_chars,
+            by_type,
+            top_apps,
+            daily_last_7_days,
+        })
+    }
+
     fn get_item_by_id_locked(conn: &Connection, id: i64) -> Result<Option<ClipboardItem>, String> {
         let item = conn
             .query_row(
-                "SELECT id, content_type, text_content, alias, preview_title, metadata_json,
-                        source_app, source_color, source_icon, char_count, content_hash, created_at, updated_at
+                "SELECT id, content_type, text_content, alias, ocr_text, preview_title, metadata_json,
+                        source_app, source_color, source_icon, char_count, content_hash,
+                        is_favorite, is_sensitive, expires_at, created_at, updated_at
                  FROM items WHERE id = ?1",
                 params![id],
                 |row| {
@@ -827,15 +1141,19 @@ impl Database {
                         content_type: ContentType::from_str(&row.get::<_, String>(1)?),
                         text_content: row.get(2)?,
                         alias: row.get(3)?,
-                        preview_title: row.get(4)?,
-                        metadata_json: row.get(5)?,
-                        source_app: row.get(6)?,
-                        source_color: row.get(7)?,
-                        source_icon: row.get(8)?,
-                        char_count: row.get::<_, i64>(9)? as usize,
-                        content_hash: row.get(10)?,
-                        created_at: row.get(11)?,
-                        updated_at: row.get(12)?,
+                        ocr_text: row.get(4)?,
+                        preview_title: row.get(5)?,
+                        metadata_json: row.get(6)?,
+                        source_app: row.get(7)?,
+                        source_color: row.get(8)?,
+                        source_icon: row.get(9)?,
+                        char_count: row.get::<_, i64>(10)? as usize,
+                        content_hash: row.get(11)?,
+                        is_favorite: row.get::<_, i64>(12).unwrap_or(0) != 0,
+                        is_sensitive: row.get::<_, i64>(13).unwrap_or(0) != 0,
+                        expires_at: row.get(14)?,
+                        created_at: row.get(15)?,
+                        updated_at: row.get(16)?,
                         pinboard_ids: vec![],
                     })
                 },

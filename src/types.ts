@@ -16,6 +16,7 @@ export interface ClipboardItem {
   contentType: ContentType;
   textContent: string;
   alias?: string | null;
+  ocrText?: string | null;
   previewTitle?: string | null;
   metadataJson?: string | null;
   sourceApp: string;
@@ -23,9 +24,54 @@ export interface ClipboardItem {
   sourceIcon?: string | null;
   charCount: number;
   contentHash: string;
+  isFavorite?: boolean;
+  isSensitive?: boolean;
+  expiresAt?: number | null;
   createdAt: number;
   updatedAt: number;
   pinboardIds: number[];
+}
+
+export interface SmartRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  matchType: 'any' | ContentType;
+  matchApp: string;
+  matchKeyword: string;
+  actionPinboardId?: number | null;
+  actionStripTracking: boolean;
+  actionFavorite: boolean;
+  actionSensitiveTtl?: number | null;
+}
+
+export interface TypeStat {
+  contentType: string;
+  count: number;
+}
+
+export interface AppStat {
+  sourceApp: string;
+  sourceColor: string;
+  count: number;
+}
+
+export interface DailyStat {
+  date: string;
+  count: number;
+}
+
+export interface ClipboardStats {
+  totalItems: number;
+  todayItems: number;
+  weekItems: number;
+  favoriteItems: number;
+  pinnedItems: number;
+  sensitiveItems: number;
+  totalChars: number;
+  byType: TypeStat[];
+  topApps: AppStat[];
+  dailyLast7Days: DailyStat[];
 }
 
 export interface Pinboard {
@@ -70,6 +116,10 @@ export interface AppSettings {
   quickLookHeight: number;
   maxHistory: number;
   plainTextDefault: boolean;
+  ocrEnabled: boolean;
+  sensitiveProtectEnabled: boolean;
+  sensitiveTtlSeconds: number;
+  smartRules: SmartRule[];
   ignoreApps: string[];
   paused: boolean;
 }

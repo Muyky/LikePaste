@@ -1,0 +1,295 @@
+import React from 'react';
+import { openExternalUrl } from '../lib/api';
+
+export function looksLikeMarkdown(text: string): boolean {
+  const t = text.trim();
+  if (t.length < 8) return false;
+  let score = 0;
+  if (/^#{1,6}\s+.+/m.test(t)) score += 2;
+  if (/```[\s\S]*?```/.test(t)) score += 2;
+  if (/\*\*[^*\n]+\*\*/.test(t)) score += 1;
+  if (/\[[^\]]+\]\(https?:\/\/[^)]+\)/.test(t)) score += 2;
+  if (/^(\s*[-*+]\s+.+\n?){2,}/m.test(t)) score += 1;
+  if (/^>\s+.+/m.test(t)) score += 1;
+  if (/^\|.+\|\s*\n\|[\s:|-]+\|/m.test(t)) score += 2;
+  return score >= 2;
+}
+
+function renderInline(text: string): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\(https?:\/\/[^)]+\))/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let key = 0;
+
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(text.slice(lastIndex, match.index));
+    }
+    const token = match[0];
+    if (token.startsWith('`') && token.endsWith('`')) {
+      nodes.push(
+        <code
+          key={key++}
+          className="rounded bg-slate-900/8 px-1.5 py-0.5 font-mono text-[11.5px] text-rose-600 dark:bg-white/12 dark:text-rose-300"
+        >
+          {token.slice(1, -1)}
+        </code>
+      );
+    } else if (token.startsWith('**') && token.endsWith('**')) {
+      nodes.push(
+        <strong key={key++} className="font-semibold text-slate-900 dark:text-white">
+          {token.slice(2, -2)}
+        </strong>
+      );
+    } else if (token.startsWith('*') && token.endsWith('*')) {
+      nodes.push(
+        <em key={key++} className="italic">
+          {token.slice(1, -1)}
+        </em>
+      );
+    } else if (token.startsWith('[')) {
+      const m = /^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/.exec(token);
+      if (m) {
+        const [, label, href] = m;
+        nodes.push(
+          <a
+            key={key++}
+            href={href}
+            onClick={(e) => {
+              e.preventDefault();
+              void openExternalUrl(href);
+            }}
+            className="text-blue-600 underline decoration-blue-500/40 underline-offset-2 hover:text-blue-500 dark:text-blue-400"
+          >
+            {label}
+          </a>
+        );
+      } else {
+        nodes.push(token);
+      }
+    }
+    lastIndex = pattern.lastIndex;
+  }
+
+  if (lastIndex < text.length) {
+    nodes.push(text.slice(lastIndex));
+  }
+  return nodes;
+}
+
+interface MarkdownViewProps {
+  content: string;
+  className?: string;
+}
+
+export const MarkdownView: React.FC<MarkdownViewProps> = ({ content, className = '' }) => {
+  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  const blocks: React.ReactNode[] = [];
+  let i = 0;
+  let key = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    // Fenced code block
+    if (line.trim().startsWith('```')) {
+      const lang = line.trim().slice(3).trim();
+      const codeLines: string[] = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        codeLines.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) i++;
+      blocks.push(
+        <div
+          key={key++}
+          className="my-2 overflow-hidden rounded-xl border border-slate-900/8 bg-slate-900/[0.04] dark:border-white/10 dark:bg-black/40"
+        >
+          {lang && (
+            <div className="border-b border-slate-900/6 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:border-white/8">
+              {lang}
+            </div>
+          )}
+          <pre className="overflow-x-auto p-3 font-mono text-[12px] leading-relaxed text-slate-800 select-text dark:text-slate-100">
+            {codeLines.join('\n')}
+          </pre>
+        </div>
+      );
+      continue;
+    }
+
+    // Horizontal rule
+    if (/^\s*([-*_])\1{2,}\s*$/.test(line)) {
+      blocks.push(<hr key={key++} className="my-3 border-slate-900/10 dark:border-white/12" />);
+      i++;
+      continue;
+    }
+
+    // Headings
+    const headingMatch = /^(#{1,6})\s+(.+)$/.exec(line);
+    if (headingMatch) {
+      const level = headingMatch[1].length;
+      const text = headingMatch[2];
+      const sizeCls =
+        level === 1
+          ? 'text-lg font-bold mt-2 mb-1.5'
+          : level === 2
+            ? 'text-base font-bold mt-2 mb-1'
+            : 'text-sm font-semibold mt-1.5 mb-1';
+      blocks.push(
+        <div key={key++} className={`${sizeCls} text-slate-900 dark:text-white`}>
+          {renderInline(text)}
+        </div>
+      );
+      i++;
+      continue;
+    }
+
+    // GFM Table
+    if (
+      line.trim().startsWith('|') &&
+      i + 1 < lines.length &&
+      /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])
+    ) {
+      const parseRow = (r: string) =>
+        r
+          .trim()
+          .replace(/^\|/, '')
+          .replace(/\|$/, '')
+          .split('|')
+          .map((c) => c.trim());
+      const headers = parseRow(line);
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        rows.push(parseRow(lines[i]));
+        i++;
+      }
+      blocks.push(
+        <div
+          key={key++}
+          className="my-2 overflow-x-auto rounded-xl border border-slate-900/10 dark:border-white/10"
+        >
+          <table className="w-full border-collapse text-left text-xs">
+            <thead>
+              <tr className="bg-slate-900/[0.04] dark:bg-white/[0.06]">
+                {headers.map((h, idx) => (
+                  <th
+                    key={idx}
+                    className="border-b border-slate-900/8 px-3 py-1.5 font-semibold text-slate-800 dark:border-white/10 dark:text-slate-100"
+                  >
+                    {renderInline(h)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, rIdx) => (
+                <tr key={rIdx} className="border-t border-slate-900/6 dark:border-white/6">
+                  {headers.map((_, cIdx) => (
+                    <td
+                      key={cIdx}
+                      className="px-3 py-1.5 text-slate-700 dark:text-slate-200"
+                    >
+                      {renderInline(row[cIdx] ?? '')}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+
+    // Blockquote
+    if (line.trim().startsWith('>')) {
+      const qLines: string[] = [];
+      while (i < lines.length && lines[i].trim().startsWith('>')) {
+        qLines.push(lines[i].trim().replace(/^>\s?/, ''));
+        i++;
+      }
+      blocks.push(
+        <blockquote
+          key={key++}
+          className="my-2 border-l-3 border-blue-500/60 bg-blue-500/[0.05] py-1.5 pr-3 pl-3 text-xs text-slate-600 italic dark:text-slate-300"
+        >
+          {qLines.map((ql, idx) => (
+            <div key={idx}>{renderInline(ql)}</div>
+          ))}
+        </blockquote>
+      );
+      continue;
+    }
+
+    // Unordered list
+    if (/^\s*[-*+]\s+/.test(line)) {
+      const listItems: string[] = [];
+      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+        listItems.push(lines[i].replace(/^\s*[-*+]\s+/, ''));
+        i++;
+      }
+      blocks.push(
+        <ul key={key++} className="my-1.5 list-disc space-y-1 pl-5 text-[13px] leading-relaxed">
+          {listItems.map((li, idx) => (
+            <li key={idx}>{renderInline(li)}</li>
+          ))}
+        </ul>
+      );
+      continue;
+    }
+
+    // Ordered list
+    if (/^\s*\d+\.\s+/.test(line)) {
+      const listItems: string[] = [];
+      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+        listItems.push(lines[i].replace(/^\s*\d+\.\s+/, ''));
+        i++;
+      }
+      blocks.push(
+        <ol key={key++} className="my-1.5 list-decimal space-y-1 pl-5 text-[13px] leading-relaxed">
+          {listItems.map((li, idx) => (
+            <li key={idx}>{renderInline(li)}</li>
+          ))}
+        </ol>
+      );
+      continue;
+    }
+
+    // Empty line
+    if (!line.trim()) {
+      i++;
+      continue;
+    }
+
+    // Paragraph
+    const paraLines: string[] = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !lines[i].trim().startsWith('```') &&
+      !/^#{1,6}\s+/.test(lines[i]) &&
+      !/^\s*[-*+]\s+/.test(lines[i]) &&
+      !/^\s*\d+\.\s+/.test(lines[i]) &&
+      !lines[i].trim().startsWith('>')
+    ) {
+      paraLines.push(lines[i]);
+      i++;
+    }
+    blocks.push(
+      <p key={key++} className="my-1.5 text-[13px] leading-relaxed text-slate-700 dark:text-slate-200">
+        {paraLines.map((pl, idx) => (
+          <React.Fragment key={idx}>
+            {idx > 0 && <br />}
+            {renderInline(pl)}
+          </React.Fragment>
+        ))}
+      </p>
+    );
+  }
+
+  return <div className={`select-text break-words ${className}`}>{blocks}</div>;
+};

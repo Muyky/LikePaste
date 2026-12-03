@@ -189,6 +189,23 @@ export const INITIAL_MOCK_SETTINGS: AppSettings = {
   quickLookHeight: 520,
   maxHistory: 500,
   plainTextDefault: false,
+  ocrEnabled: true,
+  sensitiveProtectEnabled: true,
+  sensitiveTtlSeconds: 60,
+  smartRules: [
+    {
+      id: 'rule-strip-tracking',
+      name: '链接自动净化追踪参数',
+      enabled: false,
+      matchType: 'link',
+      matchApp: '',
+      matchKeyword: '',
+      actionPinboardId: null,
+      actionStripTracking: true,
+      actionFavorite: false,
+      actionSensitiveTtl: null,
+    },
+  ],
   ignoreApps: ['1password.exe', 'bitwarden.exe', 'keepass.exe', 'keepassxc.exe'],
   paused: false,
 };

@@ -1,6 +1,13 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import type { AppSettings, ClipboardItem, Pinboard, RunningAppInfo, StackState } from '../types';
+import type {
+  AppSettings,
+  ClipboardItem,
+  ClipboardStats,
+  Pinboard,
+  RunningAppInfo,
+  StackState,
+} from '../types';
 import {
   INITIAL_MOCK_ITEMS,
   INITIAL_MOCK_PINBOARDS,
@@ -72,7 +79,11 @@ export async function listItems(params: {
   }
 
   if (params.contentType && params.contentType !== 'all') {
-    res = res.filter((it) => it.contentType === params.contentType);
+    if (params.contentType === 'favorite') {
+      res = res.filter((it) => Boolean(it.isFavorite));
+    } else {
+      res = res.filter((it) => it.contentType === params.contentType);
+    }
   }
   if (params.query && params.query.trim()) {
     const q = params.query.trim().toLowerCase();
@@ -80,6 +91,8 @@ export async function listItems(params: {
       (it) =>
         it.textContent.toLowerCase().includes(q) ||
         it.sourceApp.toLowerCase().includes(q) ||
+        (it.alias?.toLowerCase().includes(q) ?? false) ||
+        (it.ocrText?.toLowerCase().includes(q) ?? false) ||
         (it.previewTitle?.toLowerCase().includes(q) ?? false)
     );
   }
@@ -140,7 +153,7 @@ export async function exportBackupJson(): Promise<string> {
   }
   return JSON.stringify(
     {
-      version: '1.2.0',
+      version: '1.3.0',
       exportedAt: Date.now(),
       settings: mockSettings,
       pinboards: mockPinboards,
@@ -538,6 +551,141 @@ export async function subscribeStackUpdated(
 ): Promise<() => void> {
   if (!isTauriRuntime()) return () => {};
   return listen<StackState>('stack-updated', (e) => onUpdate(e.payload));
+}
+
+export async function setDraggingItem(item: ClipboardItem | null): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('set_dragging_item', { item });
+  }
+}
+
+export async function stackPushDraggingItem(fallbackText?: string | null): Promise<StackState> {
+  if (isTauriRuntime()) {
+    return invoke<StackState>('stack_push_dragging_item', { fallbackText: fallbackText ?? null });
+  }
+  return { items: [...mockStackState.items], autoCollect: mockStackState.autoCollect };
+}
+
+export async function stackPushItemsBatch(items: ClipboardItem[]): Promise<StackState> {
+  if (isTauriRuntime()) {
+    return invoke<StackState>('stack_push_items_batch', { items });
+  }
+  const existing = new Set(mockStackState.items.map((i) => i.id));
+  const added = items.filter((i) => !existing.has(i.id));
+  mockStackState = { ...mockStackState, items: [...mockStackState.items, ...added] };
+  return { items: [...mockStackState.items], autoCollect: mockStackState.autoCollect };
+}
+
+export async function runItemOcr(id: number): Promise<ClipboardItem> {
+  if (isTauriRuntime()) {
+    return invoke<ClipboardItem>('run_item_ocr', { id });
+  }
+  const target = mockItems.find((i) => i.id === id);
+  if (!target) throw new Error('Item not found');
+  const updated = { ...target, ocrText: 'LikePaste v1.3.0\nScreenshot Preview · 1920 × 1080' };
+  mockItems = mockItems.map((i) => (i.id === id ? updated : i));
+  return updated;
+}
+
+export async function toggleItemFavorite(id: number): Promise<ClipboardItem> {
+  if (isTauriRuntime()) {
+    return invoke<ClipboardItem>('toggle_item_favorite', { id });
+  }
+  let updated: ClipboardItem | undefined;
+  mockItems = mockItems.map((i) => {
+    if (i.id !== id) return i;
+    updated = { ...i, isFavorite: !i.isFavorite };
+    return updated;
+  });
+  if (!updated) throw new Error('Item not found');
+  return updated;
+}
+
+export async function setItemSensitive(
+  id: number,
+  isSensitive: boolean,
+  ttlSeconds?: number | null
+): Promise<ClipboardItem> {
+  if (isTauriRuntime()) {
+    return invoke<ClipboardItem>('set_item_sensitive', {
+      id,
+      isSensitive,
+      ttlSeconds: ttlSeconds ?? null,
+    });
+  }
+  let updated: ClipboardItem | undefined;
+  const expiresAt = isSensitive && ttlSeconds && ttlSeconds > 0 ? Date.now() + ttlSeconds * 1000 : null;
+  mockItems = mockItems.map((i) => {
+    if (i.id !== id) return i;
+    updated = { ...i, isSensitive, expiresAt };
+    return updated;
+  });
+  if (!updated) throw new Error('Item not found');
+  return updated;
+}
+
+export async function deleteItemsBatch(ids: number[]): Promise<number> {
+  if (isTauriRuntime()) {
+    return invoke<number>('delete_items_batch', { ids });
+  }
+  const idSet = new Set(ids);
+  const before = mockItems.length;
+  mockItems = mockItems.filter((i) => !idSet.has(i.id));
+  return before - mockItems.length;
+}
+
+export async function assignItemsToPinboardBatch(
+  itemIds: number[],
+  pinboardId: number
+): Promise<number> {
+  if (isTauriRuntime()) {
+    return invoke<number>('assign_items_to_pinboard_batch', { itemIds, pinboardId });
+  }
+  const idSet = new Set(itemIds);
+  let added = 0;
+  mockItems = mockItems.map((i) => {
+    if (!idSet.has(i.id) || i.pinboardIds.includes(pinboardId)) return i;
+    added++;
+    return { ...i, pinboardIds: [...i.pinboardIds, pinboardId] };
+  });
+  return added;
+}
+
+export async function getClipboardStats(): Promise<ClipboardStats> {
+  if (isTauriRuntime()) {
+    return invoke<ClipboardStats>('get_clipboard_stats');
+  }
+  const byTypeMap = new Map<string, number>();
+  const appMap = new Map<string, { color: string; count: number }>();
+  for (const it of mockItems) {
+    byTypeMap.set(it.contentType, (byTypeMap.get(it.contentType) ?? 0) + 1);
+    const cur = appMap.get(it.sourceApp) ?? { color: it.sourceColor, count: 0 };
+    appMap.set(it.sourceApp, { color: cur.color, count: cur.count + 1 });
+  }
+  return {
+    totalItems: mockItems.length,
+    todayItems: mockItems.length,
+    weekItems: mockItems.length,
+    favoriteItems: mockItems.filter((i) => i.isFavorite).length,
+    pinnedItems: mockItems.filter((i) => i.pinboardIds.length > 0).length,
+    sensitiveItems: mockItems.filter((i) => i.isSensitive).length,
+    totalChars: mockItems.reduce((sum, i) => sum + i.charCount, 0),
+    byType: Array.from(byTypeMap.entries()).map(([contentType, count]) => ({ contentType, count })),
+    topApps: Array.from(appMap.entries()).map(([sourceApp, v]) => ({
+      sourceApp,
+      sourceColor: v.color,
+      count: v.count,
+    })),
+    dailyLast7Days: [
+      { date: '11/27', count: 12 },
+      { date: '11/28', count: 19 },
+      { date: '11/29', count: 8 },
+      { date: '11/30', count: 24 },
+      { date: '12/01', count: 31 },
+      { date: '12/02', count: 27 },
+      { date: '12/03', count: mockItems.length },
+    ],
+  };
 }
 
 export async function subscribeClipboardCleared(onClear: () => void): Promise<() => void> {

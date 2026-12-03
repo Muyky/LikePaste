@@ -1,15 +1,20 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ClipboardCopy,
+  Code2,
   Copy,
   ExternalLink,
   Eye,
+  EyeOff,
   FileText,
   FolderOpen,
   Globe,
   Layers,
   Pencil,
   Pin,
+  QrCode,
+  ScanText,
+  Star,
   Trash2,
 } from 'lucide-react';
 import { resolveImageSrc } from '../lib/api';
@@ -20,6 +25,7 @@ import {
   parseFiles,
   TYPE_META,
 } from '../lib/itemUtils';
+import { looksLikeMarkdown, MarkdownView } from './MarkdownView';
 import type { CardColorMode, ClipboardItem, Pinboard } from '../types';
 
 interface SpotlightPreviewPaneProps {
@@ -34,7 +40,11 @@ interface SpotlightPreviewPaneProps {
   onOpenUrl: () => void;
   onRevealFile: () => void;
   onToggleStack: () => void;
+  onToggleFavorite: () => void;
   onTogglePinboard: (pinboardId: number) => void;
+  onShowQr: () => void;
+  onRunOcr: () => void;
+  onPasteOcrText: (text: string) => void;
   onDelete: () => void;
 }
 
@@ -50,10 +60,25 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
   onOpenUrl,
   onRevealFile,
   onToggleStack,
+  onToggleFavorite,
   onTogglePinboard,
+  onShowQr,
+  onRunOcr,
+  onPasteOcrText,
   onDelete,
 }) => {
   const [pinMenuOpen, setPinMenuOpen] = useState(false);
+  const [mdMode, setMdMode] = useState(false);
+  const [revealSensitive, setRevealSensitive] = useState(false);
+
+  useEffect(() => {
+    if (!item) return;
+    setRevealSensitive(false);
+    setMdMode(
+      (item.contentType === 'text' || item.contentType === 'code') &&
+        looksLikeMarkdown(item.textContent)
+    );
+  }, [item?.id]);
 
   if (!item) {
     return (
@@ -113,6 +138,54 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
 
         {/* Action Icon Strip */}
         <div className="relative flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            title={item.isFavorite ? '取消星标置顶 (F)' : '星标置顶 (F)'}
+            onClick={onToggleFavorite}
+            className={[
+              'rounded-lg p-1.5 transition-colors',
+              item.isFavorite
+                ? 'bg-amber-500/15 text-amber-500'
+                : 'text-slate-500 hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10',
+            ].join(' ')}
+          >
+            <Star className={`h-3.5 w-3.5 ${item.isFavorite ? 'fill-current' : ''}`} />
+          </button>
+          {(item.contentType === 'text' || item.contentType === 'code') && (
+            <button
+              type="button"
+              title={mdMode ? '切换源码视图' : 'Markdown 渲染'}
+              onClick={() => setMdMode((v) => !v)}
+              className={[
+                'rounded-lg p-1.5 transition-colors',
+                mdMode
+                  ? 'bg-blue-500/15 text-blue-500'
+                  : 'text-slate-500 hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10',
+              ].join(' ')}
+            >
+              <Code2 className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {!isImage && !isFiles && (
+            <button
+              type="button"
+              title="生成二维码"
+              onClick={onShowQr}
+              className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10"
+            >
+              <QrCode className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {isImage && (
+            <button
+              type="button"
+              title="本地离线 OCR 提取图片文字"
+              onClick={onRunOcr}
+              className="rounded-lg p-1.5 text-violet-500 transition-colors hover:bg-violet-500/12"
+            >
+              <ScanText className="h-3.5 w-3.5" />
+            </button>
+          )}
           <button
             type="button"
             title="仅复制到剪贴板"
@@ -205,7 +278,21 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
 
       {/* Preview Body */}
       <div className="shelf-scroll-y flex-1 overflow-y-auto p-3.5">
-        {isColor ? (
+        {item.isSensitive && !revealSensitive ? (
+          <div className="flex h-full min-h-[180px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-amber-500/25 bg-amber-500/[0.05] p-5 text-center">
+            <EyeOff className="h-7 w-7 text-amber-500" />
+            <div className="text-xs font-semibold text-amber-600 dark:text-amber-400">
+              敏感信息已自动脱敏隐藏
+            </div>
+            <button
+              type="button"
+              onClick={() => setRevealSensitive(true)}
+              className="rounded-xl bg-amber-500 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-amber-600"
+            >
+              临时查看原文
+            </button>
+          </div>
+        ) : isColor ? (
           <div
             style={{
               backgroundColor: item.textContent.trim(),
@@ -221,16 +308,38 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
             </span>
           </div>
         ) : isImage ? (
-          <div className="relative flex h-full min-h-[200px] items-center justify-center rounded-xl bg-slate-900/[0.04] p-2.5 dark:bg-black/35">
-            <img
-              src={resolveImageSrc(item.textContent)}
-              alt={item.previewTitle || '剪贴板图片'}
-              className="max-h-full max-w-full rounded-lg object-contain shadow-md"
-            />
-            {item.previewTitle && (
-              <span className="absolute right-3 bottom-3 rounded-md bg-black/65 px-2 py-0.5 font-mono text-[10.5px] text-white backdrop-blur-md">
-                {item.previewTitle}
-              </span>
+          <div className="flex h-full flex-col gap-2.5">
+            <div className="relative flex min-h-[160px] flex-1 items-center justify-center rounded-xl bg-slate-900/[0.04] p-2.5 dark:bg-black/35">
+              <img
+                src={resolveImageSrc(item.textContent)}
+                alt={item.previewTitle || '剪贴板图片'}
+                className="max-h-full max-w-full rounded-lg object-contain shadow-md"
+              />
+              {item.previewTitle && (
+                <span className="absolute right-3 bottom-3 rounded-md bg-black/65 px-2 py-0.5 font-mono text-[10.5px] text-white backdrop-blur-md">
+                  {item.previewTitle}
+                </span>
+              )}
+            </div>
+            {item.ocrText && (
+              <div className="shrink-0 rounded-xl border border-slate-900/8 bg-slate-900/[0.03] p-2.5 dark:border-white/10 dark:bg-white/[0.04]">
+                <div className="mb-1 flex items-center justify-between text-[10.5px]">
+                  <span className="flex items-center gap-1 font-semibold text-violet-600 dark:text-violet-400">
+                    <ScanText className="h-3 w-3" />
+                    OCR 识别文字
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onPasteOcrText(item.ocrText!)}
+                    className="rounded-md bg-violet-500 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-violet-600"
+                  >
+                    粘贴文字
+                  </button>
+                </div>
+                <pre className="max-h-20 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[11px] text-slate-700 select-text dark:text-slate-200">
+                  {item.ocrText}
+                </pre>
+              </div>
             )}
           </div>
         ) : isLink ? (
@@ -281,6 +390,10 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
                 </div>
               ))}
             </div>
+          </div>
+        ) : mdMode ? (
+          <div className="min-h-full rounded-xl bg-slate-900/[0.03] p-3 dark:bg-black/25">
+            <MarkdownView content={item.textContent} />
           </div>
         ) : item.contentType === 'code' ? (
           <pre className="min-h-full whitespace-pre-wrap break-words rounded-xl bg-slate-900/[0.04] p-3 font-mono text-[12px] leading-relaxed text-slate-800 select-text dark:bg-black/35 dark:text-slate-100">

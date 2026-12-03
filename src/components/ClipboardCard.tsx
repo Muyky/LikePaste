@@ -1,11 +1,16 @@
 import React, { useState } from 'react';
 import {
+  Check,
   Eye,
+  EyeOff,
   FolderOpen,
   Globe,
   GripHorizontal,
   Layers,
+  Lock,
   Pin,
+  ScanText,
+  Star,
   Trash2,
 } from 'lucide-react';
 import { resolveImageSrc } from '../lib/api';
@@ -24,15 +29,17 @@ export interface ClipboardCardProps {
   cardWidth: number;
   colorMode: CardColorMode;
   selected: boolean;
+  multiSelected?: boolean;
   inStackIndex: number;
   pinboards: Pinboard[];
   isDragging: boolean;
   dropIndicator: 'before' | 'after' | null;
   canReorder: boolean;
-  onSelect: () => void;
+  onSelect: (e: React.MouseEvent) => void;
   onPaste: (plainText: boolean) => void;
   onQuickLook: () => void;
   onDelete: () => void;
+  onToggleFavorite: () => void;
   onTogglePinboard: (pinboardId: number) => void;
   onToggleStack: () => void;
   onDragStartCard: (e: React.DragEvent<HTMLDivElement>) => void;
@@ -49,6 +56,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
   cardWidth,
   colorMode,
   selected,
+  multiSelected = false,
   inStackIndex,
   pinboards,
   isDragging,
@@ -58,6 +66,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
   onPaste,
   onQuickLook,
   onDelete,
+  onToggleFavorite,
   onTogglePinboard,
   onToggleStack,
   onDragStartCard,
@@ -69,17 +78,20 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
 }) => {
   const [pinMenuOpen, setPinMenuOpen] = useState(false);
   const [iconError, setIconError] = useState(false);
+  const [peekSensitive, setPeekSensitive] = useState(false);
   const { color: typeColor, Icon } = TYPE_META[item.contentType];
   const headerColor = colorMode === 'type' ? typeColor : item.sourceColor;
   const isColor = item.contentType === 'color';
   const isImage = item.contentType === 'image';
   const colorContrast = isColor ? getContrastText(item.textContent) : undefined;
   const showAppIcon = Boolean(item.sourceIcon && !iconError);
+  const remainSec =
+    item.expiresAt != null ? Math.max(0, Math.ceil((item.expiresAt - Date.now()) / 1000)) : null;
 
   return (
     <div
       role="option"
-      aria-selected={selected}
+      aria-selected={selected || multiSelected}
       draggable
       onDragStart={onDragStartCard}
       onDragEnd={onDragEndCard}
@@ -97,9 +109,11 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
       style={{
         width: `${cardWidth}px`,
         backgroundColor: 'var(--card-bg)',
-        boxShadow: selected
-          ? '0 0 0 2px #3B82F6, 0 14px 32px -8px rgba(59, 130, 246, 0.35)'
-          : 'var(--card-shadow)',
+        boxShadow: multiSelected
+          ? '0 0 0 2px #2563EB, 0 12px 28px -6px rgba(37, 99, 235, 0.4)'
+          : selected
+            ? '0 0 0 2px #3B82F6, 0 14px 32px -8px rgba(59, 130, 246, 0.35)'
+            : 'var(--card-shadow)',
       }}
       className={[
         'group relative flex h-full shrink-0 select-none cursor-grab active:cursor-grabbing flex-col overflow-hidden rounded-2xl border transition-all duration-150',
@@ -155,6 +169,27 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
         </div>
 
         <div className="flex items-center gap-1">
+          {multiSelected && (
+            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white text-blue-600 shadow-xs">
+              <Check className="h-3 w-3 stroke-[3]" />
+            </span>
+          )}
+          <button
+            type="button"
+            title={item.isFavorite ? '取消星标置顶 (F)' : '星标置顶 (F)'}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleFavorite();
+            }}
+            className={[
+              'rounded-md p-0.5 transition-all',
+              item.isFavorite
+                ? 'text-amber-300 opacity-100'
+                : 'text-white/65 opacity-0 hover:text-white group-hover:opacity-100',
+            ].join(' ')}
+          >
+            <Star className={`h-3.5 w-3.5 ${item.isFavorite ? 'fill-current' : ''}`} />
+          </button>
           <GripHorizontal className="h-3.5 w-3.5 text-white/50 opacity-0 transition-opacity group-hover:opacity-100" />
           {index < 9 && (
             <span className="rounded-md bg-black/20 px-1.5 py-0.5 text-[10px] font-medium tracking-tight text-white/90">
@@ -165,7 +200,26 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
       </div>
 
       {/* Content Body */}
-      {isColor ? (
+      {item.isSensitive && !peekSensitive ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 bg-amber-500/[0.04] px-4 text-center">
+          <div className="flex items-center gap-1.5 rounded-full bg-amber-500/12 px-2.5 py-0.5 text-[10.5px] font-semibold text-amber-600 dark:text-amber-400">
+            <Lock className="h-3 w-3" />
+            <span>敏感内容已脱敏{remainSec !== null ? ` · ${remainSec}s` : ''}</span>
+          </div>
+          <div className="font-mono text-sm tracking-widest text-slate-400">••••••••••••</div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setPeekSensitive(true);
+            }}
+            className="flex items-center gap-1 rounded-lg bg-slate-900/6 px-2 py-0.5 text-[10.5px] text-slate-500 hover:bg-slate-900/12 dark:bg-white/8 dark:text-slate-300"
+          >
+            <Eye className="h-3 w-3" />
+            临时查看
+          </button>
+        </div>
+      ) : isColor ? (
         <div
           style={{ backgroundColor: item.textContent.trim(), color: colorContrast }}
           className="flex flex-1 flex-col items-center justify-center gap-1.5 px-4 text-center"
@@ -187,6 +241,15 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
             draggable={false}
             className="h-full w-full object-cover"
           />
+          {item.ocrText && (
+            <span
+              title={`已识别文字：${item.ocrText.slice(0, 60)}`}
+              className="absolute bottom-2 left-2 flex items-center gap-0.5 rounded-md bg-violet-600/85 px-1.5 py-0.5 text-[9.5px] font-semibold text-white backdrop-blur-md"
+            >
+              <ScanText className="h-2.5 w-2.5" />
+              OCR
+            </span>
+          )}
           {item.previewTitle && (
             <span className="absolute right-2 bottom-2 rounded-md bg-black/60 px-1.5 py-0.5 font-mono text-[10px] font-medium text-white backdrop-blur-md">
               {item.previewTitle}
@@ -270,6 +333,16 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
           className="flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100"
           onClick={(e) => e.stopPropagation()}
         >
+          {item.isSensitive && peekSensitive && (
+            <button
+              type="button"
+              title="重新隐藏敏感内容"
+              onClick={() => setPeekSensitive(false)}
+              className="rounded-md p-1 text-amber-500 hover:bg-amber-500/12"
+            >
+              <EyeOff className="h-3.5 w-3.5" />
+            </button>
+          )}
           <button
             type="button"
             title="加入/移出连续粘贴队列"

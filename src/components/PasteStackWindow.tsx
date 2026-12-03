@@ -18,6 +18,7 @@ import {
   stackPasteAt,
   stackPasteMerged,
   stackPasteNext,
+  stackPushDraggingItem,
   stackRemoveAt,
   stackReorder,
   stackReverse,
@@ -36,6 +37,7 @@ export const PasteStackWindow: React.FC = () => {
   const [pasteNextShortcut, setPasteNextShortcut] = useState('Alt+Shift+V');
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [overIdx, setOverIdx] = useState<number | null>(null);
+  const [externalDragOver, setExternalDragOver] = useState(false);
 
   useEffect(() => {
     const apply = (mode: ThemeMode) => {
@@ -101,7 +103,44 @@ export const PasteStackWindow: React.FC = () => {
   };
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white/94 text-slate-800 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/94 dark:text-slate-100">
+    <div
+      onDragOver={(e) => {
+        if (dragIdx !== null) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        setExternalDragOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (dragIdx !== null) return;
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+          setExternalDragOver(false);
+        }
+      }}
+      onDrop={(e) => {
+        if (dragIdx !== null) return;
+        e.preventDefault();
+        setExternalDragOver(false);
+        const fallbackText = e.dataTransfer.getData('text/plain');
+        void stackPushDraggingItem(fallbackText || null).then(setStack);
+      }}
+      className={[
+        'relative flex h-screen w-screen flex-col overflow-hidden rounded-2xl border bg-white/94 text-slate-800 shadow-2xl backdrop-blur-2xl transition-all dark:bg-zinc-900/94 dark:text-slate-100',
+        externalDragOver
+          ? 'border-blue-500 ring-2 ring-blue-500/45'
+          : 'border-slate-900/12 dark:border-white/14',
+      ].join(' ')}
+    >
+      {/* Cross-window Drop Zone Overlay */}
+      {externalDragOver && (
+        <div className="pointer-events-none absolute inset-2 z-50 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-blue-500 bg-blue-500/12 backdrop-blur-[2px]">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-500 text-white shadow-lg">
+            <Layers className="h-5 w-5" />
+          </div>
+          <span className="text-xs font-semibold text-blue-600 dark:text-blue-300">
+            松开卡片即可加入连续粘贴队列
+          </span>
+        </div>
+      )}
       {/* Draggable Titlebar */}
       <header
         data-tauri-drag-region
