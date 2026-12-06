@@ -88,8 +88,8 @@ pub mod platform {
     };
     use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL,
-        VK_LMENU, VK_LSHIFT, VK_MENU, VK_RMENU, VK_RSHIFT, VK_SHIFT, VK_V,
+        GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+        VK_CONTROL, VK_LMENU, VK_LSHIFT, VK_MENU, VK_RMENU, VK_RSHIFT, VK_SHIFT, VK_V,
     };
     use windows::Win32::UI::Shell::{DragQueryFileW, ExtractIconExW, HDROP};
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -880,6 +880,20 @@ pub mod platform {
         }
     }
 
+    fn open_clipboard_with_retry() -> Result<(), String> {
+        unsafe {
+            for attempt in 0..10 {
+                if OpenClipboard(HWND::default()).is_ok() {
+                    return Ok(());
+                }
+                if attempt < 9 {
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                }
+            }
+            Err("OpenClipboard failed after retries".to_string())
+        }
+    }
+
     fn read_registered_clipboard_utf8(format_name: &str, max_bytes: usize) -> Option<String> {
         unsafe {
             let mut wide: Vec<u16> = format_name.encode_utf16().collect();
@@ -888,7 +902,7 @@ pub mod platform {
             if fmt == 0 || IsClipboardFormatAvailable(fmt).is_err() {
                 return None;
             }
-            if OpenClipboard(HWND::default()).is_err() {
+            if open_clipboard_with_retry().is_err() {
                 return None;
             }
             let mut out = None;
@@ -927,7 +941,7 @@ pub mod platform {
         rtf: Option<&str>,
     ) -> Result<(), String> {
         unsafe {
-            OpenClipboard(HWND::default()).map_err(|e| format!("OpenClipboard failed: {e}"))?;
+            open_clipboard_with_retry()?;
             let _ = EmptyClipboard();
 
             let utf16: Vec<u16> = plain_text.encode_utf16().chain(std::iter::once(0)).collect();
@@ -991,7 +1005,7 @@ pub mod platform {
             if IsClipboardFormatAvailable(CF_UNICODETEXT.0 as u32).is_err() {
                 return None;
             }
-            if OpenClipboard(HWND::default()).is_err() {
+            if open_clipboard_with_retry().is_err() {
                 return None;
             }
             let mut result = None;
@@ -1015,7 +1029,7 @@ pub mod platform {
 
     pub fn write_clipboard_text(text: &str) -> Result<(), String> {
         unsafe {
-            OpenClipboard(HWND::default()).map_err(|e| format!("OpenClipboard failed: {e}"))?;
+            open_clipboard_with_retry()?;
             let _ = EmptyClipboard();
 
             let utf16: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
@@ -1050,29 +1064,49 @@ pub mod platform {
             unsafe {
                 let hwnd = HWND(raw as *mut core::ffi::c_void);
                 let _ = SetForegroundWindow(hwnd);
+                // Wait up to 180ms for heavy apps (Word/PPT/Excel) to finish foreground activation
+                for _ in 0..12 {
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                    if GetForegroundWindow() == hwnd {
+                        break;
+                    }
+                }
+            }
+        } else {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
+
+        // Extra brief settle for Office document canvas focus
+        std::thread::sleep(std::time::Duration::from_millis(35));
+
+        unsafe {
+            // ONLY release modifier keys that are ACTUALLY physically held down right now.
+            // Sending a phantom VK_MENU (Alt) keyup when Alt is NOT pressed triggers
+            // Microsoft Office Ribbon KeyTips mode and steals focus away from the document!
+            let candidates = [
+                VK_MENU, VK_LMENU, VK_RMENU, VK_SHIFT, VK_LSHIFT, VK_RSHIFT, VK_CONTROL,
+            ];
+            let mut release_mods: Vec<INPUT> = Vec::new();
+            for vk in candidates {
+                let state = GetAsyncKeyState(vk.0 as i32) as u16;
+                if (state & 0x8000) != 0 {
+                    release_mods.push(INPUT {
+                        r#type: INPUT_KEYBOARD,
+                        Anonymous: INPUT_0 {
+                            ki: KEYBDINPUT {
+                                wVk: vk,
+                                dwFlags: KEYEVENTF_KEYUP,
+                                ..Default::default()
+                            },
+                        },
+                    });
+                }
+            }
+            if !release_mods.is_empty() {
+                SendInput(&release_mods, std::mem::size_of::<INPUT>() as i32);
+                std::thread::sleep(std::time::Duration::from_millis(25));
             }
         }
-        // Brief pause so foreground activation settles and hotkey modifiers can release
-        std::thread::sleep(std::time::Duration::from_millis(90));
-        unsafe {
-            // Explicitly release any held Alt/Shift/Ctrl keys (e.g. from Alt+Shift+V global shortcut)
-            // so the target app receives a pure, clean Ctrl+V.
-            let release_mods = [
-                VK_MENU, VK_LMENU, VK_RMENU, VK_SHIFT, VK_LSHIFT, VK_RSHIFT, VK_CONTROL,
-            ]
-            .map(|vk| INPUT {
-                r#type: INPUT_KEYBOARD,
-                Anonymous: INPUT_0 {
-                    ki: KEYBDINPUT {
-                        wVk: vk,
-                        dwFlags: KEYEVENTF_KEYUP,
-                        ..Default::default()
-                    },
-                },
-            });
-            SendInput(&release_mods, std::mem::size_of::<INPUT>() as i32);
-        }
-        std::thread::sleep(std::time::Duration::from_millis(25));
         unsafe {
             let inputs = [
                 INPUT {

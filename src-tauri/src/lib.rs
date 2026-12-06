@@ -1038,12 +1038,14 @@ fn paste_item(
             if let Ok((html_opt, rtf_opt)) = state.db.get_item_rich_content(id) {
                 if html_opt.is_some() || rtf_opt.is_some() {
                     if effective_mode == "source" {
-                        platform::write_clipboard_rich(&text, html_opt.as_deref(), rtf_opt.as_deref())?;
+                        let norm_html = html_opt.as_deref().map(rich_paste::normalize_cf_html);
+                        platform::write_clipboard_rich(&text, norm_html.as_deref(), rtf_opt.as_deref())?;
                         applied_mode = "source".to_string();
                     } else if let Some(ref raw_html) = html_opt {
-                        let cleaned = rich_paste::clean_html_for_merge(raw_html);
-                        platform::write_clipboard_rich(&text, Some(&cleaned), None)?;
-                        applied_mode = "merge".to_string();
+                        if let Some(cleaned) = rich_paste::clean_html_for_merge(raw_html) {
+                            platform::write_clipboard_rich(&text, Some(&cleaned), None)?;
+                            applied_mode = "merge".to_string();
+                        }
                     } else if let Some(ref raw_rtf) = rtf_opt {
                         platform::write_clipboard_rich(&text, None, Some(raw_rtf))?;
                         applied_mode = "source".to_string();

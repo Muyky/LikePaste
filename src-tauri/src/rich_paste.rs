@@ -5,7 +5,7 @@
 /// - HTML / Excel TSV Table -> GFM Markdown conversion
 
 pub fn build_cf_html(fragment: &str) -> String {
-    let prefix = "<html>\r\n<body>\r\n<!--StartFragment-->";
+    let prefix = "<html>\r\n<head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"></head>\r\n<body>\r\n<!--StartFragment-->";
     let suffix = "<!--EndFragment-->\r\n</body>\r\n</html>";
     let header_template = "Version:0.9\r\nStartHTML:0000000000\r\nEndHTML:0000000000\r\nStartFragment:0000000000\r\nEndFragment:0000000000\r\n";
     let start_html = header_template.len();
@@ -16,6 +16,12 @@ pub fn build_cf_html(fragment: &str) -> String {
         "Version:0.9\r\nStartHTML:{:010}\r\nEndHTML:{:010}\r\nStartFragment:{:010}\r\nEndFragment:{:010}\r\n{}{}{}",
         start_html, start_fragment, end_fragment, end_html, prefix, fragment, suffix
     )
+}
+
+/// Re-frames any captured CF_HTML so its 10-digit UTF-8 byte offsets are guaranteed valid for Word/PPT/Excel.
+pub fn normalize_cf_html(raw_cf_html: &str) -> String {
+    let frag = extract_html_fragment(raw_cf_html);
+    build_cf_html(frag.trim())
 }
 
 pub fn extract_html_fragment(raw: &str) -> String {
@@ -88,15 +94,33 @@ fn sanitize_style_attr(style_val: &str) -> String {
     kept.join(";")
 }
 
+fn strip_html_comments(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(start) = rest.find("<!--") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 4..];
+        if let Some(end) = after.find("-->") {
+            rest = &after[end + 3..];
+        } else {
+            rest = "";
+            break;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Cleans an HTML fragment for "Smart Merge Format" pasting into Word/PowerPoint/etc.:
 /// Strips dirty fonts, sizes, background colors, line heights, class/mso-* attributes
-/// while preserving bold, italic, underline, lists, links, headings, and tables.
-pub fn clean_html_for_merge(raw_cf_html: &str) -> String {
+/// while preserving bold, italic, underline, lists, links, headings, images, and tables.
+/// Returns None if the cleaned fragment has no visible content (caller should fall back to plain text).
+pub fn clean_html_for_merge(raw_cf_html: &str) -> Option<String> {
     let mut frag = extract_html_fragment(raw_cf_html);
     frag = strip_tag_block(&frag, "style");
     frag = strip_tag_block(&frag, "script");
     frag = strip_tag_block(&frag, "xml");
-    frag = strip_tag_block(&frag, "o:p");
+    frag = strip_html_comments(&frag);
 
     // Process tags cleanly character-by-character so attributes are sanitized safely
     let mut out = String::with_capacity(frag.len());
@@ -220,7 +244,7 @@ pub fn clean_html_for_merge(raw_cf_html: &str) -> String {
                 }
 
                 let name_low = attr_name.to_ascii_lowercase();
-                if matches!(name_low.as_str(), "href" | "colspan" | "rowspan") && !attr_val.is_empty() {
+                if matches!(name_low.as_str(), "href" | "src" | "alt" | "colspan" | "rowspan") && !attr_val.is_empty() {
                     clean_attrs.push(format!("{}=\"{}\"", name_low, attr_val));
                 } else if name_low == "style" {
                     let s = sanitize_style_attr(&attr_val);
@@ -246,7 +270,13 @@ pub fn clean_html_for_merge(raw_cf_html: &str) -> String {
         }
     }
 
-    build_cf_html(out.trim())
+    let cleaned_frag = out.trim();
+    let has_img = cleaned_frag.to_ascii_lowercase().contains("<img");
+    let visible_text = strip_all_tags(cleaned_frag);
+    if visible_text.is_empty() && !has_img {
+        return None;
+    }
+    Some(build_cf_html(cleaned_frag))
 }
 
 fn decode_html_entities(s: &str) -> String {

@@ -428,7 +428,14 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
         return;
     }
 
-    let payload = if let Some(files) = platform::read_clipboard_files() {
+    // Build payload with smart priority & resilient fallback:
+    // 1. Files (HDROP) -> single image file becomes Image, else Files
+    // 2. Non-empty Text (including Office rich text / Excel tables / Word composite text+image)
+    //    so Office copies with companion PNG/DIB previews are NEVER silently dropped or misclassified!
+    // 3. Pure Image (PNG -> BMP fallback) when no text is present on the clipboard
+    let mut payload: Option<NewClipboardPayload> = None;
+
+    if let Some(files) = platform::read_clipboard_files() {
         // If user copied a single common image file in Explorer, render it as an Image card!
         if files.len() == 1 {
             if let Some((cached_path, title, dims)) =
@@ -438,7 +445,7 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                     Some((w, h)) => serde_json::json!({ "width": w, "height": h, "originalPath": files[0] }),
                     None => serde_json::json!({ "originalPath": files[0] }),
                 };
-                Some(NewClipboardPayload {
+                payload = Some(NewClipboardPayload {
                     content_type: ContentType::Image,
                     text_content: cached_path,
                     preview_title: Some(title),
@@ -451,11 +458,11 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                     expires_at: None,
                     html_content: None,
                     rtf_content: None,
-                })
+                });
             } else {
                 let joined = files.join("\n");
                 let meta = serde_json::json!({ "files": files, "count": 1 }).to_string();
-                Some(NewClipboardPayload {
+                payload = Some(NewClipboardPayload {
                     content_type: ContentType::Files,
                     text_content: joined,
                     preview_title: Some("1 个文件".to_string()),
@@ -468,14 +475,14 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                     expires_at: None,
                     html_content: None,
                     rtf_content: None,
-                })
+                });
             }
         } else {
             let count = files.len();
             let joined = files.join("\n");
             let title = format!("{} 个文件", count);
             let meta = serde_json::json!({ "files": files, "count": count }).to_string();
-            Some(NewClipboardPayload {
+            payload = Some(NewClipboardPayload {
                 content_type: ContentType::Files,
                 text_content: joined,
                 preview_title: Some(title),
@@ -488,46 +495,12 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                 expires_at: None,
                 html_content: None,
                 rtf_content: None,
-            })
+            });
         }
-    } else if let Some(png_bytes) = platform::read_clipboard_png() {
-        save_raw_png(&png_bytes, db.images_dir()).map(|(path, width, height)| {
-            NewClipboardPayload {
-                content_type: ContentType::Image,
-                text_content: path,
-                preview_title: Some(format!("{} × {} · PNG", width, height)),
-                metadata_json: Some(serde_json::json!({ "width": width, "height": height }).to_string()),
-                source_app: app_info.app_name.clone(),
-                source_color: app_info.accent_color.clone(),
-                source_icon: app_info.icon_path.clone(),
-                is_favorite: false,
-                is_sensitive: false,
-                expires_at: None,
-                html_content: None,
-                rtf_content: None,
-            }
-        })
-    } else if let Some(bmp_bytes) = platform::read_clipboard_bmp() {
-        save_bmp_to_png(&bmp_bytes, db.images_dir()).map(|(path, width, height)| {
-            NewClipboardPayload {
-                content_type: ContentType::Image,
-                text_content: path,
-                preview_title: Some(format!("{} × {} · PNG", width, height)),
-                metadata_json: Some(serde_json::json!({ "width": width, "height": height }).to_string()),
-                source_app: app_info.app_name.clone(),
-                source_color: app_info.accent_color.clone(),
-                source_icon: app_info.icon_path.clone(),
-                is_favorite: false,
-                is_sensitive: false,
-                expires_at: None,
-                html_content: None,
-                rtf_content: None,
-            }
-        })
-    } else if let Some(text) = platform::read_clipboard_text() {
-        if text.trim().is_empty() {
-            None
-        } else {
+    }
+
+    if payload.is_none() {
+        if let Some(text) = platform::read_clipboard_text().filter(|t| !t.trim().is_empty()) {
             let (content_type, preview_title, metadata_json) = classify_text(&text);
             let is_sensitive = settings.sensitive_protect_enabled && detect_sensitive_text(&text);
             let expires_at = if is_sensitive && settings.sensitive_ttl_seconds > 0 {
@@ -540,7 +513,7 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
             } else {
                 (platform::read_clipboard_html(), platform::read_clipboard_rtf())
             };
-            Some(NewClipboardPayload {
+            payload = Some(NewClipboardPayload {
                 content_type,
                 text_content: text,
                 preview_title,
@@ -553,11 +526,51 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                 expires_at,
                 html_content,
                 rtf_content,
-            })
+            });
         }
-    } else {
-        None
-    };
+    }
+
+    if payload.is_none() {
+        if let Some(png_bytes) = platform::read_clipboard_png() {
+            payload = save_raw_png(&png_bytes, db.images_dir()).map(|(path, width, height)| {
+                NewClipboardPayload {
+                    content_type: ContentType::Image,
+                    text_content: path,
+                    preview_title: Some(format!("{} × {} · PNG", width, height)),
+                    metadata_json: Some(serde_json::json!({ "width": width, "height": height }).to_string()),
+                    source_app: app_info.app_name.clone(),
+                    source_color: app_info.accent_color.clone(),
+                    source_icon: app_info.icon_path.clone(),
+                    is_favorite: false,
+                    is_sensitive: false,
+                    expires_at: None,
+                    html_content: None,
+                    rtf_content: None,
+                }
+            });
+        }
+    }
+
+    if payload.is_none() {
+        if let Some(bmp_bytes) = platform::read_clipboard_bmp() {
+            payload = save_bmp_to_png(&bmp_bytes, db.images_dir()).map(|(path, width, height)| {
+                NewClipboardPayload {
+                    content_type: ContentType::Image,
+                    text_content: path,
+                    preview_title: Some(format!("{} × {} · PNG", width, height)),
+                    metadata_json: Some(serde_json::json!({ "width": width, "height": height }).to_string()),
+                    source_app: app_info.app_name.clone(),
+                    source_color: app_info.accent_color.clone(),
+                    source_icon: app_info.icon_path.clone(),
+                    is_favorite: false,
+                    is_sensitive: false,
+                    expires_at: None,
+                    html_content: None,
+                    rtf_content: None,
+                }
+            });
+        }
+    }
 
     if let Some(mut p) = payload {
         // Ignore redundant delayed-rendering WM_CLIPBOARDUPDATE for identical content
