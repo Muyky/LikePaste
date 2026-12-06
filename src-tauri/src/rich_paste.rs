@@ -18,8 +18,29 @@ pub fn build_cf_html(fragment: &str) -> String {
     )
 }
 
-/// Re-frames any captured CF_HTML so its 10-digit UTF-8 byte offsets are guaranteed valid for Word/PPT/Excel.
+/// Re-frames any captured CF_HTML while PRESERVING the full HTML document (including Word/PPT <head><style> stylesheets!)
+/// and recalculating exact 10-digit UTF-8 byte offsets so Office never rejects the payload.
 pub fn normalize_cf_html(raw_cf_html: &str) -> String {
+    let lower = raw_cf_html.to_ascii_lowercase();
+    if let Some(html_pos) = lower.find("<html") {
+        let html_doc = &raw_cf_html[html_pos..];
+        if let (Some(sf_rel), Some(ef_rel)) = (
+            html_doc.find("<!--StartFragment-->"),
+            html_doc.find("<!--EndFragment-->"),
+        ) {
+            let header_template = "Version:0.9\r\nStartHTML:0000000000\r\nEndHTML:0000000000\r\nStartFragment:0000000000\r\nEndFragment:0000000000\r\n";
+            let start_html = header_template.len();
+            let start_fragment = start_html + sf_rel + "<!--StartFragment-->".len();
+            let end_fragment = start_html + ef_rel;
+            let end_html = start_html + html_doc.len();
+            if start_fragment <= end_fragment && end_fragment <= end_html {
+                return format!(
+                    "Version:0.9\r\nStartHTML:{:010}\r\nEndHTML:{:010}\r\nStartFragment:{:010}\r\nEndFragment:{:010}\r\n{}",
+                    start_html, start_fragment, end_fragment, end_html, html_doc
+                );
+            }
+        }
+    }
     let frag = extract_html_fragment(raw_cf_html);
     build_cf_html(frag.trim())
 }

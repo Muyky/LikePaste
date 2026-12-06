@@ -967,7 +967,7 @@ pub mod platform {
                     if let Ok(handle) = GetClipboardData(fmt) {
                         let hglobal = HGLOBAL(handle.0);
                         let size = GlobalSize(hglobal);
-                        if size > 0 && size <= 512 * 1024 {
+                        if size > 0 && size <= 2 * 1024 * 1024 {
                             let ptr = GlobalLock(hglobal) as *const u8;
                             if !ptr.is_null() {
                                 let slice = std::slice::from_raw_parts(ptr, size);

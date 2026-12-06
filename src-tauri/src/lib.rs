@@ -170,8 +170,8 @@ struct AppState {
     dragging_item: Mutex<Option<ClipboardItem>>,
 }
 
-const SETTINGS_LOGICAL_WIDTH: f64 = 580.0;
-const SETTINGS_LOGICAL_HEIGHT: f64 = 660.0;
+const SETTINGS_LOGICAL_WIDTH: f64 = 720.0;
+const SETTINGS_LOGICAL_HEIGHT: f64 = 600.0;
 const STACK_LOGICAL_WIDTH: f64 = 380.0;
 const STACK_LOGICAL_HEIGHT: f64 = 520.0;
 const SCRATCHPAD_LOGICAL_WIDTH: f64 = 440.0;
@@ -335,20 +335,30 @@ fn show_shelf_on_active_monitor(app: &AppHandle) {
 fn show_settings_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("settings") {
         if let Some(work) = platform::get_cursor_monitor_work_area() {
-            let w = ((SETTINGS_LOGICAL_WIDTH * work.scale_factor).round() as i32)
-                .min(work.width - 40)
-                .max(420);
-            let h = ((SETTINGS_LOGICAL_HEIGHT * work.scale_factor).round() as i32)
-                .min(work.height - 40)
-                .max(440);
+            let scale = work.scale_factor.max(0.75);
+            let max_w = ((work.width as f64 * 0.88).round() as i32).max(420);
+            let max_h = ((work.height as f64 * 0.86).round() as i32).max(400);
+            let w = ((SETTINGS_LOGICAL_WIDTH * scale).round() as i32)
+                .max((560.0 * scale).round() as i32)
+                .min(max_w);
+            let h = ((SETTINGS_LOGICAL_HEIGHT * scale).round() as i32)
+                .max((440.0 * scale).round() as i32)
+                .min(max_h);
             let x = work.x + (work.width - w) / 2;
             let y = work.y + (work.height - h) / 2;
+            #[cfg(target_os = "windows")]
+            {
+                if let Ok(hwnd) = win.hwnd() {
+                    platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, w, h);
+                    let _ = win.show();
+                    let _ = win.set_focus();
+                    return;
+                }
+            }
             let target_pos = PhysicalPosition::new(x, y);
             let target_size = PhysicalSize::new(w as u32, h as u32);
-
             let _ = win.set_position(target_pos);
             let _ = win.set_size(target_size);
-            let _ = win.set_position(target_pos);
         }
         let _ = win.show();
         let _ = win.set_focus();

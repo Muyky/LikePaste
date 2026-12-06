@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Ban,
   Check,
@@ -90,6 +90,32 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState<ExpandedSection>(null);
+  const [pos, setPos] = useState<{ left: number; top: number }>({
+    left: Math.max(8, Math.min(x, window.innerWidth - 232)),
+    top: Math.max(6, Math.min(y, Math.max(6, window.innerHeight - 280))),
+  });
+
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (!el) return;
+    const margin = 6;
+    const rect = el.getBoundingClientRect();
+    const w = rect.width || 224;
+    const h = rect.height || 260;
+    const maxLeft = Math.max(margin, window.innerWidth - w - margin);
+    const maxTop = Math.max(margin, window.innerHeight - h - margin);
+    // Prefer opening downward from cursor; if it doesn't fit below, flip upward or clamp inside viewport
+    let nextTop = y;
+    if (nextTop + h > window.innerHeight - margin) {
+      const flipped = y - h;
+      nextTop = flipped >= margin ? flipped : maxTop;
+    }
+    const nextLeft = Math.max(margin, Math.min(x, maxLeft));
+    nextTop = Math.max(margin, Math.min(nextTop, maxTop));
+    setPos((prev) =>
+      prev.left === nextLeft && prev.top === nextTop ? prev : { left: nextLeft, top: nextTop }
+    );
+  }, [x, y, expanded, item.id]);
 
   useEffect(() => {
     const onMouseDown = (e: MouseEvent) => {
@@ -120,9 +146,6 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   );
 
   const menuWidth = 224;
-  const estHeight = 264;
-  const left = Math.max(8, Math.min(x, window.innerWidth - menuWidth - 8));
-  const top = Math.max(8, Math.min(y, window.innerHeight - estHeight - 8));
 
   const toggleSection = (sec: ExpandedSection) =>
     setExpanded((prev) => (prev === sec ? null : sec));
@@ -130,10 +153,15 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   return (
     <div
       ref={menuRef}
-      style={{ left, top, width: menuWidth }}
+      style={{
+        left: pos.left,
+        top: pos.top,
+        width: menuWidth,
+        maxHeight: Math.max(180, window.innerHeight - 12),
+      }}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
-      className="animate-menu-pop shelf-scroll-y fixed z-50 max-h-[calc(100vh-16px)] overflow-y-auto rounded-xl border border-slate-900/12 bg-white/96 p-1.5 text-xs text-slate-700 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/96 dark:text-slate-200"
+      className="animate-menu-pop shelf-scroll-y fixed z-50 overflow-y-auto rounded-xl border border-slate-900/12 bg-white/96 p-1.5 text-xs text-slate-700 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/96 dark:text-slate-200"
     >
       {/* Top Compact Icon Action Strip */}
       <div className="mb-1 grid grid-cols-5 gap-1 rounded-lg bg-slate-900/[0.04] p-1 dark:bg-white/[0.05]">
