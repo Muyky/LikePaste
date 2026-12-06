@@ -194,6 +194,7 @@ export const INITIAL_MOCK_SETTINGS: AppSettings = {
   maxHistory: 500,
   retentionDays: 0,
   plainTextDefault: false,
+  richFormatEnabled: false,
   richPasteDefault: 'merge',
   officePastePolicies: [
     { appExe: 'winword.exe', label: 'Microsoft Word', mode: 'merge' },

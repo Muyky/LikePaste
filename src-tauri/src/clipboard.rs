@@ -500,33 +500,37 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
     }
 
     if payload.is_none() {
-        if let Some(text) = platform::read_clipboard_text().filter(|t| !t.trim().is_empty()) {
-            let (content_type, preview_title, metadata_json) = classify_text(&text);
-            let is_sensitive = settings.sensitive_protect_enabled && detect_sensitive_text(&text);
-            let expires_at = if is_sensitive && settings.sensitive_ttl_seconds > 0 {
-                Some(chrono::Utc::now().timestamp_millis() + (settings.sensitive_ttl_seconds as i64) * 1000)
-            } else {
-                None
-            };
-            let (html_content, rtf_content) = if is_sensitive {
-                (None, None)
-            } else {
-                (platform::read_clipboard_html(), platform::read_clipboard_rtf())
-            };
-            payload = Some(NewClipboardPayload {
-                content_type,
-                text_content: text,
-                preview_title,
-                metadata_json,
-                source_app: app_info.app_name.clone(),
-                source_color: app_info.accent_color.clone(),
-                source_icon: app_info.icon_path.clone(),
-                is_favorite: false,
-                is_sensitive,
-                expires_at,
-                html_content,
-                rtf_content,
-            });
+        if let Some((text, raw_html, raw_rtf)) =
+            platform::read_clipboard_text_and_rich(settings.rich_format_enabled)
+        {
+            if !text.trim().is_empty() {
+                let (content_type, preview_title, metadata_json) = classify_text(&text);
+                let is_sensitive = settings.sensitive_protect_enabled && detect_sensitive_text(&text);
+                let expires_at = if is_sensitive && settings.sensitive_ttl_seconds > 0 {
+                    Some(chrono::Utc::now().timestamp_millis() + (settings.sensitive_ttl_seconds as i64) * 1000)
+                } else {
+                    None
+                };
+                let (html_content, rtf_content) = if is_sensitive || !settings.rich_format_enabled {
+                    (None, None)
+                } else {
+                    (raw_html, raw_rtf)
+                };
+                payload = Some(NewClipboardPayload {
+                    content_type,
+                    text_content: text,
+                    preview_title,
+                    metadata_json,
+                    source_app: app_info.app_name.clone(),
+                    source_color: app_info.accent_color.clone(),
+                    source_icon: app_info.icon_path.clone(),
+                    is_favorite: false,
+                    is_sensitive,
+                    expires_at,
+                    html_content,
+                    rtf_content,
+                });
+            }
         }
     }
 

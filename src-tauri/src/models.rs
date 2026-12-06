@@ -150,6 +150,7 @@ pub struct AppSettings {
     pub max_history: usize,
     pub retention_days: u32, // 0 = never auto-delete by age
     pub plain_text_default: bool,
+    pub rich_format_enabled: bool,
     pub rich_paste_default: String, // "merge" | "source" | "plain"
     pub office_paste_policies: Vec<AppPastePolicy>,
     pub ocr_enabled: bool,
@@ -195,6 +196,7 @@ impl Default for AppSettings {
             max_history: 500,
             retention_days: 0,
             plain_text_default: false,
+            rich_format_enabled: false,
             rich_paste_default: "merge".to_string(),
             office_paste_policies: vec![
                 AppPastePolicy {

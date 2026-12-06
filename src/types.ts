@@ -158,6 +158,7 @@ export interface AppSettings {
   maxHistory: number;
   retentionDays: number;
   plainTextDefault: boolean;
+  richFormatEnabled: boolean;
   richPasteDefault: RichPasteMode;
   officePastePolicies: AppPastePolicy[];
   ocrEnabled: boolean;

@@ -1018,7 +1018,7 @@ fn paste_item(
     auto_paste: bool,
 ) -> Result<String, String> {
     let settings = state.db.get_settings();
-    let effective_mode = if plain_text {
+    let effective_mode = if plain_text || !settings.rich_format_enabled {
         "plain".to_string()
     } else if let Some(ref m) = paste_mode {
         if matches!(m.as_str(), "source" | "merge" | "plain") {
