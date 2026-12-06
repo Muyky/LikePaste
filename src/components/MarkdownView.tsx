@@ -1,8 +1,40 @@
 import React from 'react';
+import katex from 'katex';
 import { openExternalUrl } from '../lib/api';
+
+function renderKatexHtml(expr: string, displayMode: boolean): string {
+  try {
+    return katex.renderToString(expr.trim(), {
+      displayMode,
+      throwOnError: false,
+      strict: false,
+      trust: false,
+    });
+  } catch {
+    return expr;
+  }
+}
+
+export function hasLatexMath(text: string): boolean {
+  const t = text.trim();
+  if (t.length < 4) return false;
+  if (/\$\$[\s\S]+?\$\$/.test(t)) return true;
+  if (/\\\[[\s\S]+?\\\]/.test(t)) return true;
+  if (/\\\(.+?\\\)/.test(t)) return true;
+  if (/\\begin\{(equation|align|aligned|gather|matrix|pmatrix|bmatrix|vmatrix|cases)\*?\}/.test(t)) {
+    return true;
+  }
+  // Inline $...$ containing clear LaTeX syntax (commands, superscript/subscript, or operators)
+  if (/\$(?!\s)(?:[^$\n]*?(?:\\[a-zA-Z]+|[_^]\{?[^}\s]+\}?))[^$\n]*?(?<!\s)\$/.test(t)) {
+    return true;
+  }
+  return false;
+}
 
 export function looksLikeMarkdown(text: string): boolean {
   const t = text.trim();
+  if (t.length < 4) return false;
+  if (hasLatexMath(t)) return true;
   if (t.length < 8) return false;
   let score = 0;
   if (/^#{1,6}\s+.+/m.test(t)) score += 2;
@@ -17,7 +49,8 @@ export function looksLikeMarkdown(text: string): boolean {
 
 function renderInline(text: string): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
-  const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\(https?:\/\/[^)]+\))/g;
+  const pattern =
+    /(`[^`]+`|\\\((?:[^\\]|\\[^)])+?\\\)|\$(?!\s)(?:\\\$|[^$\n])+?(?<!\s)\$|\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\(https?:\/\/[^)]+\))/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   let key = 0;
@@ -36,6 +69,29 @@ function renderInline(text: string): React.ReactNode[] {
           {token.slice(1, -1)}
         </code>
       );
+    } else if (token.startsWith('\\(') && token.endsWith('\\)')) {
+      const expr = token.slice(2, -2);
+      nodes.push(
+        <span
+          key={key++}
+          className="mx-0.5 inline-block align-middle"
+          dangerouslySetInnerHTML={{ __html: renderKatexHtml(expr, false) }}
+        />
+      );
+    } else if (token.startsWith('$') && token.endsWith('$') && token.length > 2) {
+      const expr = token.slice(1, -1);
+      // Avoid treating plain currency numbers like "$100" or "$12.50" as math
+      if (/^\d+(?:[.,]\d+)?$/.test(expr.trim())) {
+        nodes.push(token);
+      } else {
+        nodes.push(
+          <span
+            key={key++}
+            className="mx-0.5 inline-block align-middle"
+            dangerouslySetInnerHTML={{ __html: renderKatexHtml(expr, false) }}
+          />
+        );
+      }
     } else if (token.startsWith('**') && token.endsWith('**')) {
       nodes.push(
         <strong key={key++} className="font-semibold text-slate-900 dark:text-white">
@@ -91,6 +147,101 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({ content, className =
 
   while (i < lines.length) {
     const line = lines[i];
+
+    // Block LaTeX Math: $$ ... $$ or \[ ... \] or \begin{...} ... \end{...}
+    const trimmedLine = line.trim();
+    if (trimmedLine.startsWith('$$')) {
+      let expr = '';
+      if (trimmedLine.length > 4 && trimmedLine.endsWith('$$')) {
+        expr = trimmedLine.slice(2, -2);
+        i++;
+      } else {
+        const mathLines: string[] = [];
+        const rest = trimmedLine.slice(2).trim();
+        if (rest) mathLines.push(rest);
+        i++;
+        while (i < lines.length && !lines[i].trim().endsWith('$$')) {
+          mathLines.push(lines[i]);
+          i++;
+        }
+        if (i < lines.length) {
+          const closing = lines[i].trim().slice(0, -2).trim();
+          if (closing) mathLines.push(closing);
+          i++;
+        }
+        expr = mathLines.join('\n');
+      }
+      blocks.push(
+        <div
+          key={key++}
+          className="shelf-scroll my-2.5 overflow-x-auto rounded-xl bg-slate-900/[0.03] px-4 py-2.5 text-center dark:bg-white/[0.04]"
+          dangerouslySetInnerHTML={{ __html: renderKatexHtml(expr, true) }}
+        />
+      );
+      continue;
+    }
+
+    if (trimmedLine.startsWith('\\[')) {
+      let expr = '';
+      if (trimmedLine.length > 4 && trimmedLine.endsWith('\\]')) {
+        expr = trimmedLine.slice(2, -2);
+        i++;
+      } else {
+        const mathLines: string[] = [];
+        const rest = trimmedLine.slice(2).trim();
+        if (rest) mathLines.push(rest);
+        i++;
+        while (i < lines.length && !lines[i].trim().endsWith('\\]')) {
+          mathLines.push(lines[i]);
+          i++;
+        }
+        if (i < lines.length) {
+          const closing = lines[i].trim().slice(0, -2).trim();
+          if (closing) mathLines.push(closing);
+          i++;
+        }
+        expr = mathLines.join('\n');
+      }
+      blocks.push(
+        <div
+          key={key++}
+          className="shelf-scroll my-2.5 overflow-x-auto rounded-xl bg-slate-900/[0.03] px-4 py-2.5 text-center dark:bg-white/[0.04]"
+          dangerouslySetInnerHTML={{ __html: renderKatexHtml(expr, true) }}
+        />
+      );
+      continue;
+    }
+
+    const beginMatch =
+      /^\\begin\{(equation|align|aligned|gather|matrix|pmatrix|bmatrix|vmatrix|cases)\*?\}/.exec(
+        trimmedLine
+      );
+    if (beginMatch) {
+      const envName = beginMatch[1];
+      const mathLines: string[] = [line];
+      const endRe = new RegExp(`\\\\end\\{${envName}\\*?\\}`);
+      if (!endRe.test(trimmedLine)) {
+        i++;
+        while (i < lines.length) {
+          mathLines.push(lines[i]);
+          if (endRe.test(lines[i])) {
+            i++;
+            break;
+          }
+          i++;
+        }
+      } else {
+        i++;
+      }
+      blocks.push(
+        <div
+          key={key++}
+          className="shelf-scroll my-2.5 overflow-x-auto rounded-xl bg-slate-900/[0.03] px-4 py-2.5 text-center dark:bg-white/[0.04]"
+          dangerouslySetInnerHTML={{ __html: renderKatexHtml(mathLines.join('\n'), true) }}
+        />
+      );
+      continue;
+    }
 
     // Fenced code block
     if (line.trim().startsWith('```')) {

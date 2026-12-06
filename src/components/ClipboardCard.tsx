@@ -28,6 +28,7 @@ export interface ClipboardCardProps {
   index: number;
   cardWidth: number;
   colorMode: CardColorMode;
+  searchQuery?: string;
   selected: boolean;
   multiSelected?: boolean;
   inStackIndex: number;
@@ -55,6 +56,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
   index,
   cardWidth,
   colorMode,
+  searchQuery = '',
   selected,
   multiSelected = false,
   inStackIndex,
@@ -241,20 +243,52 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
             draggable={false}
             className="h-full w-full object-cover"
           />
-          {item.ocrText && (
-            <span
-              title={`已识别文字：${item.ocrText.slice(0, 60)}`}
-              className="absolute bottom-2 left-2 flex items-center gap-0.5 rounded-md bg-violet-600/85 px-1.5 py-0.5 text-[9.5px] font-semibold text-white backdrop-blur-md"
-            >
-              <ScanText className="h-2.5 w-2.5" />
-              OCR
-            </span>
-          )}
-          {item.previewTitle && (
-            <span className="absolute right-2 bottom-2 rounded-md bg-black/60 px-1.5 py-0.5 font-mono text-[10px] font-medium text-white backdrop-blur-md">
-              {item.previewTitle}
-            </span>
-          )}
+          {(() => {
+            const q = searchQuery.trim();
+            if (q && item.ocrText) {
+              const lowerOcr = item.ocrText.toLowerCase();
+              const idx = lowerOcr.indexOf(q.toLowerCase());
+              if (idx !== -1) {
+                const start = Math.max(0, idx - 14);
+                const end = Math.min(item.ocrText.length, idx + q.length + 22);
+                const prefix = (start > 0 ? '…' : '') + item.ocrText.slice(start, idx).replace(/\s+/g, ' ');
+                const hit = item.ocrText.slice(idx, idx + q.length);
+                const suffix =
+                  item.ocrText.slice(idx + q.length, end).replace(/\s+/g, ' ') +
+                  (end < item.ocrText.length ? '…' : '');
+                return (
+                  <div className="absolute inset-x-1.5 bottom-1.5 z-10 flex items-center gap-1 rounded-lg bg-black/78 px-2 py-1 text-[10px] leading-tight text-white shadow-md backdrop-blur-md">
+                    <ScanText className="h-3 w-3 shrink-0 text-violet-300" />
+                    <span className="truncate">
+                      {prefix}
+                      <mark className="rounded-xs bg-amber-400/95 px-0.5 font-semibold text-slate-950">
+                        {hit}
+                      </mark>
+                      {suffix}
+                    </span>
+                  </div>
+                );
+              }
+            }
+            return (
+              <>
+                {item.ocrText && (
+                  <span
+                    title={`已识别文字：${item.ocrText.slice(0, 60)}`}
+                    className="absolute bottom-2 left-2 flex items-center gap-0.5 rounded-md bg-violet-600/85 px-1.5 py-0.5 text-[9.5px] font-semibold text-white backdrop-blur-md"
+                  >
+                    <ScanText className="h-2.5 w-2.5" />
+                    OCR
+                  </span>
+                )}
+                {item.previewTitle && (
+                  <span className="absolute right-2 bottom-2 rounded-md bg-black/60 px-1.5 py-0.5 font-mono text-[10px] font-medium text-white backdrop-blur-md">
+                    {item.previewTitle}
+                  </span>
+                )}
+              </>
+            );
+          })()}
         </div>
       ) : (
         <div className="relative flex flex-1 flex-col overflow-hidden px-3.5 py-2.5">

@@ -171,10 +171,10 @@ export const QuickLookWindow: React.FC = () => {
       if (e.key === 'Escape' || e.key === ' ') {
         e.preventDefault();
         void closeQuickLook();
-      } else if (e.key === 'ArrowLeft') {
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
         e.preventDefault();
         void navigateQuickLook(-1);
-      } else if (e.key === 'ArrowRight') {
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
         e.preventDefault();
         void navigateQuickLook(1);
       } else if (e.key === 'Enter' && item) {
@@ -259,7 +259,7 @@ export const QuickLookWindow: React.FC = () => {
           {(item.contentType === 'text' || item.contentType === 'code') && (
             <button
               type="button"
-              title={mdMode ? '切换为纯文本源码' : 'Markdown 渲染预览'}
+              title={mdMode ? '切换为实时编辑源码' : 'Markdown / LaTeX 公式渲染'}
               onClick={() => setMdMode((v) => !v)}
               className={[
                 'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
@@ -269,7 +269,7 @@ export const QuickLookWindow: React.FC = () => {
               ].join(' ')}
             >
               <Code2 className="h-3.5 w-3.5" />
-              {mdMode ? 'MD 渲染' : '源码'}
+              {mdMode ? 'MD / LaTeX' : '实时编辑'}
             </button>
           )}
           {isImage && (

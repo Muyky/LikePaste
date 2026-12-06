@@ -627,6 +627,24 @@ pub mod platform {
         result
     }
 
+    pub fn set_window_bounds_atomic(hwnd_raw: isize, x: i32, y: i32, w: i32, h: i32) {
+        unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{
+                SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOOWNERZORDER,
+            };
+            let hwnd = HWND(hwnd_raw as *mut std::ffi::c_void);
+            let _ = SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                x,
+                y,
+                w,
+                h,
+                SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+            );
+        }
+    }
+
     pub fn get_cursor_monitor_work_area() -> Option<MonitorRect> {
         unsafe {
             let mut pt = POINT::default();
@@ -984,6 +1002,7 @@ pub mod platform {
             icon_path: None,
         }
     }
+    pub fn set_window_bounds_atomic(_hwnd_raw: isize, _x: i32, _y: i32, _w: i32, _h: i32) {}
     pub fn get_cursor_monitor_work_area() -> Option<MonitorRect> { None }
     pub fn is_clipboard_private() -> bool { false }
     pub fn read_clipboard_files() -> Option<Vec<String>> { None }

@@ -13,6 +13,7 @@ import {
   Plus,
   Search,
   Settings,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ import {
   deleteItem,
   deleteItemsBatch,
   deletePinboard,
+  findSimilarImages,
   getScratchpadState,
   getSettings,
   getStackState,
@@ -122,6 +124,26 @@ const TYPE_FILTERS: { id: 'all' | 'favorite' | ContentType; label: string }[] = 
   { id: 'files', label: '文件' },
 ];
 
+const IMAGE_COLOR_BUCKETS = [
+  { id: 'all', label: '全部颜色', swatch: '' },
+  { id: 'red', label: '红色系', swatch: '#EF4444' },
+  { id: 'orange', label: '橙色系', swatch: '#F97316' },
+  { id: 'yellow', label: '黄色系', swatch: '#EAB308' },
+  { id: 'green', label: '绿色系', swatch: '#22C55E' },
+  { id: 'cyan', label: '青色系', swatch: '#06B6D4' },
+  { id: 'blue', label: '蓝色系', swatch: '#3B82F6' },
+  { id: 'purple', label: '紫色系', swatch: '#A855F7' },
+  { id: 'mono', label: '黑白灰', swatch: '#64748B' },
+] as const;
+
+const IMAGE_ASPECT_FILTERS = [
+  { id: 'all', label: '全部比例' },
+  { id: 'landscape', label: '横图' },
+  { id: 'portrait', label: '竖图' },
+  { id: 'square', label: '方图' },
+  { id: 'tall', label: '长截图' },
+] as const;
+
 // Horizontal & Vertical Virtualization constants
 const CARD_GAP = 14;
 const DRAWER_ROW_HEIGHT = 112;
@@ -177,7 +199,15 @@ export function App() {
   const [query, setQuery] = useState('');
   const [activePinboardId, setActivePinboardId] = useState<number | null>(null);
   const [activeType, setActiveType] = useState<'all' | 'favorite' | ContentType>('all');
+  const [imageColor, setImageColor] = useState<string>('all');
+  const [imageAspect, setImageAspect] = useState<string>('all');
+  const [similarSourceItem, setSimilarSourceItem] = useState<ClipboardItem | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const itemsRef = useRef<ClipboardItem[]>([]);
+  const selectedIndexRef = useRef(0);
+  const quickLookItemIdRef = useRef<number | null>(null);
+  itemsRef.current = items;
+  selectedIndexRef.current = selectedIndex;
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [batchPinMenuOpen, setBatchPinMenuOpen] = useState(false);
   const [qrText, setQrText] = useState<string | null>(null);
@@ -318,11 +348,27 @@ export function App() {
   }, [settings.theme]);
 
   const refreshData = useCallback(async () => {
+    if (similarSourceItem) {
+      const [similarItems, fetchedBoards] = await Promise.all([
+        findSimilarImages(similarSourceItem.id, 18, 40),
+        listPinboards(),
+      ]);
+      setItems(similarItems);
+      setHasMore(false);
+      setPinboards(fetchedBoards);
+      setSelectedIndex((prev) =>
+        similarItems.length === 0 ? 0 : Math.min(prev, similarItems.length - 1)
+      );
+      return;
+    }
+
     const [fetchedItems, fetchedBoards] = await Promise.all([
       listItems({
         query,
         pinboardId: activePinboardId,
         contentType: activeType,
+        imageColor: activeType === 'image' ? imageColor : undefined,
+        imageAspect: activeType === 'image' ? imageAspect : undefined,
         limit: PAGE_SIZE,
         offset: 0,
       }),
@@ -334,16 +380,18 @@ export function App() {
     setSelectedIndex((prev) =>
       fetchedItems.length === 0 ? 0 : Math.min(prev, fetchedItems.length - 1)
     );
-  }, [query, activePinboardId, activeType]);
+  }, [query, activePinboardId, activeType, imageColor, imageAspect, similarSourceItem]);
 
   const loadMoreItems = useCallback(async () => {
-    if (loadingMore || !hasMore) return;
+    if (loadingMore || !hasMore || similarSourceItem) return;
     setLoadingMore(true);
     try {
       const nextBatch = await listItems({
         query,
         pinboardId: activePinboardId,
         contentType: activeType,
+        imageColor: activeType === 'image' ? imageColor : undefined,
+        imageAspect: activeType === 'image' ? imageAspect : undefined,
         limit: PAGE_SIZE,
         offset: items.length,
       });
@@ -360,7 +408,7 @@ export function App() {
     } finally {
       setLoadingMore(false);
     }
-  }, [loadingMore, hasMore, query, activePinboardId, activeType, items.length]);
+  }, [loadingMore, hasMore, similarSourceItem, query, activePinboardId, activeType, imageColor, imageAspect, items.length]);
 
   useEffect(() => {
     void getSettings().then(setSettings);
@@ -456,29 +504,44 @@ export function App() {
       if (document.hidden) cleanupOnHide();
     };
     const onWindowFocus = () => {
-      setPanelVisible(true);
+      if (!inTauri) {
+        setPanelVisible(true);
+      }
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('focus', onWindowFocus);
 
     let unlisten: (() => void) | undefined;
+    let deferredRefreshTimer: number | null = null;
     void subscribeShelfVisibility({
-      onHidden: cleanupOnHide,
+      onHidden: () => {
+        if (deferredRefreshTimer) {
+          window.clearTimeout(deferredRefreshTimer);
+          deferredRefreshTimer = null;
+        }
+        cleanupOnHide();
+      },
       onShown: () => {
         setPanelVisible(true);
         setAnimNonce((n) => n + 1);
-        void refreshData();
+        // Defer DB refresh until after the 200ms GPU entrance animation finishes so frames stay 60/120fps
+        if (deferredRefreshTimer) window.clearTimeout(deferredRefreshTimer);
+        deferredRefreshTimer = window.setTimeout(() => {
+          deferredRefreshTimer = null;
+          void refreshData();
+        }, 230);
       },
     }).then((fn) => {
       unlisten = fn;
     });
 
     return () => {
+      if (deferredRefreshTimer) window.clearTimeout(deferredRefreshTimer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('focus', onWindowFocus);
       unlisten?.();
     };
-  }, [refreshData]);
+  }, [refreshData, inTauri]);
 
   const cardWidth = Math.max(200, Math.min(360, settings.cardWidth || 252));
   const cardStride = cardWidth + CARD_GAP;
@@ -628,6 +691,12 @@ export function App() {
 
   const handleOpenQuickLook = useCallback(
     (item: ClipboardItem) => {
+      const idx = itemsRef.current.findIndex((it) => it.id === item.id);
+      if (idx !== -1) {
+        selectedIndexRef.current = idx;
+        setSelectedIndex(idx);
+      }
+      quickLookItemIdRef.current = item.id;
       if (inTauri) {
         void openQuickLook(item);
       } else {
@@ -635,6 +704,19 @@ export function App() {
       }
     },
     [inTauri]
+  );
+
+  const handleFindSimilarImages = useCallback(
+    (item: ClipboardItem) => {
+      if (item.contentType !== 'image') return;
+      setActiveType('image');
+      setImageColor('all');
+      setImageAspect('all');
+      setSimilarSourceItem(item);
+      setSelectedIndex(0);
+      showToast('正在按视觉指纹匹配相似图片...');
+    },
+    [showToast]
   );
 
   const handlePaste = useCallback(
@@ -884,23 +966,40 @@ export function App() {
     showToast('已清空连续粘贴队列');
   }, [showToast]);
 
-  // Listen to ← / → navigation events from the independent QuickLook window
+  // Listen to ← / → navigation events from the independent QuickLook window (registered once, always uses live refs)
   useEffect(() => {
+    let cancelled = false;
     let unlisten: (() => void) | undefined;
     void subscribeQuickLookNavigate((delta) => {
-      if (items.length === 0) return;
-      const nextIdx = Math.max(0, Math.min(items.length - 1, selectedIndex + delta));
-      if (nextIdx !== selectedIndex) {
-        setSelectedIndex(nextIdx);
-        void updateQuickLookItem(items[nextIdx]);
-      }
+      const list = itemsRef.current;
+      if (list.length === 0) return;
+      const currentById =
+        quickLookItemIdRef.current !== null
+          ? list.findIndex((it) => it.id === quickLookItemIdRef.current)
+          : -1;
+      const baseIdx =
+        currentById !== -1
+          ? currentById
+          : Math.max(0, Math.min(list.length - 1, selectedIndexRef.current));
+      const nextIdx = Math.max(0, Math.min(list.length - 1, baseIdx + delta));
+      const target = list[nextIdx];
+      if (!target) return;
+      quickLookItemIdRef.current = target.id;
+      selectedIndexRef.current = nextIdx;
+      setSelectedIndex(nextIdx);
+      void updateQuickLookItem(target);
     }).then((fn) => {
-      unlisten = fn;
+      if (cancelled) {
+        fn();
+      } else {
+        unlisten = fn;
+      }
     });
     return () => {
+      cancelled = true;
       unlisten?.();
     };
-  }, [items, selectedIndex]);
+  }, []);
 
   // --- Drag & Drop Handlers ---
   const handleCardDragStart = useCallback(
@@ -1377,6 +1476,11 @@ export function App() {
           type="button"
           onClick={() => {
             setActiveType(f.id);
+            if (f.id !== 'image') {
+              setImageColor('all');
+              setImageAspect('all');
+              setSimilarSourceItem(null);
+            }
             setSelectedIndex(0);
           }}
           className={[
@@ -1744,6 +1848,106 @@ export function App() {
     </div>
   );
 
+  const renderImageFilterBar = (compact = false) => {
+    if (activeType !== 'image' && !similarSourceItem) return null;
+    return (
+      <div
+        className={[
+          'shelf-scroll flex shrink-0 items-center justify-between gap-2 overflow-x-auto border-b border-slate-900/8 bg-slate-900/[0.025] dark:border-white/10 dark:bg-white/[0.03]',
+          compact ? 'px-2.5 py-1.5' : 'px-4 py-1.5',
+        ].join(' ')}
+      >
+        {similarSourceItem ? (
+          <div className="flex w-full items-center justify-between gap-2 text-[11px]">
+            <span className="flex min-w-0 items-center gap-1.5 font-medium text-indigo-600 dark:text-indigo-400">
+              <Sparkles className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">
+                视觉相似图片（共 {items.length} 张 · 源自 {similarSourceItem.sourceApp}）
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setSimilarSourceItem(null);
+                setSelectedIndex(0);
+              }}
+              className="flex shrink-0 items-center gap-1 rounded-lg bg-indigo-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-indigo-600 hover:bg-indigo-500/25 dark:text-indigo-300"
+            >
+              <X className="h-3 w-3" />
+              退出相似搜索
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* Dominant Color Swatch Filter */}
+            <div className="flex shrink-0 items-center gap-1.5">
+              <span className="text-[10.5px] font-medium text-slate-400">色系</span>
+              <button
+                type="button"
+                title="全部颜色"
+                onClick={() => {
+                  setImageColor('all');
+                  setSelectedIndex(0);
+                }}
+                className={[
+                  'rounded-md px-1.5 py-0.5 text-[10px] font-medium transition-colors',
+                  imageColor === 'all'
+                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                    : 'text-slate-500 hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10',
+                ].join(' ')}
+              >
+                全部
+              </button>
+              {IMAGE_COLOR_BUCKETS.slice(1).map((c) => {
+                const active = imageColor === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    title={c.label}
+                    onClick={() => {
+                      setImageColor(active ? 'all' : c.id);
+                      setSelectedIndex(0);
+                    }}
+                    style={{ backgroundColor: c.swatch }}
+                    className={[
+                      'h-4 w-4 shrink-0 rounded-full transition-transform',
+                      active
+                        ? 'scale-115 ring-2 ring-blue-500 ring-offset-1 dark:ring-offset-zinc-900'
+                        : 'opacity-80 hover:scale-110 hover:opacity-100',
+                    ].join(' ')}
+                  />
+                );
+              })}
+            </div>
+
+            {/* Aspect Ratio Filter */}
+            <div className="flex shrink-0 items-center gap-1 rounded-lg bg-slate-900/[0.05] p-0.5 dark:bg-white/[0.06]">
+              {IMAGE_ASPECT_FILTERS.map((a) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  onClick={() => {
+                    setImageAspect(a.id);
+                    setSelectedIndex(0);
+                  }}
+                  className={[
+                    'rounded-md px-1.5 py-0.5 text-[10px] font-medium transition-colors',
+                    imageAspect === a.id
+                      ? 'bg-white text-slate-900 shadow-xs dark:bg-white/15 dark:text-white'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
+                  ].join(' ')}
+                >
+                  {a.label}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  };
+
   const renderVerticalCardList = (variant: 'drawer' | 'row') => (
     <div
       ref={vShelfRef}
@@ -1856,8 +2060,8 @@ export function App() {
         ...previewDimensionsStyle,
       }}
       className={[
-        'relative flex flex-col overflow-hidden backdrop-blur-2xl',
-        inTauri ? 'h-screen w-screen' : 'max-h-full max-w-full',
+        'relative flex flex-col overflow-hidden',
+        inTauri ? 'h-screen w-screen' : 'max-h-full max-w-full backdrop-blur-2xl',
         panelBorderClasses,
       ].join(' ')}
     >
@@ -1911,6 +2115,8 @@ export function App() {
             {renderActionControls(false)}
           </header>
 
+          {renderImageFilterBar(false)}
+
           <main
             ref={shelfRef}
             onWheel={handleShelfWheel}
@@ -1941,6 +2147,7 @@ export function App() {
                         index={index}
                         cardWidth={cardWidth}
                         colorMode={settings.cardColorMode || 'app'}
+                        searchQuery={query}
                         selected={index === selectedIndex}
                         multiSelected={selectedIds.includes(item.id)}
                         inStackIndex={stackIds.indexOf(item.id)}
@@ -2009,6 +2216,8 @@ export function App() {
             </div>
           </header>
 
+          {renderImageFilterBar(true)}
+
           {renderVerticalCardList('drawer')}
 
           <footer className="flex h-[26px] shrink-0 items-center justify-between border-t border-slate-900/8 px-3 text-[10px] text-slate-400 dark:border-white/10 dark:text-slate-500">
@@ -2032,6 +2241,8 @@ export function App() {
             <div className="min-w-0 flex-1">{renderPinboardNav(true)}</div>
             {renderTypeFilters(true)}
           </div>
+
+          {renderImageFilterBar(true)}
 
           <div className="flex min-h-0 flex-1 overflow-hidden">
             {/* Left High-Density Compact List */}
@@ -2072,6 +2283,7 @@ export function App() {
               }
               onShowQr={() => selectedItem && setQrText(selectedItem.textContent)}
               onRunOcr={() => selectedItem && void handleRunOcr(selectedItem)}
+              onFindSimilarImages={() => selectedItem && handleFindSimilarImages(selectedItem)}
               onPasteOcrText={(txt) =>
                 selectedItem &&
                 void handlePaste({ ...selectedItem, contentType: 'text', textContent: txt }, true, true)
@@ -2103,6 +2315,8 @@ export function App() {
               {renderTypeFilters(true)}
             </div>
           </header>
+
+          {renderImageFilterBar(true)}
 
           {renderVerticalCardList('row')}
 
@@ -2425,6 +2639,7 @@ export function App() {
           onToggleFavorite={() => void handleToggleFavorite(contextMenu.item.id)}
           onShowQr={() => setQrText(contextMenu.item.textContent)}
           onRunOcr={() => void handleRunOcr(contextMenu.item)}
+          onFindSimilarImages={() => handleFindSimilarImages(contextMenu.item)}
           onToggleSensitive={() => void handleToggleSensitive(contextMenu.item)}
           onSendToScratchpad={async () => {
             await appendToScratchpad(contextMenu.item);

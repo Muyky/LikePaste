@@ -1,7 +1,7 @@
 {
   "name": "likepaste",
   "private": true,
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "LikePaste - Modern Windows clipboard manager inspired by macOS Paste",
   "type": "module",
   "scripts": {
@@ -13,6 +13,7 @@
   "dependencies": {
     "@tauri-apps/api": "^2.5.0",
     "@tauri-apps/plugin-global-shortcut": "^2.2.0",
+    "katex": "^0.19.1",
     "lucide-react": "^0.511.0",
     "qrcode": "^1.5.4",
     "react": "^19.1.0",
@@ -21,6 +22,7 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.4",
     "@tauri-apps/cli": "^2.5.0",
+    "@types/katex": "^0.16.8",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",

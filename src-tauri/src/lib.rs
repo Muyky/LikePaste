@@ -1,5 +1,6 @@
 mod clipboard;
 mod db;
+mod image_meta;
 mod models;
 mod ocr;
 mod smart_detect;
@@ -194,56 +195,64 @@ fn apply_frameless_polish(window: &tauri::WebviewWindow, round_corners: bool, al
 }
 
 fn compute_main_geometry(work: &win32_helper::MonitorRect, settings: &AppSettings) -> (i32, i32, i32, i32, bool) {
-    let scale = work.scale_factor;
+    let scale = work.scale_factor.max(0.75);
     match settings.layout_mode.as_str() {
         "top" => {
             let logical_h = (settings.shelf_height.clamp(240, 560)) as f64;
             let width_pct = (settings.shelf_width_percent.clamp(55, 100)) as f64 / 100.0;
+            let max_h = ((work.height as f64 * 0.72) as i32).max(200);
             let shelf_h = ((logical_h * scale).round() as i32)
-                .min((work.height as f64 * 0.72) as i32)
-                .max(220);
+                .max((220.0 * scale).round() as i32)
+                .min(max_h);
             let shelf_w = ((work.width as f64 * width_pct).round() as i32)
-                .min(work.width)
-                .max((560.0 * scale) as i32);
+                .max((520.0 * scale).round() as i32)
+                .min(work.width);
             let x = work.x + (work.width - shelf_w) / 2;
             let y = work.y;
             (x, y, shelf_w, shelf_h, false)
         }
         "side-right" => {
             let logical_w = (settings.side_drawer_width.clamp(320, 520)) as f64;
+            let max_w = ((work.width as f64 * 0.55) as i32).max(280);
             let drawer_w = ((logical_w * scale).round() as i32)
-                .min((work.width as f64 * 0.55) as i32)
-                .max((300.0 * scale) as i32);
+                .max((300.0 * scale).round() as i32)
+                .min(max_w);
             let x = work.x + work.width - drawer_w;
             let y = work.y;
             (x, y, drawer_w, work.height, false)
         }
         "side-left" => {
             let logical_w = (settings.side_drawer_width.clamp(320, 520)) as f64;
+            let max_w = ((work.width as f64 * 0.55) as i32).max(280);
             let drawer_w = ((logical_w * scale).round() as i32)
-                .min((work.width as f64 * 0.55) as i32)
-                .max((300.0 * scale) as i32);
+                .max((300.0 * scale).round() as i32)
+                .min(max_w);
             (work.x, work.y, drawer_w, work.height, false)
         }
         "center-spotlight" => {
+            let margin = (24.0 * scale).round() as i32;
+            let max_w = (work.width - margin * 2).max(360);
+            let max_h = (work.height - margin * 2).max(300);
             let w = ((SPOTLIGHT_LOGICAL_WIDTH * scale).round() as i32)
-                .min(work.width - 40)
-                .max((520.0 * scale) as i32);
+                .max((520.0 * scale).round() as i32)
+                .min(max_w);
             let h = ((SPOTLIGHT_LOGICAL_HEIGHT * scale).round() as i32)
-                .min(work.height - 40)
-                .max((360.0 * scale) as i32);
+                .max((360.0 * scale).round() as i32)
+                .min(max_h);
             let x = work.x + (work.width - w) / 2;
             let y = work.y + (work.height - h) / 2;
             (x, y, w, h, true)
         }
         "cursor-popover" => {
-            let w = ((POPOVER_LOGICAL_WIDTH * scale).round() as i32)
-                .min(work.width - 24)
-                .max((280.0 * scale) as i32);
-            let h = ((POPOVER_LOGICAL_HEIGHT * scale).round() as i32)
-                .min(work.height - 24)
-                .max((300.0 * scale) as i32);
             let margin = (12.0 * scale).round() as i32;
+            let max_w = (work.width - margin * 2).max(260);
+            let max_h = (work.height - margin * 2).max(260);
+            let w = ((POPOVER_LOGICAL_WIDTH * scale).round() as i32)
+                .max((280.0 * scale).round() as i32)
+                .min(max_w);
+            let h = ((POPOVER_LOGICAL_HEIGHT * scale).round() as i32)
+                .max((300.0 * scale).round() as i32)
+                .min(max_h);
             let offset = (12.0 * scale).round() as i32;
             let (x, y) = if let Some((cx, cy)) = platform::get_cursor_position() {
                 let raw_x = if cx + offset + w > work.x + work.width - margin {
@@ -268,12 +277,13 @@ fn compute_main_geometry(work: &win32_helper::MonitorRect, settings: &AppSetting
             // "bottom" (default)
             let logical_h = (settings.shelf_height.clamp(240, 560)) as f64;
             let width_pct = (settings.shelf_width_percent.clamp(55, 100)) as f64 / 100.0;
+            let max_h = ((work.height as f64 * 0.72) as i32).max(200);
             let shelf_h = ((logical_h * scale).round() as i32)
-                .min((work.height as f64 * 0.72) as i32)
-                .max(220);
+                .max((220.0 * scale).round() as i32)
+                .min(max_h);
             let shelf_w = ((work.width as f64 * width_pct).round() as i32)
-                .min(work.width)
-                .max((560.0 * scale) as i32);
+                .max((520.0 * scale).round() as i32)
+                .min(work.width);
             let x = work.x + (work.width - shelf_w) / 2;
             let y = work.y + work.height - shelf_h;
             (x, y, shelf_w, shelf_h, false)
@@ -288,7 +298,11 @@ fn apply_shelf_geometry(app: &AppHandle, settings: &AppSettings) {
             #[cfg(target_os = "windows")]
             {
                 if let Ok(hwnd) = window.hwnd() {
-                    platform::remove_window_border_artifacts(hwnd.0 as isize, round_corners);
+                    let hwnd_raw = hwnd.0 as isize;
+                    platform::remove_window_border_artifacts(hwnd_raw, round_corners);
+                    // Atomic single-pass SetWindowPos avoids multi-frame jump/resize flicker
+                    platform::set_window_bounds_atomic(hwnd_raw, x, y, w, h);
+                    return;
                 }
             }
             #[cfg(not(target_os = "windows"))]
@@ -297,10 +311,8 @@ fn apply_shelf_geometry(app: &AppHandle, settings: &AppSettings) {
             }
             let target_pos = PhysicalPosition::new(x, y);
             let target_size = PhysicalSize::new(w as u32, h as u32);
-
             let _ = window.set_position(target_pos);
             let _ = window.set_size(target_size);
-            let _ = window.set_position(target_pos);
         }
     }
 }
@@ -608,6 +620,8 @@ fn list_items(
     query: Option<String>,
     pinboard_id: Option<i64>,
     content_type: Option<String>,
+    image_color: Option<String>,
+    image_aspect: Option<String>,
     limit: Option<usize>,
     offset: Option<usize>,
 ) -> Result<Vec<ClipboardItem>, String> {
@@ -615,9 +629,23 @@ fn list_items(
         query,
         pinboard_id,
         content_type,
+        image_color,
+        image_aspect,
         limit.unwrap_or(50),
         offset.unwrap_or(0),
     )
+}
+
+#[tauri::command]
+fn find_similar_images(
+    state: State<AppState>,
+    item_id: i64,
+    max_distance: Option<u32>,
+    limit: Option<usize>,
+) -> Result<Vec<ClipboardItem>, String> {
+    state
+        .db
+        .find_similar_images(item_id, max_distance.unwrap_or(18), limit.unwrap_or(40))
 }
 
 #[tauri::command]
@@ -1297,7 +1325,7 @@ fn stack_push_dragging_item(
         }
     } else if let Some(txt) = fallback_text.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
         // Fallback if dragged text came from external app or without dragging_item
-        if let Ok(items) = state.db.list_items(Some(txt.clone()), None, None, 5, 0) {
+        if let Ok(items) = state.db.list_items(Some(txt.clone()), None, None, None, None, 5, 0) {
             if let Some(found) = items.into_iter().find(|it| it.text_content == txt) {
                 if let Ok(mut guard) = state.stack_items.lock() {
                     if !guard.iter().any(|it| it.id == found.id) {
@@ -1784,12 +1812,32 @@ pub fn run() {
                 }
             });
 
+            // Low-priority background backfill for existing images missing color/aspect/dHash analysis
+            let db_img_backfill = db.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                if let Ok(pending) = db_img_backfill.list_images_missing_analysis(200) {
+                    for (id, path, existing_meta) in pending {
+                        if let Some(analysis) =
+                            crate::image_meta::analyze_image_file(std::path::Path::new(&path))
+                        {
+                            let merged = crate::image_meta::merge_analysis_into_metadata(
+                                existing_meta.as_deref(),
+                                &analysis,
+                            );
+                            let _ = db_img_backfill.update_item_metadata_json(id, merged);
+                        }
+                    }
+                }
+            });
+
             clipboard::spawn_clipboard_monitor(app.handle().clone(), db);
 
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             list_items,
+            find_similar_images,
             update_item_content,
             open_external_url,
             reveal_in_explorer,

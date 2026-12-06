@@ -49,6 +49,8 @@ export async function listItems(params: {
   query?: string;
   pinboardId?: number | null;
   contentType?: string;
+  imageColor?: string;
+  imageAspect?: string;
   limit?: number;
   offset?: number;
 }): Promise<ClipboardItem[]> {
@@ -60,6 +62,8 @@ export async function listItems(params: {
       query: params.query || null,
       pinboardId: params.pinboardId ?? null,
       contentType: params.contentType && params.contentType !== 'all' ? params.contentType : null,
+      imageColor: params.imageColor && params.imageColor !== 'all' ? params.imageColor : null,
+      imageAspect: params.imageAspect && params.imageAspect !== 'all' ? params.imageAspect : null,
       limit,
       offset,
     });
@@ -100,6 +104,21 @@ export async function listItems(params: {
     );
   }
   return res.slice(offset, offset + limit);
+}
+
+export async function findSimilarImages(
+  itemId: number,
+  maxDistance = 18,
+  limit = 40
+): Promise<ClipboardItem[]> {
+  if (isTauriRuntime()) {
+    return invoke<ClipboardItem[]>('find_similar_images', {
+      itemId,
+      maxDistance,
+      limit,
+    });
+  }
+  return mockItems.filter((it) => it.contentType === 'image').slice(0, limit);
 }
 
 export async function deleteItem(id: number): Promise<void> {

@@ -311,6 +311,8 @@ impl Database {
         query: Option<String>,
         pinboard_id: Option<i64>,
         content_type: Option<String>,
+        image_color: Option<String>,
+        image_aspect: Option<String>,
         limit: usize,
         offset: usize,
     ) -> Result<Vec<ClipboardItem>, String> {
@@ -354,6 +356,18 @@ impl Database {
                 conditions.push("i.content_type = ?".to_string());
                 bind_values.push(rusqlite::types::Value::Text(ct));
             }
+        }
+
+        if let Some(color) = image_color.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty() && *s != "all") {
+            conditions.push("i.content_type = 'image'".to_string());
+            conditions.push("COALESCE(i.metadata_json, '') LIKE ?".to_string());
+            bind_values.push(rusqlite::types::Value::Text(format!("%\"{}\"%", color)));
+        }
+
+        if let Some(aspect) = image_aspect.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty() && *s != "all") {
+            conditions.push("i.content_type = 'image'".to_string());
+            conditions.push("COALESCE(i.metadata_json, '') LIKE ?".to_string());
+            bind_values.push(rusqlite::types::Value::Text(format!("%\"aspect\":\"{}\"%", aspect)));
         }
 
         if !conditions.is_empty() {
@@ -1205,6 +1219,139 @@ impl Database {
             top_apps,
             daily_last_7_days,
         })
+    }
+
+    pub fn update_item_metadata_json(
+        &self,
+        id: i64,
+        metadata_json: String,
+    ) -> Result<ClipboardItem, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE items SET metadata_json = ?1 WHERE id = ?2",
+            params![metadata_json, id],
+        )
+        .map_err(|e| e.to_string())?;
+        Self::get_item_by_id_locked(&conn, id)?.ok_or_else(|| "Item not found".to_string())
+    }
+
+    pub fn list_images_missing_analysis(&self, limit: usize) -> Result<Vec<(i64, String, Option<String>)>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, text_content, metadata_json FROM items
+                 WHERE content_type = 'image'
+                   AND (metadata_json IS NULL OR metadata_json NOT LIKE '%\"dhash\"%')
+                 ORDER BY updated_at DESC LIMIT ?1",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![limit as i64], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
+            })
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(|e| e.to_string())?);
+        }
+        Ok(out)
+    }
+
+    pub fn find_similar_images(
+        &self,
+        target_id: i64,
+        max_distance: u32,
+        limit: usize,
+    ) -> Result<Vec<ClipboardItem>, String> {
+        // Fetch all image items first (outside heavy file I/O while holding lock briefly)
+        let all_images: Vec<ClipboardItem> = {
+            let conn = self.conn.lock().map_err(|e| e.to_string())?;
+            let now = Utc::now().timestamp_millis();
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, content_type, text_content, alias, ocr_text, preview_title, metadata_json,
+                            source_app, source_color, source_icon, char_count, content_hash,
+                            is_favorite, is_sensitive, expires_at, created_at, updated_at
+                     FROM items
+                     WHERE content_type = 'image' AND (expires_at IS NULL OR expires_at > ?1)
+                     ORDER BY updated_at DESC LIMIT 400",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map(params![now], |row| {
+                    Ok(ClipboardItem {
+                        id: row.get(0)?,
+                        content_type: ContentType::from_str(&row.get::<_, String>(1)?),
+                        text_content: row.get(2)?,
+                        alias: row.get(3)?,
+                        ocr_text: row.get(4)?,
+                        preview_title: row.get(5)?,
+                        metadata_json: row.get(6)?,
+                        source_app: row.get(7)?,
+                        source_color: row.get(8)?,
+                        source_icon: row.get(9)?,
+                        char_count: row.get::<_, i64>(10)? as usize,
+                        content_hash: row.get(11)?,
+                        is_favorite: row.get::<_, i64>(12).unwrap_or(0) != 0,
+                        is_sensitive: row.get::<_, i64>(13).unwrap_or(0) != 0,
+                        expires_at: row.get(14)?,
+                        created_at: row.get(15)?,
+                        updated_at: row.get(16)?,
+                        pinboard_ids: vec![],
+                    })
+                })
+                .map_err(|e| e.to_string())?;
+            let mut list = Vec::new();
+            for r in rows {
+                let mut item = r.map_err(|e| e.to_string())?;
+                item.pinboard_ids = Self::get_pinboard_ids_locked(&conn, item.id)?;
+                list.push(item);
+            }
+            list
+        };
+
+        let mut target_hash: Option<String> = None;
+        let mut candidates: Vec<(ClipboardItem, String)> = Vec::new();
+
+        for mut it in all_images {
+            let hash = if let Some(h) =
+                crate::image_meta::extract_dhash_from_metadata(it.metadata_json.as_deref())
+            {
+                h
+            } else if let Some(analysis) =
+                crate::image_meta::analyze_image_file(std::path::Path::new(&it.text_content))
+            {
+                let merged = crate::image_meta::merge_analysis_into_metadata(
+                    it.metadata_json.as_deref(),
+                    &analysis,
+                );
+                let _ = self.update_item_metadata_json(it.id, merged.clone());
+                it.metadata_json = Some(merged);
+                analysis.dhash
+            } else {
+                continue;
+            };
+
+            if it.id == target_id {
+                target_hash = Some(hash.clone());
+            }
+            candidates.push((it, hash));
+        }
+
+        let Some(ref t_hash) = target_hash else {
+            return Ok(Vec::new());
+        };
+
+        let mut scored: Vec<(u32, ClipboardItem)> = Vec::new();
+        for (it, h) in candidates {
+            if let Some(dist) = crate::image_meta::hamming_distance_hex(t_hash, &h) {
+                if it.id == target_id || dist <= max_distance {
+                    scored.push((if it.id == target_id { 0 } else { dist + 1 }, it));
+                }
+            }
+        }
+        scored.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.updated_at.cmp(&a.1.updated_at)));
+        Ok(scored.into_iter().take(limit).map(|(_, it)| it).collect())
     }
 
     fn get_item_by_id_locked(conn: &Connection, id: i64) -> Result<Option<ClipboardItem>, String> {

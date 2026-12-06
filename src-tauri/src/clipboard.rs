@@ -566,17 +566,34 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
             crate::on_item_copied_for_scratchpad(&app, &item);
             let _ = app.emit("clipboard-updated", item.clone());
 
-            // Background Windows Offline OCR for newly copied images
-            if item.content_type == ContentType::Image && settings.ocr_enabled && item.ocr_text.is_none() {
+            // Background Image Analysis (dominant colors + aspect ratio + 64-bit dHash) & Windows Offline OCR
+            if item.content_type == ContentType::Image {
                 let db_clone = db.clone();
                 let app_clone = app.clone();
                 let item_id = item.id;
                 let img_path = item.text_content.clone();
+                let existing_meta = item.metadata_json.clone();
+                let need_ocr = settings.ocr_enabled && item.ocr_text.is_none();
                 std::thread::spawn(move || {
-                    if let Ok(text) = crate::ocr::recognize_image_text(std::path::Path::new(&img_path)) {
-                        if !text.trim().is_empty() {
-                            if let Ok(updated) = db_clone.update_item_ocr_text(item_id, text) {
-                                let _ = app_clone.emit("clipboard-updated", updated);
+                    if let Some(analysis) =
+                        crate::image_meta::analyze_image_file(std::path::Path::new(&img_path))
+                    {
+                        let merged = crate::image_meta::merge_analysis_into_metadata(
+                            existing_meta.as_deref(),
+                            &analysis,
+                        );
+                        if let Ok(updated) = db_clone.update_item_metadata_json(item_id, merged) {
+                            let _ = app_clone.emit("clipboard-updated", updated);
+                        }
+                    }
+                    if need_ocr {
+                        if let Ok(text) =
+                            crate::ocr::recognize_image_text(std::path::Path::new(&img_path))
+                        {
+                            if !text.trim().is_empty() {
+                                if let Ok(updated) = db_clone.update_item_ocr_text(item_id, text) {
+                                    let _ = app_clone.emit("clipboard-updated", updated);
+                                }
                             }
                         }
                     }

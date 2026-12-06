@@ -68,29 +68,29 @@
 @keyframes shelfSlideFromBottom {
   from {
     opacity: 0;
-    transform: translate3d(0, 22px, 0) scale(0.992);
+    transform: translate3d(0, 16px, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes shelfSlideFromTop {
   from {
     opacity: 0;
-    transform: translate3d(0, -22px, 0) scale(0.992);
+    transform: translate3d(0, -16px, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes shelfSlideFromRight {
   from {
     opacity: 0;
-    transform: translate3d(28px, 0, 0);
+    transform: translate3d(18px, 0, 0);
   }
   to {
     opacity: 1;
@@ -101,7 +101,7 @@
 @keyframes shelfSlideFromLeft {
   from {
     opacity: 0;
-    transform: translate3d(-28px, 0, 0);
+    transform: translate3d(-18px, 0, 0);
   }
   to {
     opacity: 1;
@@ -112,7 +112,7 @@
 @keyframes spotlightSpringIn {
   from {
     opacity: 0;
-    transform: translate3d(0, 10px, 0) scale(0.945);
+    transform: translate3d(0, 8px, 0) scale(0.972);
   }
   to {
     opacity: 1;
@@ -123,7 +123,7 @@
 @keyframes popoverSpringIn {
   from {
     opacity: 0;
-    transform: translate3d(0, -6px, 0) scale(0.93);
+    transform: translate3d(0, -5px, 0) scale(0.965);
   }
   to {
     opacity: 1;
@@ -154,27 +154,33 @@
 }
 
 .animate-layout-bottom {
-  animation: shelfSlideFromBottom 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+  animation: shelfSlideFromBottom 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-layout-top {
-  animation: shelfSlideFromTop 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+  animation: shelfSlideFromTop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-layout-side-right {
-  animation: shelfSlideFromRight 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+  animation: shelfSlideFromRight 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-layout-side-left {
-  animation: shelfSlideFromLeft 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+  animation: shelfSlideFromLeft 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-layout-center-spotlight {
-  animation: spotlightSpringIn 240ms cubic-bezier(0.22, 1.12, 0.36, 1) both;
+  will-change: transform, opacity;
+  animation: spotlightSpringIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-layout-cursor-popover {
-  animation: popoverSpringIn 190ms cubic-bezier(0.22, 1.14, 0.36, 1) both;
+  will-change: transform, opacity;
+  animation: popoverSpringIn 175ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .animate-preview-fade {

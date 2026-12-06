@@ -43,6 +43,7 @@ interface ContextMenuProps {
   onToggleFavorite: () => void;
   onShowQr: () => void;
   onRunOcr: () => void;
+  onFindSimilarImages?: () => void;
   onToggleSensitive: () => void;
   onSendToScratchpad: () => void;
   onTogglePinboard: (pinboardId: number) => void;
@@ -70,6 +71,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onToggleFavorite,
   onShowQr,
   onRunOcr,
+  onFindSimilarImages,
   onToggleSensitive,
   onSendToScratchpad,
   onTogglePinboard,
@@ -270,6 +272,20 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         <NotebookPen className="h-3.5 w-3.5 opacity-75" />
         摘录到收集箱笔记
       </button>
+
+      {isImage && onFindSimilarImages && (
+        <button
+          type="button"
+          onClick={() => {
+            onFindSimilarImages();
+            onClose();
+          }}
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-indigo-600 transition-colors hover:bg-indigo-500/12 dark:text-indigo-400"
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          查找相似图片
+        </button>
+      )}
 
       {isLink && (
         <button

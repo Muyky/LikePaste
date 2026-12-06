@@ -7,6 +7,7 @@ import { QuickLookWindow } from './components/QuickLookWindow';
 import { ScratchpadWindow } from './components/ScratchpadWindow';
 import { SettingsWindow } from './components/SettingsWindow';
 import { SmartActionWindow } from './components/SmartActionWindow';
+import 'katex/dist/katex.min.css';
 import './index.css';
 
 const params = new URLSearchParams(window.location.search);

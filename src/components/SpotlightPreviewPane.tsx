@@ -15,6 +15,7 @@ import {
   Pin,
   QrCode,
   ScanText,
+  Sparkles,
   Star,
   Trash2,
 } from 'lucide-react';
@@ -46,6 +47,7 @@ interface SpotlightPreviewPaneProps {
   onTogglePinboard: (pinboardId: number) => void;
   onShowQr: () => void;
   onRunOcr: () => void;
+  onFindSimilarImages?: () => void;
   onPasteOcrText: (text: string) => void;
   onDelete: () => void;
 }
@@ -67,6 +69,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
   onTogglePinboard,
   onShowQr,
   onRunOcr,
+  onFindSimilarImages,
   onPasteOcrText,
   onDelete,
 }) => {
@@ -219,7 +222,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
           {(item.contentType === 'text' || item.contentType === 'code') && (
             <button
               type="button"
-              title={mdMode ? '切换源码视图' : 'Markdown 渲染'}
+              title={mdMode ? '切换实时编辑源码' : 'Markdown / LaTeX 公式渲染'}
               onClick={() => setMdMode((v) => !v)}
               className={[
                 'rounded-lg p-1.5 transition-colors',
@@ -242,14 +245,26 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
             </button>
           )}
           {isImage && (
-            <button
-              type="button"
-              title="本地离线 OCR 提取图片文字"
-              onClick={onRunOcr}
-              className="rounded-lg p-1.5 text-violet-500 transition-colors hover:bg-violet-500/12"
-            >
-              <ScanText className="h-3.5 w-3.5" />
-            </button>
+            <>
+              <button
+                type="button"
+                title="本地离线 OCR 提取图片文字"
+                onClick={onRunOcr}
+                className="rounded-lg p-1.5 text-violet-500 transition-colors hover:bg-violet-500/12"
+              >
+                <ScanText className="h-3.5 w-3.5" />
+              </button>
+              {onFindSimilarImages && (
+                <button
+                  type="button"
+                  title="查找相似图片 (64-bit dHash)"
+                  onClick={onFindSimilarImages}
+                  className="rounded-lg p-1.5 text-indigo-500 transition-colors hover:bg-indigo-500/12"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </>
           )}
           <button
             type="button"
