@@ -17,10 +17,14 @@ import {
   QrCode,
   ScanText,
   Shield,
+  Sigma,
   Sparkles,
   Star,
+  Table2,
   Trash2,
+  Wand2,
 } from 'lucide-react';
+import { hasLatexMath } from './MarkdownView';
 import type { ClipboardItem, Pinboard } from '../types';
 
 export type TextTransformKind = 'single-line' | 'json-pretty' | 'uppercase' | 'lowercase';
@@ -33,6 +37,9 @@ interface ContextMenuProps {
   inStack: boolean;
   onClose: () => void;
   onPaste: (plainText: boolean) => void;
+  onPasteWithMode?: (mode: 'merge' | 'source') => void;
+  onPasteTableMarkdown?: () => void;
+  onPasteWordEquation?: () => void;
   onCopyOnly: () => void;
   onQuickLook: () => void;
   onEdit: () => void;
@@ -61,6 +68,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   inStack,
   onClose,
   onPaste,
+  onPasteWithMode,
+  onPasteTableMarkdown,
+  onPasteWordEquation,
   onCopyOnly,
   onQuickLook,
   onEdit,
@@ -102,6 +112,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   const isLink = item.contentType === 'link';
   const isFiles = item.contentType === 'files';
   const isTextLike = item.contentType === 'text' || item.contentType === 'code';
+  const looksLikeTsv =
+    !isImage && !isFiles && item.textContent.split('\n').filter((l) => l.includes('\t')).length >= 2;
+  const canTableToMd = Boolean(onPasteTableMarkdown && (item.hasRichFormat || looksLikeTsv));
+  const canWordEquation = Boolean(
+    onPasteWordEquation && isTextLike && hasLatexMath(item.textContent)
+  );
 
   const menuWidth = 224;
   const estHeight = 264;
@@ -243,6 +259,63 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             纯文本粘贴
           </span>
           <span className="text-[10px] opacity-65">Shift+↵</span>
+        </button>
+      )}
+
+      {!isImage && item.hasRichFormat && onPasteWithMode && (
+        <div className="my-0.5 grid grid-cols-2 gap-1 px-0.5">
+          <button
+            type="button"
+            title="智能清洗字体/底色，仅保留加粗、列表与表格结构（适合粘入 Word / PPT）"
+            onClick={() => {
+              onPasteWithMode('merge');
+              onClose();
+            }}
+            className="flex items-center justify-center gap-1 rounded-lg bg-blue-500/10 px-2 py-1 text-[11px] font-medium text-blue-600 transition-colors hover:bg-blue-500 hover:text-white dark:text-blue-400"
+          >
+            <Wand2 className="h-3 w-3" />
+            合并格式
+          </button>
+          <button
+            type="button"
+            title="原样保留源 RTF / HTML 格式粘贴"
+            onClick={() => {
+              onPasteWithMode('source');
+              onClose();
+            }}
+            className="flex items-center justify-center gap-1 rounded-lg bg-slate-900/5 px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-900/12 dark:bg-white/8 dark:text-slate-300 dark:hover:bg-white/15"
+          >
+            <ClipboardCopy className="h-3 w-3" />
+            源格式
+          </button>
+        </div>
+      )}
+
+      {canTableToMd && onPasteTableMarkdown && (
+        <button
+          type="button"
+          onClick={() => {
+            onPasteTableMarkdown();
+            onClose();
+          }}
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-teal-600 transition-colors hover:bg-teal-500/12 dark:text-teal-400"
+        >
+          <Table2 className="h-3.5 w-3.5" />
+          表格转 Markdown 粘贴
+        </button>
+      )}
+
+      {canWordEquation && onPasteWordEquation && (
+        <button
+          type="button"
+          onClick={() => {
+            onPasteWordEquation();
+            onClose();
+          }}
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-violet-600 transition-colors hover:bg-violet-500/12 dark:text-violet-400"
+        >
+          <Sigma className="h-3.5 w-3.5" />
+          公式转 Word 原生公式粘贴
         </button>
       )}
 

@@ -2,6 +2,21 @@
 
 All notable changes to **LikePaste** will be documented in this file.
 
+## [1.6.0] - 2026-12-06
+
+### Added
+- **Office（Word / PowerPoint / Excel）富文本精准粘贴引擎**：
+  - **多格式伴生捕获**：Win32 监听剪贴板时同步捕获 `HTML Format (CF_HTML)` 与 `Rich Text Format (CF_RTF)` 并压缩入库（敏感信息自动跳过），卡片顶部展示「富文本」标识。
+  - **三档确定性洗格式粘贴**：支持 **智能合并格式**（纯 Rust 清洗 `font-family` / `font-size` / 底色 / `mso-*` 等脏样式，仅保留加粗、斜体、上下标、超链接、列表与表格骨架，粘入 Word/PPT 自动继承目标字体）、**保留源格式**（原样写回 RTF/HTML）与 **仅纯文本**。
+  - **按目标 Office 软件自动适配策略**：粘贴前自动识别前景目标进程，在设置页「通用与外观」可为 `WINWORD.EXE`（默认智能合并）、`POWERPNT.EXE`（默认智能合并）、`EXCEL.EXE`（默认纯文本/仅数值）分别配置默认粘贴策略。
+  - **Excel / HTML 表格转 Markdown**：右键含表格或制表符矩阵的卡片，一键转为标准 GFM Markdown 表格并粘贴。
+  - **LaTeX 公式一键转 Word 原生可编辑公式**：右键含 LaTeX 数学公式的卡片，自动经 KaTeX 生成标准 W3C MathML 写入 `CF_HTML`，粘入 Microsoft Word 直接变为原生可编辑公式对象。
+
+### Fixed
+- **彻底修复 Windows 离线 OCR 中文字间多余空格导致搜索失效的问题**：
+  - 在 [ocr.rs](src-tauri/src/ocr.rs) 入库阶段自动清洗汉字与中文标点/数字间的多余空格（同时完整保留英文单词间空格与换行），并在启动后自动后台清洗历史已有 OCR 记录。
+  - SQLite 检索与前端图片卡片 OCR 命中片段高亮均升级为**无空格容错匹配**，彻底杜绝因 OCR 空格导致的搜不到或不高亮问题。
+
 ## [1.5.0] - 2026-12-06
 
 ### Added

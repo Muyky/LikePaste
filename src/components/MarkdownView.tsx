@@ -31,6 +31,51 @@ export function hasLatexMath(text: string): boolean {
   return false;
 }
 
+/// Converts a LaTeX math string (single formula or text with $$...$$ / \[...\] / $...$)
+/// into standard W3C MathML HTML fragment that Microsoft Word natively converts into an editable Word Equation.
+export function latexToWordMathML(raw: string): string | null {
+  const t = raw.trim();
+  if (!t) return null;
+  let expr = t;
+  const blockDollar = /^\$\$([\s\S]+?)\$\$$/.exec(t);
+  const blockBracket = /^\\\[([\s\S]+?)\\\]$/.exec(t);
+  const inlineParen = /^\\\(([\s\S]+?)\\\)$/.exec(t);
+  const inlineDollar = /^\$([^$\n]+)\$$/.exec(t);
+
+  if (blockDollar) {
+    expr = blockDollar[1].trim();
+  } else if (blockBracket) {
+    expr = blockBracket[1].trim();
+  } else if (inlineParen) {
+    expr = inlineParen[1].trim();
+  } else if (inlineDollar) {
+    expr = inlineDollar[1].trim();
+  } else {
+    // Extract first formula block if mixed with prose
+    const firstBlock =
+      /\$\$([\s\S]+?)\$\$/.exec(t) ||
+      /\\\[([\s\S]+?)\\\]/.exec(t) ||
+      /\\\(([\s\S]+?)\\\)/.exec(t) ||
+      /\$(?!\s)([^$\n]*?(?:\\[a-zA-Z]+|[_^]\{?[^}\s]+\}?)[^$\n]*?)(?<!\s)\$/.exec(t);
+    if (firstBlock) {
+      expr = firstBlock[1].trim();
+    }
+  }
+
+  try {
+    const rendered = katex.renderToString(expr, {
+      displayMode: true,
+      output: 'mathml',
+      throwOnError: false,
+      strict: false,
+    });
+    const m = /<math[\s\S]*?<\/math>/.exec(rendered);
+    return m ? m[0] : rendered;
+  } catch {
+    return null;
+  }
+}
+
 export function looksLikeMarkdown(text: string): boolean {
   const t = text.trim();
   if (t.length < 4) return false;

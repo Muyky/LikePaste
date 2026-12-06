@@ -2,6 +2,7 @@ export type ContentType = 'text' | 'code' | 'link' | 'color' | 'image' | 'files'
 
 export type ThemeMode = 'system' | 'dark' | 'light';
 export type CardColorMode = 'app' | 'type';
+export type RichPasteMode = 'merge' | 'source' | 'plain';
 export type CopyToastPosition = 'top-center' | 'bottom-center' | 'bottom-right' | 'near-cursor';
 export type LayoutMode =
   | 'bottom'
@@ -30,6 +31,13 @@ export interface ClipboardItem {
   createdAt: number;
   updatedAt: number;
   pinboardIds: number[];
+  hasRichFormat?: boolean;
+}
+
+export interface AppPastePolicy {
+  appExe: string;
+  label: string;
+  mode: RichPasteMode;
 }
 
 export interface SmartRule {
@@ -150,6 +158,8 @@ export interface AppSettings {
   maxHistory: number;
   retentionDays: number;
   plainTextDefault: boolean;
+  richPasteDefault: RichPasteMode;
+  officePastePolicies: AppPastePolicy[];
   ocrEnabled: boolean;
   sensitiveProtectEnabled: boolean;
   sensitiveTtlSeconds: number;

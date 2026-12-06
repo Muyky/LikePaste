@@ -94,12 +94,14 @@ export async function listItems(params: {
   }
   if (params.query && params.query.trim()) {
     const q = params.query.trim().toLowerCase();
+    const qCompact = q.replace(/\s+/g, '');
     res = res.filter(
       (it) =>
         it.textContent.toLowerCase().includes(q) ||
         it.sourceApp.toLowerCase().includes(q) ||
         (it.alias?.toLowerCase().includes(q) ?? false) ||
         (it.ocrText?.toLowerCase().includes(q) ?? false) ||
+        (it.ocrText?.toLowerCase().replace(/\s+/g, '').includes(qCompact) ?? false) ||
         (it.previewTitle?.toLowerCase().includes(q) ?? false)
     );
   }
@@ -471,16 +473,55 @@ export async function resizeSideWidth(width: number, persist: boolean): Promise<
 export async function pasteItem(
   item: ClipboardItem,
   plainText: boolean,
-  autoPaste = true
-): Promise<void> {
+  autoPaste = true,
+  pasteMode?: 'auto' | 'merge' | 'source' | 'plain'
+): Promise<string | void> {
   if (isTauriRuntime()) {
     if (item.contentType === 'image') {
       return invoke('paste_image_item', { imagePath: item.textContent, autoPaste });
     }
-    return invoke('paste_item', { text: item.textContent, plainText, autoPaste });
+    return invoke<string>('paste_item', {
+      itemId: item.id > 0 ? item.id : null,
+      text: item.textContent,
+      plainText,
+      pasteMode: pasteMode ?? null,
+      autoPaste,
+    });
   }
   if (navigator.clipboard?.writeText && item.contentType !== 'image') {
     await navigator.clipboard.writeText(item.textContent);
+  }
+  return plainText ? 'plain' : pasteMode ?? 'merge';
+}
+
+export async function pasteTableAsMarkdown(
+  item: ClipboardItem,
+  autoPaste = true
+): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>('paste_table_as_markdown', {
+      itemId: item.id,
+      text: item.textContent,
+      autoPaste,
+    });
+  }
+  return item.textContent;
+}
+
+export async function pasteMathmlForWord(
+  plainText: string,
+  mathmlFragment: string,
+  autoPaste = true
+): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('paste_mathml_for_word', {
+      plainText,
+      mathmlFragment,
+      autoPaste,
+    });
+  }
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(plainText);
   }
 }
 

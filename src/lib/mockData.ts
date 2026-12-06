@@ -194,6 +194,12 @@ export const INITIAL_MOCK_SETTINGS: AppSettings = {
   maxHistory: 500,
   retentionDays: 0,
   plainTextDefault: false,
+  richPasteDefault: 'merge',
+  officePastePolicies: [
+    { appExe: 'winword.exe', label: 'Microsoft Word', mode: 'merge' },
+    { appExe: 'powerpnt.exe', label: 'PowerPoint', mode: 'merge' },
+    { appExe: 'excel.exe', label: 'Microsoft Excel', mode: 'plain' },
+  ],
   ocrEnabled: true,
   sensitiveProtectEnabled: true,
   sensitiveTtlSeconds: 60,

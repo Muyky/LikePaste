@@ -3,6 +3,7 @@ mod db;
 mod image_meta;
 mod models;
 mod ocr;
+mod rich_paste;
 mod smart_detect;
 mod win32_helper;
 
@@ -740,6 +741,7 @@ fn test_copy_toast(app: AppHandle, position: String) {
         created_at: 0,
         updated_at: 0,
         pinboard_ids: vec![],
+        has_rich_format: false,
     };
     show_copy_toast(&app, sample, &position);
 }
@@ -1009,13 +1011,51 @@ fn close_quicklook(app: AppHandle) {
 fn paste_item(
     app: AppHandle,
     state: State<AppState>,
+    item_id: Option<i64>,
     text: String,
     plain_text: bool,
+    paste_mode: Option<String>,
     auto_paste: bool,
-) -> Result<(), String> {
-    let _ = plain_text;
+) -> Result<String, String> {
+    let settings = state.db.get_settings();
+    let effective_mode = if plain_text {
+        "plain".to_string()
+    } else if let Some(ref m) = paste_mode {
+        if matches!(m.as_str(), "source" | "merge" | "plain") {
+            m.clone()
+        } else {
+            resolve_auto_paste_mode(&settings)
+        }
+    } else {
+        resolve_auto_paste_mode(&settings)
+    };
+
     clipboard::suppress_next_event();
-    platform::write_clipboard_text(&text)?;
+
+    let mut applied_mode = "plain".to_string();
+    if effective_mode != "plain" {
+        if let Some(id) = item_id {
+            if let Ok((html_opt, rtf_opt)) = state.db.get_item_rich_content(id) {
+                if html_opt.is_some() || rtf_opt.is_some() {
+                    if effective_mode == "source" {
+                        platform::write_clipboard_rich(&text, html_opt.as_deref(), rtf_opt.as_deref())?;
+                        applied_mode = "source".to_string();
+                    } else if let Some(ref raw_html) = html_opt {
+                        let cleaned = rich_paste::clean_html_for_merge(raw_html);
+                        platform::write_clipboard_rich(&text, Some(&cleaned), None)?;
+                        applied_mode = "merge".to_string();
+                    } else if let Some(ref raw_rtf) = rtf_opt {
+                        platform::write_clipboard_rich(&text, None, Some(raw_rtf))?;
+                        applied_mode = "source".to_string();
+                    }
+                }
+            }
+        }
+    }
+
+    if applied_mode == "plain" {
+        platform::write_clipboard_text(&text)?;
+    }
 
     if state.keep_open.load(Ordering::SeqCst) {
         if let Some(ql) = app.get_webview_window("quicklook") {
@@ -1025,6 +1065,73 @@ fn paste_item(
         hide_shelf_and_quicklook(&app);
     }
 
+    if auto_paste {
+        std::thread::spawn(|| {
+            platform::restore_focus_and_paste();
+        });
+    }
+    Ok(applied_mode)
+}
+
+fn resolve_auto_paste_mode(settings: &AppSettings) -> String {
+    if settings.plain_text_default {
+        return "plain".to_string();
+    }
+    if let Some(target_exe) = platform::get_last_foreground_exe() {
+        for policy in &settings.office_paste_policies {
+            let pe = policy.app_exe.trim().to_ascii_lowercase();
+            if !pe.is_empty() && (target_exe == pe || target_exe.trim_end_matches(".exe") == pe.trim_end_matches(".exe")) {
+                if matches!(policy.mode.as_str(), "source" | "merge" | "plain") {
+                    return policy.mode.clone();
+                }
+            }
+        }
+    }
+    if matches!(settings.rich_paste_default.as_str(), "source" | "merge" | "plain") {
+        settings.rich_paste_default.clone()
+    } else {
+        "merge".to_string()
+    }
+}
+
+#[tauri::command]
+fn paste_table_as_markdown(
+    app: AppHandle,
+    state: State<AppState>,
+    item_id: i64,
+    text: String,
+    auto_paste: bool,
+) -> Result<String, String> {
+    let (html_opt, _) = state.db.get_item_rich_content(item_id).unwrap_or((None, None));
+    let md = rich_paste::table_to_markdown(&text, html_opt.as_deref())
+        .ok_or_else(|| "未检测到可转换的表格结构（需含 HTML 表格或 Excel 制表符矩阵）".to_string())?;
+    clipboard::suppress_next_event();
+    platform::write_clipboard_text(&md)?;
+    if !state.keep_open.load(Ordering::SeqCst) {
+        hide_shelf_and_quicklook(&app);
+    }
+    if auto_paste {
+        std::thread::spawn(|| {
+            platform::restore_focus_and_paste();
+        });
+    }
+    Ok(md)
+}
+
+#[tauri::command]
+fn paste_mathml_for_word(
+    app: AppHandle,
+    state: State<AppState>,
+    plain_text: String,
+    mathml_fragment: String,
+    auto_paste: bool,
+) -> Result<(), String> {
+    let cf_html = rich_paste::build_cf_html(&mathml_fragment);
+    clipboard::suppress_next_event();
+    platform::write_clipboard_rich(&plain_text, Some(&cf_html), None)?;
+    if !state.keep_open.load(Ordering::SeqCst) {
+        hide_shelf_and_quicklook(&app);
+    }
     if auto_paste {
         std::thread::spawn(|| {
             platform::restore_focus_and_paste();
@@ -1812,10 +1919,11 @@ pub fn run() {
                 }
             });
 
-            // Low-priority background backfill for existing images missing color/aspect/dHash analysis
+            // Low-priority background backfill for existing images & OCR CJK spacing cleanup
             let db_img_backfill = db.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(2));
+                let _ = db_img_backfill.normalize_existing_ocr_texts();
                 if let Ok(pending) = db_img_backfill.list_images_missing_analysis(200) {
                     for (id, path, existing_meta) in pending {
                         if let Some(analysis) =
@@ -1869,6 +1977,8 @@ pub fn run() {
             navigate_quicklook,
             close_quicklook,
             paste_item,
+            paste_table_as_markdown,
+            paste_mathml_for_word,
             paste_image_item,
             open_stack_window,
             close_stack_window,

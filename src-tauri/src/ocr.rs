@@ -1,5 +1,65 @@
 use std::path::Path;
 
+fn is_cjk_char(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x4E00..=0x9FFF
+            | 0x3400..=0x4DBF
+            | 0x3000..=0x303F
+            | 0x3040..=0x30FF
+            | 0xAC00..=0xD7AF
+            | 0xFF00..=0xFFEF
+    )
+}
+
+/// Removes spurious inter-character spaces that Windows.Media.Ocr inserts between CJK characters
+/// while preserving normal spaces between Latin/ASCII words and preserving line breaks.
+pub fn normalize_ocr_text(raw: &str) -> String {
+    let mut out_lines: Vec<String> = Vec::new();
+    for line in raw.replace("\r\n", "\n").lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let chars: Vec<char> = trimmed.chars().collect();
+        let mut cleaned = String::with_capacity(trimmed.len());
+        let mut i = 0;
+        while i < chars.len() {
+            let c = chars[i];
+            if c == ' ' || c == '\t' {
+                // Skip run of spaces
+                let mut j = i;
+                while j < chars.len() && (chars[j] == ' ' || chars[j] == '\t') {
+                    j += 1;
+                }
+                let prev = cleaned.chars().last();
+                let next = chars.get(j).copied();
+                let drop_space = match (prev, next) {
+                    (Some(p), Some(n)) => {
+                        is_cjk_char(p) && is_cjk_char(n)
+                            || (is_cjk_char(p) && n.is_ascii_punctuation())
+                            || (p.is_ascii_punctuation() && is_cjk_char(n))
+                            || (is_cjk_char(p) && n.is_ascii_digit())
+                            || (p.is_ascii_digit() && is_cjk_char(n))
+                    }
+                    _ => true,
+                };
+                if !drop_space {
+                    cleaned.push(' ');
+                }
+                i = j;
+            } else {
+                cleaned.push(c);
+                i += 1;
+            }
+        }
+        if !cleaned.is_empty() {
+            out_lines.push(cleaned);
+        }
+    }
+    out_lines.join("\n")
+}
+
 #[cfg(windows)]
 pub fn recognize_image_text(image_path: &Path) -> Result<String, String> {
     use windows::core::HSTRING;
@@ -81,9 +141,9 @@ pub fn recognize_image_text(image_path: &Path) -> Result<String, String> {
             .Text()
             .map(|t| t.to_string())
             .unwrap_or_default();
-        Ok(fallback.trim().to_string())
+        Ok(normalize_ocr_text(&fallback))
     } else {
-        Ok(lines_out.join("\n"))
+        Ok(normalize_ocr_text(&lines_out.join("\n")))
     }
 }
 

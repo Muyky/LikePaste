@@ -117,6 +117,8 @@ impl Database {
             [],
         );
         let _ = conn.execute("ALTER TABLE items ADD COLUMN expires_at INTEGER", []);
+        let _ = conn.execute("ALTER TABLE items ADD COLUMN html_content TEXT", []);
+        let _ = conn.execute("ALTER TABLE items ADD COLUMN rtf_content TEXT", []);
         let _ = conn.execute(
             "ALTER TABLE items ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
             [],
@@ -237,8 +239,10 @@ impl Database {
                 "UPDATE items SET updated_at = ?1, sort_order = ?2, source_app = ?3, source_color = ?4, source_icon = ?5,
                         is_favorite = CASE WHEN ?6 = 1 THEN 1 ELSE is_favorite END,
                         is_sensitive = CASE WHEN ?7 = 1 THEN 1 ELSE is_sensitive END,
-                        expires_at = COALESCE(?8, expires_at)
-                 WHERE id = ?9",
+                        expires_at = COALESCE(?8, expires_at),
+                        html_content = COALESCE(?9, html_content),
+                        rtf_content = COALESCE(?10, rtf_content)
+                 WHERE id = ?11",
                 params![
                     now,
                     next_sort,
@@ -248,6 +252,8 @@ impl Database {
                     if payload.is_favorite { 1i64 } else { 0i64 },
                     if payload.is_sensitive { 1i64 } else { 0i64 },
                     payload.expires_at,
+                    payload.html_content,
+                    payload.rtf_content,
                     id
                 ],
             )
@@ -255,8 +261,8 @@ impl Database {
             id
         } else {
             conn.execute(
-                "INSERT INTO items (content_type, text_content, preview_title, metadata_json, source_app, source_color, source_icon, char_count, content_hash, is_favorite, is_sensitive, expires_at, created_at, updated_at, sort_order)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                "INSERT INTO items (content_type, text_content, preview_title, metadata_json, source_app, source_color, source_icon, char_count, content_hash, is_favorite, is_sensitive, expires_at, html_content, rtf_content, created_at, updated_at, sort_order)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
                 params![
                     payload.content_type.as_str(),
                     payload.text_content,
@@ -270,6 +276,8 @@ impl Database {
                     if payload.is_favorite { 1i64 } else { 0i64 },
                     if payload.is_sensitive { 1i64 } else { 0i64 },
                     payload.expires_at,
+                    payload.html_content,
+                    payload.rtf_content,
                     now,
                     now,
                     next_sort
@@ -322,7 +330,8 @@ impl Database {
         let mut sql = String::from(
             "SELECT DISTINCT i.id, i.content_type, i.text_content, i.alias, i.ocr_text, i.preview_title, i.metadata_json,
                     i.source_app, i.source_color, i.source_icon, i.char_count, i.content_hash,
-                    i.is_favorite, i.is_sensitive, i.expires_at, i.created_at, i.updated_at
+                    i.is_favorite, i.is_sensitive, i.expires_at, i.created_at, i.updated_at,
+                    (CASE WHEN i.html_content IS NOT NULL OR i.rtf_content IS NOT NULL THEN 1 ELSE 0 END) AS has_rich
              FROM items i ",
         );
         let mut conditions: Vec<String> = Vec::new();
@@ -339,12 +348,15 @@ impl Database {
 
         if let Some(q) = query.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
             let like = format!("%{}%", q);
+            let q_compact: String = q.chars().filter(|c| !c.is_whitespace()).collect();
+            let like_compact = format!("%{}%", q_compact);
             conditions.push(
-                "(i.text_content LIKE ? OR COALESCE(i.alias, '') LIKE ? OR COALESCE(i.ocr_text, '') LIKE ? OR COALESCE(i.preview_title, '') LIKE ? OR i.source_app LIKE ?)".to_string(),
+                "(i.text_content LIKE ? OR COALESCE(i.alias, '') LIKE ? OR COALESCE(i.ocr_text, '') LIKE ? OR REPLACE(REPLACE(COALESCE(i.ocr_text, ''), ' ', ''), '\n', '') LIKE ? OR COALESCE(i.preview_title, '') LIKE ? OR i.source_app LIKE ?)".to_string(),
             );
             bind_values.push(rusqlite::types::Value::Text(like.clone()));
             bind_values.push(rusqlite::types::Value::Text(like.clone()));
             bind_values.push(rusqlite::types::Value::Text(like.clone()));
+            bind_values.push(rusqlite::types::Value::Text(like_compact));
             bind_values.push(rusqlite::types::Value::Text(like.clone()));
             bind_values.push(rusqlite::types::Value::Text(like));
         }
@@ -406,6 +418,7 @@ impl Database {
                     created_at: row.get(15)?,
                     updated_at: row.get(16)?,
                     pinboard_ids: vec![],
+                    has_rich_format: row.get::<_, i64>(17).unwrap_or(0) != 0,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -487,6 +500,7 @@ impl Database {
                     created_at: row.get(15)?,
                     updated_at: row.get(16)?,
                     pinboard_ids: vec![],
+                    has_rich_format: false,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -1221,6 +1235,46 @@ impl Database {
         })
     }
 
+    pub fn get_item_rich_content(&self, id: i64) -> Result<(Option<String>, Option<String>), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.query_row(
+            "SELECT html_content, rtf_content FROM items WHERE id = ?1",
+            params![id],
+            |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)),
+        )
+        .optional()
+        .map_err(|e| e.to_string())
+        .map(|opt| opt.unwrap_or((None, None)))
+    }
+
+    pub fn normalize_existing_ocr_texts(&self) -> Result<usize, String> {
+        let rows: Vec<(i64, String)> = {
+            let conn = self.conn.lock().map_err(|e| e.to_string())?;
+            let mut stmt = conn
+                .prepare("SELECT id, ocr_text FROM items WHERE ocr_text IS NOT NULL AND ocr_text LIKE '% %'")
+                .map_err(|e| e.to_string())?;
+            let iter = stmt
+                .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+                .map_err(|e| e.to_string())?;
+            iter.filter_map(Result::ok).collect()
+        };
+
+        let mut updated = 0usize;
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        for (id, raw) in rows {
+            let cleaned = crate::ocr::normalize_ocr_text(&raw);
+            if cleaned != raw {
+                if conn
+                    .execute("UPDATE items SET ocr_text = ?1 WHERE id = ?2", params![cleaned, id])
+                    .is_ok()
+                {
+                    updated += 1;
+                }
+            }
+        }
+        Ok(updated)
+    }
+
     pub fn update_item_metadata_json(
         &self,
         id: i64,
@@ -1298,6 +1352,7 @@ impl Database {
                         created_at: row.get(15)?,
                         updated_at: row.get(16)?,
                         pinboard_ids: vec![],
+                        has_rich_format: false,
                     })
                 })
                 .map_err(|e| e.to_string())?;
@@ -1359,7 +1414,8 @@ impl Database {
             .query_row(
                 "SELECT id, content_type, text_content, alias, ocr_text, preview_title, metadata_json,
                         source_app, source_color, source_icon, char_count, content_hash,
-                        is_favorite, is_sensitive, expires_at, created_at, updated_at
+                        is_favorite, is_sensitive, expires_at, created_at, updated_at,
+                        (CASE WHEN html_content IS NOT NULL OR rtf_content IS NOT NULL THEN 1 ELSE 0 END) AS has_rich
                  FROM items WHERE id = ?1",
                 params![id],
                 |row| {
@@ -1382,6 +1438,7 @@ impl Database {
                         created_at: row.get(15)?,
                         updated_at: row.get(16)?,
                         pinboard_ids: vec![],
+                        has_rich_format: row.get::<_, i64>(17).unwrap_or(0) != 0,
                     })
                 },
             )

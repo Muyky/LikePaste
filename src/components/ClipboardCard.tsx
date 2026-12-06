@@ -193,6 +193,14 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
             <Star className={`h-3.5 w-3.5 ${item.isFavorite ? 'fill-current' : ''}`} />
           </button>
           <GripHorizontal className="h-3.5 w-3.5 text-white/50 opacity-0 transition-opacity group-hover:opacity-100" />
+          {item.hasRichFormat && !isImage && (
+            <span
+              title="已保留 Office / 网页富文本格式（支持智能合并格式 / 保留源格式 / 纯文本粘贴）"
+              className="rounded-md bg-white/22 px-1.5 py-0.5 text-[9.5px] font-semibold tracking-tight text-white"
+            >
+              富文本
+            </span>
+          )}
           {index < 9 && (
             <span className="rounded-md bg-black/20 px-1.5 py-0.5 text-[10px] font-medium tracking-tight text-white/90">
               Alt+{index + 1}
@@ -247,14 +255,35 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
             const q = searchQuery.trim();
             if (q && item.ocrText) {
               const lowerOcr = item.ocrText.toLowerCase();
-              const idx = lowerOcr.indexOf(q.toLowerCase());
+              let idx = lowerOcr.indexOf(q.toLowerCase());
+              let matchLen = q.length;
+              if (idx === -1) {
+                // Space-insensitive fallback match (handles CJK OCR with spaces)
+                const qCompact = q.toLowerCase().replace(/\s+/g, '');
+                if (qCompact.length > 0) {
+                  let compact = '';
+                  const mapOrig: number[] = [];
+                  for (let ci = 0; ci < lowerOcr.length; ci++) {
+                    if (!/\s/.test(lowerOcr[ci])) {
+                      compact += lowerOcr[ci];
+                      mapOrig.push(ci);
+                    }
+                  }
+                  const cIdx = compact.indexOf(qCompact);
+                  if (cIdx !== -1) {
+                    idx = mapOrig[cIdx];
+                    const endOrig = mapOrig[cIdx + qCompact.length - 1] ?? idx;
+                    matchLen = endOrig - idx + 1;
+                  }
+                }
+              }
               if (idx !== -1) {
                 const start = Math.max(0, idx - 14);
-                const end = Math.min(item.ocrText.length, idx + q.length + 22);
+                const end = Math.min(item.ocrText.length, idx + matchLen + 22);
                 const prefix = (start > 0 ? '…' : '') + item.ocrText.slice(start, idx).replace(/\s+/g, ' ');
-                const hit = item.ocrText.slice(idx, idx + q.length);
+                const hit = item.ocrText.slice(idx, idx + matchLen);
                 const suffix =
-                  item.ocrText.slice(idx + q.length, end).replace(/\s+/g, ' ') +
+                  item.ocrText.slice(idx + matchLen, end).replace(/\s+/g, ' ') +
                   (end < item.ocrText.length ? '…' : '');
                 return (
                   <div className="absolute inset-x-1.5 bottom-1.5 z-10 flex items-center gap-1 rounded-lg bg-black/78 px-2 py-1 text-[10px] leading-tight text-white shadow-md backdrop-blur-md">

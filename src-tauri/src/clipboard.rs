@@ -449,6 +449,8 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                     is_favorite: false,
                     is_sensitive: false,
                     expires_at: None,
+                    html_content: None,
+                    rtf_content: None,
                 })
             } else {
                 let joined = files.join("\n");
@@ -464,6 +466,8 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                     is_favorite: false,
                     is_sensitive: false,
                     expires_at: None,
+                    html_content: None,
+                    rtf_content: None,
                 })
             }
         } else {
@@ -482,6 +486,8 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                 is_favorite: false,
                 is_sensitive: false,
                 expires_at: None,
+                html_content: None,
+                rtf_content: None,
             })
         }
     } else if let Some(png_bytes) = platform::read_clipboard_png() {
@@ -497,6 +503,8 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                 is_favorite: false,
                 is_sensitive: false,
                 expires_at: None,
+                html_content: None,
+                rtf_content: None,
             }
         })
     } else if let Some(bmp_bytes) = platform::read_clipboard_bmp() {
@@ -512,6 +520,8 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                 is_favorite: false,
                 is_sensitive: false,
                 expires_at: None,
+                html_content: None,
+                rtf_content: None,
             }
         })
     } else if let Some(text) = platform::read_clipboard_text() {
@@ -525,6 +535,11 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
             } else {
                 None
             };
+            let (html_content, rtf_content) = if is_sensitive {
+                (None, None)
+            } else {
+                (platform::read_clipboard_html(), platform::read_clipboard_rtf())
+            };
             Some(NewClipboardPayload {
                 content_type,
                 text_content: text,
@@ -536,6 +551,8 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                 is_favorite: false,
                 is_sensitive,
                 expires_at,
+                html_content,
+                rtf_content,
             })
         }
     } else {

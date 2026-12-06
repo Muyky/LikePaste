@@ -48,10 +48,12 @@ import { LayoutMiniPreview } from './LayoutSwitcherMenu';
 import { ShortcutInput } from './ShortcutInput';
 import { StatsContent } from './StatsModal';
 import type {
+  AppPastePolicy,
   AppSettings,
   ContentType,
   CopyToastPosition,
   Pinboard,
+  RichPasteMode,
   RunningAppInfo,
   SmartRule,
   StorageInfo,
@@ -126,6 +128,12 @@ export const SettingsWindow: React.FC = () => {
     maxHistory: 500,
     retentionDays: 0,
     plainTextDefault: false,
+    richPasteDefault: 'merge',
+    officePastePolicies: [
+      { appExe: 'winword.exe', label: 'Microsoft Word', mode: 'merge' },
+      { appExe: 'powerpnt.exe', label: 'PowerPoint', mode: 'merge' },
+      { appExe: 'excel.exe', label: 'Microsoft Excel', mode: 'plain' },
+    ],
     ocrEnabled: true,
     sensitiveProtectEnabled: true,
     sensitiveTtlSeconds: 60,
@@ -282,7 +290,7 @@ export const SettingsWindow: React.FC = () => {
           <Sliders className="h-4 w-4 text-blue-500" />
           <span className="text-sm font-semibold">LikePaste · 偏好设置</span>
           <span className="rounded-md bg-blue-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-600 dark:text-blue-400">
-            v1.5.0
+            v1.6.0
           </span>
         </div>
         <button
@@ -619,6 +627,119 @@ export const SettingsWindow: React.FC = () => {
                   </button>
                 </div>
               )}
+            </div>
+
+            {/* Office & Rich Format Paste Strategy */}
+            <div className="space-y-3 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+              <div>
+                <div className="font-semibold text-slate-800 dark:text-slate-100">
+                  Office 与富文本精准粘贴策略
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  自动捕获 HTML/RTF 富文本，按目标 Office 软件自动选择「智能合并格式 / 保留源格式 / 纯文本」，告别粘贴样式混乱
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-900/6 pt-2.5 dark:border-white/8">
+                <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  全局默认富文本粘贴模式
+                </span>
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      { id: 'merge', label: '智能合并（推荐）' },
+                      { id: 'source', label: '保留源格式' },
+                      { id: 'plain', label: '仅纯文本' },
+                    ] as { id: RichPasteMode; label: string }[]
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        void persist(
+                          { ...draft, richPasteDefault: opt.id },
+                          `默认富文本粘贴：${opt.label}`
+                        )
+                      }
+                      className={[
+                        'rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors',
+                        (draft.richPasteDefault || 'merge') === opt.id
+                          ? 'bg-blue-500 text-white'
+                          : 'bg-slate-900/5 text-slate-600 hover:bg-slate-900/10 dark:bg-white/8 dark:text-slate-300',
+                      ].join(' ')}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5 border-t border-slate-900/6 pt-2.5 dark:border-white/8">
+                <div className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
+                  按目标 Office 软件自动适配（粘贴时自动识别前景窗口）
+                </div>
+                {(
+                  draft.officePastePolicies?.length
+                    ? draft.officePastePolicies
+                    : ([
+                        { appExe: 'winword.exe', label: 'Microsoft Word', mode: 'merge' },
+                        { appExe: 'powerpnt.exe', label: 'PowerPoint', mode: 'merge' },
+                        { appExe: 'excel.exe', label: 'Microsoft Excel', mode: 'plain' },
+                      ] as AppPastePolicy[])
+                ).map((policy) => (
+                  <div
+                    key={policy.appExe}
+                    className="flex items-center justify-between gap-2 rounded-xl bg-white/70 px-2.5 py-1.5 dark:bg-white/[0.04]"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-medium text-slate-700 dark:text-slate-200">
+                        {policy.label}
+                      </span>
+                      <span className="ml-1.5 font-mono text-[10px] text-slate-400">
+                        {policy.appExe}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {(
+                        [
+                          { id: 'merge', label: '智能合并' },
+                          { id: 'source', label: '源格式' },
+                          { id: 'plain', label: '纯文本' },
+                        ] as { id: RichPasteMode; label: string }[]
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            const base = draft.officePastePolicies?.length
+                              ? draft.officePastePolicies
+                              : [
+                                  { appExe: 'winword.exe', label: 'Microsoft Word', mode: 'merge' as RichPasteMode },
+                                  { appExe: 'powerpnt.exe', label: 'PowerPoint', mode: 'merge' as RichPasteMode },
+                                  { appExe: 'excel.exe', label: 'Microsoft Excel', mode: 'plain' as RichPasteMode },
+                                ];
+                            const nextPolicies = base.map((p) =>
+                              p.appExe === policy.appExe ? { ...p, mode: m.id } : p
+                            );
+                            void persist(
+                              { ...draft, officePastePolicies: nextPolicies },
+                              `${policy.label} → ${m.label}`
+                            );
+                          }}
+                          className={[
+                            'rounded-md px-2 py-0.5 text-[10.5px] font-medium transition-colors',
+                            policy.mode === m.id
+                              ? 'bg-blue-500 text-white'
+                              : 'text-slate-500 hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10',
+                          ].join(' ')}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
 
             {/* Sound Effects */}
