@@ -25,6 +25,7 @@ import {
   navigateQuickLook,
   openPinImageWindow,
   pasteItem,
+  resizeQuickLookForMode,
   resolveImageSrc,
   runItemOcr,
   updateItemContent,
@@ -219,10 +220,12 @@ export const QuickLookWindow: React.FC = () => {
     if (!item || item.contentType !== 'image') return;
     if (extractOpen) {
       setExtractOpen(false);
+      void resizeQuickLookForMode('preview');
       return;
     }
     setImageEditMode(false);
     setExtractOpen(true);
+    void resizeQuickLookForMode('extract');
     setOcrError(null);
 
     const existingLayout = parseOcrLayout(item.metadataJson);
@@ -450,8 +453,10 @@ export const QuickLookWindow: React.FC = () => {
                 title={imageEditMode ? '返回图片预览' : '在预览窗内直接标注、打码或套壳编辑'}
                 onClick={() => {
                   setImageEditMode((v) => {
-                    if (!v) setExtractOpen(false);
-                    return !v;
+                    const next = !v;
+                    if (next) setExtractOpen(false);
+                    void resizeQuickLookForMode(next ? 'edit' : 'preview');
+                    return next;
                   });
                 }}
                 className={[
@@ -506,8 +511,14 @@ export const QuickLookWindow: React.FC = () => {
         <ImageEditorPane
           item={item}
           onItemUpdated={(updated) => setItem(updated)}
-          onExitEdit={() => setImageEditMode(false)}
-          onCopiedDone={() => setImageEditMode(false)}
+          onExitEdit={() => {
+            setImageEditMode(false);
+            void resizeQuickLookForMode('preview');
+          }}
+          onCopiedDone={() => {
+            setImageEditMode(false);
+            void resizeQuickLookForMode('preview');
+          }}
         />
       ) : (
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -581,7 +592,10 @@ export const QuickLookWindow: React.FC = () => {
               </span>
               <button
                 type="button"
-                onClick={() => setExtractOpen(false)}
+                onClick={() => {
+                  setExtractOpen(false);
+                  void resizeQuickLookForMode('preview');
+                }}
                 className="rounded-md p-1 text-slate-400 hover:bg-slate-900/8 hover:text-slate-700 dark:hover:bg-white/10"
               >
                 <X className="h-3.5 w-3.5" />

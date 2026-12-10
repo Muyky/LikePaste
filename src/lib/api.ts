@@ -952,6 +952,12 @@ export async function openQuickLookById(
   }
 }
 
+export async function resizeQuickLookForMode(mode: 'preview' | 'edit' | 'extract'): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('resize_quicklook_for_mode', { mode });
+  }
+}
+
 export async function openImageStudio(itemId: number): Promise<void> {
   return openQuickLookById(itemId, 'edit');
 }

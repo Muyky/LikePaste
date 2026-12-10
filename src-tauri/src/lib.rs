@@ -1010,6 +1010,125 @@ fn close_settings(app: AppHandle) {
     platform::trim_working_set();
 }
 
+fn compute_quicklook_bounds(
+    work: &win32_helper::MonitorRect,
+    shelf_h: i32,
+    item: &ClipboardItem,
+    mode: &str,
+    settings: &AppSettings,
+) -> (i32, i32, i32, i32) {
+    let sf = work.scale_factor.max(1.0);
+    let margin = (24.0 * sf).round() as i32;
+    let work_lw = (work.width as f64) / sf;
+    let avail_lh = ((work.height - shelf_h).max(320) as f64) / sf;
+
+    let max_lw = (work_lw * 0.84).clamp(480.0, 1280.0);
+    let max_lh = (avail_lh * 0.86).clamp(340.0, 880.0);
+
+    let (target_lw, target_lh) = if mode == "edit" {
+        ((960.0f64).min(max_lw).max(620.0), (640.0f64).min(max_lh).max(460.0))
+    } else if mode == "extract" && item.content_type == ContentType::Image {
+        ((960.0f64).min(max_lw).max(680.0), (600.0f64).min(max_lh).max(440.0))
+    } else if item.content_type == ContentType::Image {
+        let (iw, ih) = item
+            .metadata_json
+            .as_deref()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+            .map(|v| {
+                (
+                    v.get("width").and_then(|n| n.as_f64()).unwrap_or(0.0),
+                    v.get("height").and_then(|n| n.as_f64()).unwrap_or(0.0),
+                )
+            })
+            .filter(|(w, h)| *w > 0.0 && *h > 0.0)
+            .unwrap_or_else(|| {
+                let (w, h) =
+                    image::image_dimensions(Path::new(&item.text_content)).unwrap_or((760, 520));
+                (w as f64, h as f64)
+            });
+
+        let chrome_w = 48.0;
+        let chrome_h = 128.0; // header (48) + footer (48) + inner padding (32)
+        let avail_img_w = (max_lw - chrome_w).max(360.0);
+        let avail_img_h = (max_lh - chrome_h).max(220.0);
+
+        // Treat image natural pixels at logical 1:1 (or scaled down cleanly to fit viewport)
+        let fit = (avail_img_w / iw.max(1.0))
+            .min(avail_img_h / ih.max(1.0))
+            .min(1.0);
+        let fitted_w = iw * fit;
+        let fitted_h = ih * fit;
+
+        // Keep window aspect ratio closely hugging the image while ensuring toolbar fits comfortably
+        let lw = (fitted_w + chrome_w).clamp(480.0, max_lw);
+        let lh = (fitted_h + chrome_h).clamp(320.0, max_lh);
+        (lw, lh)
+    } else {
+        // Smart text/code/link sizing based on content length & line count
+        let line_cnt = item.text_content.lines().count();
+        let char_cnt = item.text_content.chars().count();
+        if char_cnt < 180 && line_cnt <= 5 {
+            (560.0f64.min(max_lw), 340.0f64.min(max_lh))
+        } else if char_cnt < 900 && line_cnt <= 18 {
+            (
+                (settings.quick_look_width.max(680) as f64).min(max_lw),
+                (settings.quick_look_height.max(440) as f64).min(max_lh),
+            )
+        } else {
+            (
+                (settings.quick_look_width.max(820) as f64).min(max_lw),
+                (settings.quick_look_height.max(560) as f64).min(max_lh),
+            )
+        }
+    };
+
+    let w = (target_lw * sf).round() as i32;
+    let h = (target_lh * sf).round() as i32;
+    let max_w = (work.width - margin * 2).max(400);
+    let max_h = (work.height - shelf_h - margin * 2).max(280);
+    let final_w = w.min(max_w);
+    let final_h = h.min(max_h);
+    let x = work.x + (work.width - final_w) / 2;
+    let y = work.y + ((work.height - shelf_h - final_h) / 2).max(margin / 2);
+    (x, y, final_w, final_h)
+}
+
+fn apply_quicklook_bounds(app: &AppHandle, state: &State<AppState>, item: &ClipboardItem, mode: &str) {
+    let Some(ql) = app.get_webview_window("quicklook") else {
+        return;
+    };
+    let settings = state.db.get_settings();
+    if let Some(work) = platform::get_cursor_monitor_work_area() {
+        let sf = work.scale_factor.max(1.0);
+        let main_visible = app
+            .get_webview_window("main")
+            .and_then(|m| m.is_visible().ok())
+            .unwrap_or(false);
+        let logical_shelf_h = if main_visible && settings.layout_mode == "bottom" {
+            (settings.shelf_height.clamp(240, 560)) as f64
+        } else {
+            0.0
+        };
+        let shelf_h = if logical_shelf_h > 0.0 {
+            ((logical_shelf_h * sf).round() as i32)
+                .min((work.height as f64 * 0.60) as i32)
+                .max(200)
+        } else {
+            0
+        };
+        let (x, y, w, h) = compute_quicklook_bounds(&work, shelf_h, item, mode, &settings);
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = ql.hwnd() {
+            platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, w, h);
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = ql.set_position(PhysicalPosition::new(x, y));
+            let _ = ql.set_size(PhysicalSize::new(w as u32, h as u32));
+        }
+    }
+}
+
 fn show_quicklook_for_item(
     app: &AppHandle,
     state: &State<AppState>,
@@ -1019,100 +1138,14 @@ fn show_quicklook_for_item(
     if let Ok(mut slot) = state.quicklook_item.lock() {
         *slot = Some(item.clone());
     }
+    let mode_str = mode.unwrap_or_else(|| "preview".to_string());
     if let Some(ql) = app.get_webview_window("quicklook") {
-        let settings = state.db.get_settings();
-        let is_edit = mode.as_deref() == Some("edit");
-        if let Some(work) = platform::get_cursor_monitor_work_area() {
-            let sf = work.scale_factor.max(1.0);
-            let main_visible = app
-                .get_webview_window("main")
-                .and_then(|m| m.is_visible().ok())
-                .unwrap_or(false);
-            let logical_shelf_h = if main_visible && settings.layout_mode == "bottom" {
-                (settings.shelf_height.clamp(240, 560)) as f64
-            } else {
-                0.0
-            };
-            let shelf_h = if logical_shelf_h > 0.0 {
-                ((logical_shelf_h * sf).round() as i32)
-                    .min((work.height as f64 * 0.65) as i32)
-                    .max(220)
-            } else {
-                0
-            };
-            let margin = (24.0 * sf).round() as i32;
-            let (base_w, base_h) = if is_edit {
-                (settings.quick_look_width.max(900), settings.quick_look_height.max(600))
-            } else if item.content_type == ContentType::Image {
-                // Dynamically adapt QuickLook window size to the image's natural aspect ratio (no scrollbars!)
-                let (iw, ih) = item
-                    .metadata_json
-                    .as_deref()
-                    .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
-                    .map(|v| {
-                        (
-                            v.get("width").and_then(|n| n.as_f64()).unwrap_or(0.0),
-                            v.get("height").and_then(|n| n.as_f64()).unwrap_or(0.0),
-                        )
-                    })
-                    .filter(|(w, h)| *w > 0.0 && *h > 0.0)
-                    .unwrap_or_else(|| {
-                        let (w, h) =
-                            image::image_dimensions(Path::new(&item.text_content)).unwrap_or((760, 520));
-                        (w as f64, h as f64)
-                    });
-                let chrome_w = 56.0;
-                let chrome_h = 148.0; // header + footer + padding
-                let max_lw = ((work.width as f64) / sf * 0.82).clamp(480.0, 1240.0);
-                let max_lh = (((work.height - shelf_h) as f64) / sf * 0.84).clamp(360.0, 860.0);
-                let avail_img_w = (max_lw - chrome_w).max(320.0);
-                let avail_img_h = (max_lh - chrome_h).max(220.0);
-                let disp_w = iw / sf;
-                let disp_h = ih / sf;
-                let fit = (avail_img_w / disp_w.max(1.0))
-                    .min(avail_img_h / disp_h.max(1.0))
-                    .min(1.0);
-                let target_w = (disp_w * fit + chrome_w).clamp(460.0, max_lw) as u32;
-                let target_h = (disp_h * fit + chrome_h).clamp(340.0, max_lh) as u32;
-                (target_w, target_h)
-            } else {
-                (settings.quick_look_width, settings.quick_look_height)
-            };
-            let desired_w = (base_w.clamp(460, 1400) as f64 * sf).round() as i32;
-            let desired_h = (base_h.clamp(340, 960) as f64 * sf).round() as i32;
-
-            let max_w = (work.width - margin * 2).max(400);
-            let avail_top_h = (work.height - shelf_h - margin * 2).max(300);
-            let w = desired_w.min(max_w);
-            let h = desired_h.min(avail_top_h);
-
-            let x = work.x + (work.width - w) / 2;
-            let y = work.y + ((work.height - shelf_h - h) / 2).max(margin / 2);
-
-            #[cfg(target_os = "windows")]
-            if let Ok(hwnd) = ql.hwnd() {
-                platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, w, h);
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                let _ = ql.set_position(PhysicalPosition::new(x, y));
-                let _ = ql.set_size(PhysicalSize::new(w as u32, h as u32));
-            }
-
-            let _ = ql.emit("quicklook-item", item);
-            let _ = ql.emit("quicklook-mode", mode.unwrap_or_else(|| "preview".to_string()));
-            let _ = ql.show();
-
-            #[cfg(target_os = "windows")]
-            if let Ok(hwnd) = ql.hwnd() {
-                platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, w, h);
-            }
-            let _ = ql.set_focus();
-            return Ok(());
-        }
-        let _ = ql.emit("quicklook-item", item);
-        let _ = ql.emit("quicklook-mode", mode.unwrap_or_else(|| "preview".to_string()));
+        apply_quicklook_bounds(app, state, &item, &mode_str);
+        let _ = ql.emit("quicklook-item", item.clone());
+        let _ = ql.emit("quicklook-mode", mode_str.clone());
         let _ = ql.show();
+        // Re-apply after show() to guarantee crisp cross-DPI bounds
+        apply_quicklook_bounds(app, state, &item, &mode_str);
         let _ = ql.set_focus();
     }
     Ok(())
@@ -1148,7 +1181,18 @@ fn update_quicklook_item(app: AppHandle, state: State<AppState>, item: Clipboard
         *slot = Some(item.clone());
     }
     if let Some(ql) = app.get_webview_window("quicklook") {
+        if ql.is_visible().unwrap_or(false) {
+            apply_quicklook_bounds(&app, &state, &item, "preview");
+        }
         let _ = ql.emit("quicklook-item", item);
+    }
+}
+
+#[tauri::command]
+fn resize_quicklook_for_mode(app: AppHandle, state: State<AppState>, mode: String) {
+    let item_opt = state.quicklook_item.lock().ok().and_then(|g| g.clone());
+    if let Some(item) = item_opt {
+        apply_quicklook_bounds(&app, &state, &item, &mode);
     }
 }
 
@@ -2237,7 +2281,10 @@ pub fn run() {
                 apply_frameless_polish(&ql, true, 220);
                 let app_handle = app.handle().clone();
                 ql.on_window_event(move |event| {
-                    if let WindowEvent::Focused(false) = event {
+                    // Only hide on explicit CloseRequested (do NOT auto-hide on focus loss,
+                    // otherwise clicking Pin/Save/Edit or opening from no-activate overlay hides QuickLook!)
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
                         if let Some(w) = app_handle.get_webview_window("quicklook") {
                             let _ = w.hide();
                         }
@@ -2427,6 +2474,7 @@ pub fn run() {
             open_quicklook_by_id,
             get_quicklook_item,
             update_quicklook_item,
+            resize_quicklook_for_mode,
             navigate_quicklook,
             close_quicklook,
             paste_item,

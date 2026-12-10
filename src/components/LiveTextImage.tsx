@@ -64,12 +64,22 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
   const [selectedText, setSelectedText] = useState('');
   const [copiedFlash, setCopiedFlash] = useState(false);
 
-  // Sync layout when item changes
+  // Sync layout and reset natural size when item changes
   useEffect(() => {
     const parsed = parseOcrLayout(item.metadataJson);
     setLocalLayout(parsed);
     setSelectedText('');
     setCopiedFlash(false);
+
+    // Immediately sync natural size if image is already cached/loaded, otherwise reset so old aspect ratio never leaks
+    if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
+      setNaturalSize({
+        w: imgRef.current.naturalWidth,
+        h: imgRef.current.naturalHeight,
+      });
+    } else {
+      setNaturalSize({ w: 0, h: 0 });
+    }
 
     if (!parsed && autoFetchLayout && item.id > 0 && fetchedIdRef.current !== item.id) {
       fetchedIdRef.current = item.id;
@@ -187,22 +197,27 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
             ? { width: renderedSize.w, height: renderedSize.h }
             : undefined
         }
-        className="relative inline-block max-h-full max-w-full shrink-0 leading-none"
+        className="relative flex max-h-full max-w-full shrink-0 items-center justify-center leading-none"
       >
         <img
           ref={imgRef}
           src={resolveImageSrc(item.textContent)}
           alt={item.previewTitle || '剪贴板图片'}
           draggable={false}
-          onLoad={() => {
-            if (imgRef.current && imgRef.current.naturalWidth > 0) {
+          onLoad={(e) => {
+            const target = e.currentTarget;
+            if (target.naturalWidth > 0 && target.naturalHeight > 0) {
               setNaturalSize({
-                w: imgRef.current.naturalWidth,
-                h: imgRef.current.naturalHeight,
+                w: target.naturalWidth,
+                h: target.naturalHeight,
               });
             }
           }}
-          className={`block h-full w-full select-none object-contain ${imgClassName}`}
+          className={
+            renderedSize.w > 0 && renderedSize.h > 0
+              ? `block h-full w-full select-none object-contain ${imgClassName}`
+              : `block max-h-full max-w-full w-auto h-auto select-none object-contain ${imgClassName}`
+          }
         />
 
         {/* Transparent macOS Live-Text style selectable OCR overlay:
