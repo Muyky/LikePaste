@@ -96,6 +96,14 @@ impl Database {
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS item_formats (
+                item_id INTEGER NOT NULL,
+                format_name TEXT NOT NULL,
+                data BLOB NOT NULL,
+                PRIMARY KEY (item_id, format_name),
+                FOREIGN KEY (item_id) REFERENCES items(id) ON DELETE CASCADE
+            );
             ",
         )
         .map_err(|e| e.to_string())?;
@@ -118,6 +126,10 @@ impl Database {
         );
         let _ = conn.execute("ALTER TABLE items ADD COLUMN expires_at INTEGER", []);
         let _ = conn.execute("ALTER TABLE items ADD COLUMN html_content TEXT", []);
+        let _ = conn.execute(
+            "ALTER TABLE items ADD COLUMN has_rich_snapshot INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
         let _ = conn.execute("ALTER TABLE items ADD COLUMN rtf_content TEXT", []);
         let _ = conn.execute(
             "ALTER TABLE items ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
@@ -330,7 +342,7 @@ impl Database {
         let mut sql = String::from(
             "SELECT DISTINCT i.id, i.content_type, i.text_content, i.alias, i.ocr_text, i.preview_title, i.metadata_json,
                     i.source_app, i.source_color, i.source_icon, i.char_count, i.content_hash,
-                    i.is_favorite, i.is_sensitive, i.expires_at, i.created_at, i.updated_at
+                    i.is_favorite, i.is_sensitive, i.has_rich_snapshot, i.expires_at, i.created_at, i.updated_at
              FROM items i ",
         );
         let mut conditions: Vec<String> = Vec::new();
@@ -413,9 +425,10 @@ impl Database {
                     content_hash: row.get(11)?,
                     is_favorite: row.get::<_, i64>(12).unwrap_or(0) != 0,
                     is_sensitive: row.get::<_, i64>(13).unwrap_or(0) != 0,
-                    expires_at: row.get(14)?,
-                    created_at: row.get(15)?,
-                    updated_at: row.get(16)?,
+                    has_rich_snapshot: row.get::<_, i64>(14).unwrap_or(0) != 0,
+                    expires_at: row.get(15)?,
+                    created_at: row.get(16)?,
+                    updated_at: row.get(17)?,
                     pinboard_ids: vec![],
                 })
             })
@@ -469,7 +482,7 @@ impl Database {
             .prepare(
                 "SELECT DISTINCT i.id, i.content_type, i.text_content, i.alias, i.ocr_text, i.preview_title, i.metadata_json,
                         i.source_app, i.source_color, i.source_icon, i.char_count, i.content_hash,
-                        i.is_favorite, i.is_sensitive, i.expires_at, i.created_at, i.updated_at
+                        i.is_favorite, i.is_sensitive, i.has_rich_snapshot, i.expires_at, i.created_at, i.updated_at
                  FROM items i
                  LEFT JOIN item_pinboards ip ON i.id = ip.item_id
                  WHERE ip.item_id IS NOT NULL OR i.is_favorite = 1
@@ -494,9 +507,10 @@ impl Database {
                     content_hash: row.get(11)?,
                     is_favorite: row.get::<_, i64>(12).unwrap_or(0) != 0,
                     is_sensitive: row.get::<_, i64>(13).unwrap_or(0) != 0,
-                    expires_at: row.get(14)?,
-                    created_at: row.get(15)?,
-                    updated_at: row.get(16)?,
+                    has_rich_snapshot: row.get::<_, i64>(14).unwrap_or(0) != 0,
+                    expires_at: row.get(15)?,
+                    created_at: row.get(16)?,
+                    updated_at: row.get(17)?,
                     pinboard_ids: vec![],
                 })
             })
@@ -1334,7 +1348,7 @@ impl Database {
                 .prepare(
                     "SELECT id, content_type, text_content, alias, ocr_text, preview_title, metadata_json,
                             source_app, source_color, source_icon, char_count, content_hash,
-                            is_favorite, is_sensitive, expires_at, created_at, updated_at
+                            is_favorite, is_sensitive, has_rich_snapshot, expires_at, created_at, updated_at
                      FROM items
                      WHERE content_type = 'image' AND (expires_at IS NULL OR expires_at > ?1)
                      ORDER BY updated_at DESC LIMIT 400",
@@ -1357,9 +1371,10 @@ impl Database {
                         content_hash: row.get(11)?,
                         is_favorite: row.get::<_, i64>(12).unwrap_or(0) != 0,
                         is_sensitive: row.get::<_, i64>(13).unwrap_or(0) != 0,
-                        expires_at: row.get(14)?,
-                        created_at: row.get(15)?,
-                        updated_at: row.get(16)?,
+                        has_rich_snapshot: row.get::<_, i64>(14).unwrap_or(0) != 0,
+                        expires_at: row.get(15)?,
+                        created_at: row.get(16)?,
+                        updated_at: row.get(17)?,
                         pinboard_ids: vec![],
                     })
                 })
@@ -1422,7 +1437,7 @@ impl Database {
             .query_row(
                 "SELECT id, content_type, text_content, alias, ocr_text, preview_title, metadata_json,
                         source_app, source_color, source_icon, char_count, content_hash,
-                        is_favorite, is_sensitive, expires_at, created_at, updated_at
+                        is_favorite, is_sensitive, has_rich_snapshot, expires_at, created_at, updated_at
                  FROM items WHERE id = ?1",
                 params![id],
                 |row| {
@@ -1441,9 +1456,10 @@ impl Database {
                         content_hash: row.get(11)?,
                         is_favorite: row.get::<_, i64>(12).unwrap_or(0) != 0,
                         is_sensitive: row.get::<_, i64>(13).unwrap_or(0) != 0,
-                        expires_at: row.get(14)?,
-                        created_at: row.get(15)?,
-                        updated_at: row.get(16)?,
+                        has_rich_snapshot: row.get::<_, i64>(14).unwrap_or(0) != 0,
+                        expires_at: row.get(15)?,
+                        created_at: row.get(16)?,
+                        updated_at: row.get(17)?,
                         pinboard_ids: vec![],
                     })
                 },
@@ -1458,4 +1474,488 @@ impl Database {
             Ok(None)
         }
     }
+
+    // --- v1.8.0: Raw Format Snapshot Storage ---
+
+    pub fn save_item_formats(
+        &self,
+        item_id: i64,
+        formats: &[(String, Vec<u8>)],
+    ) -> Result<(), String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM item_formats WHERE item_id = ?1", params![item_id])
+            .map_err(|e| e.to_string())?;
+        for (name, bytes) in formats {
+            tx.execute(
+                "INSERT OR REPLACE INTO item_formats (item_id, format_name, data) VALUES (?1, ?2, ?3)",
+                params![item_id, name, bytes],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        let flag = if formats.is_empty() { 0 } else { 1 };
+        tx.execute(
+            "UPDATE items SET has_rich_snapshot = ?1 WHERE id = ?2",
+            params![flag, item_id],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn get_item_formats(&self, item_id: i64) -> Result<Vec<(String, Vec<u8>)>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare("SELECT format_name, data FROM item_formats WHERE item_id = ?1")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![item_id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?))
+            })
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(|e| e.to_string())?);
+        }
+        Ok(out)
+    }
+
+    // --- v1.8.0: Full Backup Export / Import ---
+
+    pub fn export_backup_json(&self) -> Result<(String, usize, usize, usize), String> {
+        #[derive(serde::Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct BackupPinboard {
+            name: String,
+            color: String,
+            sort_order: i64,
+        }
+        #[derive(serde::Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct BackupItem {
+            content_type: String,
+            text_content: String,
+            alias: Option<String>,
+            ocr_text: Option<String>,
+            preview_title: Option<String>,
+            metadata_json: Option<String>,
+            source_app: String,
+            source_color: String,
+            char_count: usize,
+            content_hash: String,
+            is_favorite: bool,
+            is_sensitive: bool,
+            expires_at: Option<i64>,
+            created_at: i64,
+            updated_at: i64,
+            pinboard_names: Vec<String>,
+            image_base64: Option<String>,
+            image_ext: Option<String>,
+        }
+        #[derive(serde::Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct BackupArchive {
+            version: u32,
+            app_version: String,
+            exported_at: i64,
+            settings: AppSettings,
+            pinboards: Vec<BackupPinboard>,
+            items: Vec<BackupItem>,
+        }
+
+        let settings = self.get_settings();
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+
+        // 1. Pinboards
+        let mut pb_map: std::collections::HashMap<i64, String> = std::collections::HashMap::new();
+        let mut pinboards = Vec::new();
+        {
+            let mut stmt = conn
+                .prepare("SELECT id, name, color, sort_order FROM pinboards ORDER BY sort_order ASC, id ASC")
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, i64>(3)?,
+                    ))
+                })
+                .map_err(|e| e.to_string())?;
+            for r in rows {
+                let (id, name, color, sort_order) = r.map_err(|e| e.to_string())?;
+                pb_map.insert(id, name.clone());
+                pinboards.push(BackupPinboard { name, color, sort_order });
+            }
+        }
+
+        // 2. Items (skip expired)
+        let now = Utc::now().timestamp_millis();
+        let mut items = Vec::new();
+        let mut image_count = 0usize;
+        {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, content_type, text_content, alias, ocr_text, preview_title, metadata_json,
+                            source_app, source_color, char_count, content_hash,
+                            is_favorite, is_sensitive, expires_at, created_at, updated_at
+                     FROM items
+                     WHERE expires_at IS NULL OR expires_at > ?1
+                     ORDER BY updated_at DESC",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map(params![now], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, Option<String>>(3)?,
+                        r.get::<_, Option<String>>(4)?,
+                        r.get::<_, Option<String>>(5)?,
+                        r.get::<_, Option<String>>(6)?,
+                        r.get::<_, String>(7)?,
+                        r.get::<_, String>(8)?,
+                        r.get::<_, i64>(9)? as usize,
+                        r.get::<_, String>(10)?,
+                        r.get::<_, i64>(11).unwrap_or(0) != 0,
+                        r.get::<_, i64>(12).unwrap_or(0) != 0,
+                        r.get::<_, Option<i64>>(13)?,
+                        r.get::<_, i64>(14)?,
+                        r.get::<_, i64>(15)?,
+                    ))
+                })
+                .map_err(|e| e.to_string())?;
+
+            for r in rows {
+                let (
+                    id, content_type, text_content, alias, ocr_text, preview_title, metadata_json,
+                    source_app, source_color, char_count, content_hash,
+                    is_favorite, is_sensitive, expires_at, created_at, updated_at,
+                ) = r.map_err(|e| e.to_string())?;
+
+                let pids = Self::get_pinboard_ids_locked(&conn, id)?;
+                let pinboard_names: Vec<String> = pids
+                    .into_iter()
+                    .filter_map(|pid| pb_map.get(&pid).cloned())
+                    .collect();
+
+                let (image_base64, image_ext) = if content_type == "image" {
+                    let path = std::path::Path::new(&text_content);
+                    if let Ok(bytes) = std::fs::read(path) {
+                        if !bytes.is_empty() && bytes.len() <= 12 * 1024 * 1024 {
+                            let ext = path
+                                .extension()
+                                .and_then(|s| s.to_str())
+                                .unwrap_or("png")
+                                .to_ascii_lowercase();
+                            image_count += 1;
+                            (Some(b64_encode(&bytes)), Some(ext))
+                        } else {
+                            (None, None)
+                        }
+                    } else {
+                        (None, None)
+                    }
+                } else {
+                    (None, None)
+                };
+
+                items.push(BackupItem {
+                    content_type,
+                    text_content,
+                    alias,
+                    ocr_text,
+                    preview_title,
+                    metadata_json,
+                    source_app,
+                    source_color,
+                    char_count,
+                    content_hash,
+                    is_favorite,
+                    is_sensitive,
+                    expires_at,
+                    created_at,
+                    updated_at,
+                    pinboard_names,
+                    image_base64,
+                    image_ext,
+                });
+            }
+        }
+
+        let item_count = items.len();
+        let pinboard_count = pinboards.len();
+        let archive = BackupArchive {
+            version: 1,
+            app_version: env!("CARGO_PKG_VERSION").to_string(),
+            exported_at: now,
+            settings,
+            pinboards,
+            items,
+        };
+        let json = serde_json::to_string_pretty(&archive).map_err(|e| e.to_string())?;
+        Ok((json, item_count, pinboard_count, image_count))
+    }
+
+    pub fn import_backup_json(
+        &self,
+        json_str: &str,
+        mode: &str,
+    ) -> Result<crate::models::BackupImportResult, String> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct BackupPinboard {
+            name: String,
+            color: String,
+            #[serde(default)]
+            sort_order: i64,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct BackupItem {
+            content_type: String,
+            text_content: String,
+            alias: Option<String>,
+            ocr_text: Option<String>,
+            preview_title: Option<String>,
+            metadata_json: Option<String>,
+            source_app: String,
+            source_color: String,
+            #[serde(default)]
+            char_count: usize,
+            content_hash: String,
+            #[serde(default)]
+            is_favorite: bool,
+            #[serde(default)]
+            is_sensitive: bool,
+            expires_at: Option<i64>,
+            created_at: i64,
+            updated_at: i64,
+            #[serde(default)]
+            pinboard_names: Vec<String>,
+            image_base64: Option<String>,
+            image_ext: Option<String>,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct BackupArchive {
+            #[serde(default)]
+            settings: Option<AppSettings>,
+            #[serde(default)]
+            pinboards: Vec<BackupPinboard>,
+            #[serde(default)]
+            items: Vec<BackupItem>,
+        }
+
+        let archive: BackupArchive =
+            serde_json::from_str(json_str).map_err(|e| format!("备份文件格式无效: {e}"))?;
+
+        let replace_mode = mode == "replace";
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+
+        if replace_mode {
+            tx.execute("DELETE FROM item_formats", [])
+                .map_err(|e| e.to_string())?;
+            tx.execute("DELETE FROM item_pinboards", [])
+                .map_err(|e| e.to_string())?;
+            tx.execute("DELETE FROM items", [])
+                .map_err(|e| e.to_string())?;
+            tx.execute("DELETE FROM pinboards", [])
+                .map_err(|e| e.to_string())?;
+        }
+
+        if let Some(ref s) = archive.settings {
+            if replace_mode {
+                let s_json = serde_json::to_string(s).map_err(|e| e.to_string())?;
+                tx.execute(
+                    "INSERT INTO kv_settings (key, value) VALUES ('app_settings', ?1)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    params![s_json],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+
+        // Map existing pinboards by name
+        let mut name_to_pid: std::collections::HashMap<String, i64> =
+            std::collections::HashMap::new();
+        {
+            let mut stmt = tx
+                .prepare("SELECT id, name FROM pinboards")
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+                .map_err(|e| e.to_string())?;
+            for r in rows {
+                let (id, name) = r.map_err(|e| e.to_string())?;
+                name_to_pid.insert(name, id);
+            }
+        }
+
+        let mut imported_pinboards = 0usize;
+        for pb in archive.pinboards {
+            if !name_to_pid.contains_key(&pb.name) {
+                tx.execute(
+                    "INSERT INTO pinboards (name, color, sort_order) VALUES (?1, ?2, ?3)",
+                    params![pb.name, pb.color, pb.sort_order],
+                )
+                .map_err(|e| e.to_string())?;
+                let id = tx.last_insert_rowid();
+                name_to_pid.insert(pb.name, id);
+                imported_pinboards += 1;
+            }
+        }
+
+        let mut imported_items = 0usize;
+        let mut skipped_items = 0usize;
+        let mut restored_images = 0usize;
+
+        for mut it in archive.items {
+            if it.content_type == "image" {
+                if let Some(ref b64) = it.image_base64 {
+                    if let Ok(bytes) = b64_decode(b64) {
+                        if !bytes.is_empty() {
+                            let ext = it.image_ext.as_deref().unwrap_or("png");
+                            let prefix: String = it.content_hash.chars().take(24).collect();
+                            let fname = if prefix.is_empty() {
+                                format!("restored_{}.{}", it.created_at, ext)
+                            } else {
+                                format!("{}.{}", prefix, ext)
+                            };
+                            let target = self.images_dir.join(fname);
+                            if !target.exists() {
+                                let _ = std::fs::write(&target, &bytes);
+                            }
+                            it.text_content = target.to_string_lossy().to_string();
+                            restored_images += 1;
+                        }
+                    }
+                }
+            }
+
+            let existing_id: Option<i64> = tx
+                .query_row(
+                    "SELECT id FROM items WHERE content_hash = ?1",
+                    params![it.content_hash],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+
+            let item_id = if let Some(eid) = existing_id {
+                skipped_items += 1;
+                eid
+            } else {
+                tx.execute(
+                    "INSERT INTO items (
+                        content_type, text_content, alias, ocr_text, preview_title, metadata_json,
+                        source_app, source_color, char_count, content_hash,
+                        is_favorite, is_sensitive, expires_at, created_at, updated_at
+                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                    params![
+                        it.content_type,
+                        it.text_content,
+                        it.alias,
+                        it.ocr_text,
+                        it.preview_title,
+                        it.metadata_json,
+                        it.source_app,
+                        it.source_color,
+                        it.char_count as i64,
+                        it.content_hash,
+                        if it.is_favorite { 1 } else { 0 },
+                        if it.is_sensitive { 1 } else { 0 },
+                        it.expires_at,
+                        it.created_at,
+                        it.updated_at,
+                    ],
+                )
+                .map_err(|e| e.to_string())?;
+                imported_items += 1;
+                tx.last_insert_rowid()
+            };
+
+            for pname in it.pinboard_names {
+                if let Some(&pid) = name_to_pid.get(&pname) {
+                    let _ = tx.execute(
+                        "INSERT OR IGNORE INTO item_pinboards (item_id, pinboard_id, sort_order) VALUES (?1, ?2, 0)",
+                        params![item_id, pid],
+                    );
+                }
+            }
+        }
+
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(crate::models::BackupImportResult {
+            imported_items,
+            skipped_items,
+            imported_pinboards,
+            restored_images,
+        })
+    }
+}
+
+fn b64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(((input.len() + 2) / 3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3F) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((triple >> 6) & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(triple & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+fn b64_decode(input: &str) -> Result<Vec<u8>, String> {
+    let val = |b: u8| -> Option<u32> {
+        match b {
+            b'A'..=b'Z' => Some((b - b'A') as u32),
+            b'a'..=b'z' => Some((b - b'a' + 26) as u32),
+            b'0'..=b'9' => Some((b - b'0' + 52) as u32),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    };
+    let clean: Vec<u8> = input
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    if clean.len() % 4 != 0 {
+        return Err("invalid base64 length".to_string());
+    }
+    let mut out = Vec::with_capacity((clean.len() / 4) * 3);
+    for chunk in clean.chunks(4) {
+        let v0 = val(chunk[0]).ok_or("invalid base64 char")?;
+        let v1 = val(chunk[1]).ok_or("invalid base64 char")?;
+        let pad2 = chunk[2] == b'=';
+        let pad3 = chunk[3] == b'=';
+        let v2 = if pad2 { 0 } else { val(chunk[2]).ok_or("invalid base64 char")? };
+        let v3 = if pad3 { 0 } else { val(chunk[3]).ok_or("invalid base64 char")? };
+        let triple = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3;
+        out.push(((triple >> 16) & 0xFF) as u8);
+        if !pad2 {
+            out.push(((triple >> 8) & 0xFF) as u8);
+        }
+        if !pad3 {
+            out.push((triple & 0xFF) as u8);
+        }
+    }
+    Ok(out)
 }

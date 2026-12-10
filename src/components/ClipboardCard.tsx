@@ -412,6 +412,14 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
               })}
             </div>
           )}
+          {item.hasRichSnapshot && (
+            <span
+              title="已保留 Office/富文本原始二进制格式快照（回车原样粘贴 · Shift+Enter 纯文本）"
+              className="rounded bg-violet-500/14 px-1.5 py-0.5 text-[9.5px] font-semibold text-violet-600 dark:bg-violet-500/20 dark:text-violet-300"
+            >
+              富格式
+            </span>
+          )}
         </div>
 
         {/* Quick Actions */}

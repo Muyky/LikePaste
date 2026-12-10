@@ -25,9 +25,10 @@ import {
   Wand2,
 } from 'lucide-react';
 import { hasLatexMath } from './MarkdownView';
+import { TEXT_TRANSFORM_OPTIONS, type TextTransformKind } from '../lib/textTransforms';
 import type { ClipboardItem, Pinboard } from '../types';
 
-export type TextTransformKind = 'single-line' | 'json-pretty' | 'uppercase' | 'lowercase';
+export type { TextTransformKind };
 
 interface ContextMenuProps {
   x: number;
@@ -494,22 +495,16 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           </button>
           {expanded === 'transform' && (
             <div className="mt-0.5 mb-1 grid grid-cols-2 gap-1 rounded-lg bg-slate-900/[0.03] p-1 dark:bg-white/[0.04]">
-              {(
-                [
-                  { id: 'single-line', label: '去换行合并' },
-                  { id: 'json-pretty', label: 'JSON格式化' },
-                  { id: 'uppercase', label: '全转大写' },
-                  { id: 'lowercase', label: '全转小写' },
-                ] as const
-              ).map((t) => (
+              {TEXT_TRANSFORM_OPTIONS.map((t) => (
                 <button
                   key={t.id}
                   type="button"
+                  title={t.desc}
                   onClick={() => {
                     onTransformPaste(t.id);
                     onClose();
                   }}
-                  className="rounded-md bg-white/80 px-2 py-1 text-[11px] transition-colors hover:bg-blue-500 hover:text-white dark:bg-white/[0.06]"
+                  className="truncate rounded-md bg-white/80 px-2 py-1 text-[11px] transition-colors hover:bg-blue-500 hover:text-white dark:bg-white/[0.06]"
                 >
                   {t.label}
                 </button>

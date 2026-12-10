@@ -26,6 +26,7 @@ export interface ClipboardItem {
   contentHash: string;
   isFavorite?: boolean;
   isSensitive?: boolean;
+  hasRichSnapshot?: boolean;
   expiresAt?: number | null;
   createdAt: number;
   updatedAt: number;
@@ -132,6 +133,21 @@ export interface StorageInfo {
   imageCount: number;
 }
 
+export interface BackupExportResult {
+  filePath: string;
+  itemCount: number;
+  pinboardCount: number;
+  imageCount: number;
+  sizeBytes: number;
+}
+
+export interface BackupImportResult {
+  importedItems: number;
+  skippedItems: number;
+  importedPinboards: number;
+  restoredImages: number;
+}
+
 export interface ScratchpadState {
   content: string;
   autoCollect: boolean;
@@ -184,6 +200,7 @@ export interface AppSettings {
   maxHistory: number;
   retentionDays: number;
   plainTextDefault: boolean;
+  richSnapshotEnabled: boolean;
   imageQuickAccessEnabled: boolean;
   imageQuickAccessDurationMs: number;
   ocrEnabled: boolean;

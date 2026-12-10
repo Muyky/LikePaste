@@ -71,9 +71,9 @@ pub mod platform {
         MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
     use windows::Win32::System::DataExchange::{
-        CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardOwner,
-        GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
-        RegisterClipboardFormatW, SetClipboardData,
+        CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
+        GetClipboardFormatNameW, GetClipboardOwner, GetClipboardSequenceNumber,
+        IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
     };
     use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
     use windows::Win32::System::Ole::{CF_DIB, CF_UNICODETEXT};
@@ -1012,6 +1012,126 @@ pub mod platform {
         }
     }
 
+    /// Whitelist of safe, HGLOBAL-backed rich/Office clipboard formats that preserve
+    /// Word/Excel/PowerPoint/WPS styling, formulas, tables, and vector shapes across copies.
+    fn is_whitelisted_rich_format(name: &str) -> bool {
+        matches!(
+            name,
+            "Rich Text Format"
+                | "Rich Text Format Without Objects"
+                | "HTML Format"
+                | "XML Spreadsheet"
+                | "Biff12"
+                | "Biff8"
+                | "Csv"
+                | "Art::GVML ClipFormat"
+                | "PowerPoint 12.0 Internal Slides"
+                | "PowerPoint 14.0 Slides Package"
+                | "PowerPoint 12.0 Internal Theme"
+                | "Office Drawing Shape Format"
+                | "Object Descriptor"
+                | "PNG"
+        )
+    }
+
+    /// Capture raw binary HGLOBAL snapshots of whitelisted Office/rich clipboard formats
+    /// without parsing or modifying any bytes (Ditto / CopyQ raw-snapshot pattern).
+    pub fn capture_clipboard_raw_formats(max_total_bytes: usize) -> Vec<(String, Vec<u8>)> {
+        const MAX_SINGLE_FORMAT_BYTES: usize = 6 * 1024 * 1024;
+        let mut results: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut total_bytes: usize = 0;
+
+        unsafe {
+            if open_clipboard_with_retry().is_err() {
+                return results;
+            }
+            let mut fmt = EnumClipboardFormats(0);
+            let mut name_buf = [0u16; 256];
+            while fmt != 0 {
+                if fmt >= 0xC000 {
+                    let len = GetClipboardFormatNameW(fmt, &mut name_buf);
+                    if len > 0 {
+                        let name = String::from_utf16_lossy(&name_buf[..len as usize]);
+                        if is_whitelisted_rich_format(&name) {
+                            if let Ok(handle) = GetClipboardData(fmt) {
+                                let hglobal = HGLOBAL(handle.0);
+                                let size = GlobalSize(hglobal);
+                                if size > 0
+                                    && size <= MAX_SINGLE_FORMAT_BYTES
+                                    && total_bytes.saturating_add(size) <= max_total_bytes
+                                {
+                                    let ptr = GlobalLock(hglobal) as *const u8;
+                                    if !ptr.is_null() {
+                                        let slice = std::slice::from_raw_parts(ptr, size);
+                                        results.push((name, slice.to_vec()));
+                                        total_bytes += size;
+                                        let _ = GlobalUnlock(hglobal);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                fmt = EnumClipboardFormats(fmt);
+            }
+            let _ = CloseClipboard();
+        }
+        results
+    }
+
+    /// Replay a previously captured raw format snapshot verbatim alongside CF_UNICODETEXT fallback.
+    pub fn write_clipboard_raw_formats(
+        plain_text: &str,
+        formats: &[(String, Vec<u8>)],
+    ) -> Result<(), String> {
+        unsafe {
+            open_clipboard_with_retry()?;
+            let _ = EmptyClipboard();
+
+            let utf16: Vec<u16> = plain_text.encode_utf16().chain(std::iter::once(0)).collect();
+            let text_bytes = utf16.len() * std::mem::size_of::<u16>();
+            if let Ok(hglobal) = GlobalAlloc(GMEM_MOVEABLE, text_bytes) {
+                let ptr = GlobalLock(hglobal) as *mut u16;
+                if !ptr.is_null() {
+                    std::ptr::copy_nonoverlapping(utf16.as_ptr(), ptr, utf16.len());
+                    let _ = GlobalUnlock(hglobal);
+                    if SetClipboardData(CF_UNICODETEXT.0 as u32, HANDLE(hglobal.0)).is_err() {
+                        let _ = GlobalFree(hglobal);
+                    }
+                } else {
+                    let _ = GlobalFree(hglobal);
+                }
+            }
+
+            for (fmt_name, bytes) in formats {
+                if bytes.is_empty() {
+                    continue;
+                }
+                let mut wide: Vec<u16> = fmt_name.encode_utf16().collect();
+                wide.push(0);
+                let fmt_id = RegisterClipboardFormatW(windows::core::PCWSTR(wide.as_ptr()));
+                if fmt_id == 0 {
+                    continue;
+                }
+                if let Ok(hg) = GlobalAlloc(GMEM_MOVEABLE, bytes.len()) {
+                    let ptr = GlobalLock(hg) as *mut u8;
+                    if !ptr.is_null() {
+                        std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len());
+                        let _ = GlobalUnlock(hg);
+                        if SetClipboardData(fmt_id, HANDLE(hg.0)).is_err() {
+                            let _ = GlobalFree(hg);
+                        }
+                    } else {
+                        let _ = GlobalFree(hg);
+                    }
+                }
+            }
+
+            let _ = CloseClipboard();
+            Ok(())
+        }
+    }
+
     pub fn read_clipboard_text() -> Option<String> {
         unsafe {
             if IsClipboardFormatAvailable(CF_UNICODETEXT.0 as u32).is_err() {
@@ -1198,6 +1318,8 @@ pub mod platform {
     pub fn read_clipboard_bmp() -> Option<Vec<u8>> { None }
     pub fn write_clipboard_image_from_file(_png_path: &Path) -> Result<(), String> { Ok(()) }
     pub fn write_clipboard_rich(_plain_text: &str, _html: Option<&str>, _rtf: Option<&str>) -> Result<(), String> { Ok(()) }
+    pub fn capture_clipboard_raw_formats(_max_total_bytes: usize) -> Vec<(String, Vec<u8>)> { Vec::new() }
+    pub fn write_clipboard_raw_formats(_plain_text: &str, _formats: &[(String, Vec<u8>)]) -> Result<(), String> { Ok(()) }
     pub fn read_clipboard_text() -> Option<String> { None }
     pub fn write_clipboard_text(_text: &str) -> Result<(), String> { Ok(()) }
     pub fn restore_focus_and_paste() {}

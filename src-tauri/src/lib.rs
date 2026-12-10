@@ -820,6 +820,7 @@ fn test_copy_toast(app: AppHandle, position: String) {
         content_hash: String::new(),
         is_favorite: false,
         is_sensitive: false,
+        has_rich_snapshot: false,
         expires_at: None,
         created_at: 0,
         updated_at: 0,
@@ -1261,12 +1262,27 @@ fn close_quicklook(app: AppHandle) {
 fn paste_item(
     app: AppHandle,
     state: State<AppState>,
+    item_id: Option<i64>,
     text: String,
-    _plain_text: bool,
+    plain_text: bool,
     auto_paste: bool,
 ) -> Result<String, String> {
     clipboard::suppress_next_event();
-    platform::write_clipboard_text(&text)?;
+    let mut mode = "plain";
+    if !plain_text {
+        if let Some(id) = item_id {
+            if let Ok(formats) = state.db.get_item_formats(id) {
+                if !formats.is_empty() {
+                    if platform::write_clipboard_raw_formats(&text, &formats).is_ok() {
+                        mode = "rich";
+                    }
+                }
+            }
+        }
+    }
+    if mode == "plain" {
+        platform::write_clipboard_text(&text)?;
+    }
 
     if state.keep_open.load(Ordering::SeqCst) {
         if let Some(ql) = app.get_webview_window("quicklook") {
@@ -1281,7 +1297,45 @@ fn paste_item(
             platform::restore_focus_and_paste();
         });
     }
-    Ok("plain".to_string())
+    Ok(mode.to_string())
+}
+
+#[tauri::command]
+fn export_backup_to_desktop(
+    app: AppHandle,
+    state: State<AppState>,
+) -> Result<models::BackupExportResult, String> {
+    let (json, item_count, pinboard_count, image_count) = state.db.export_backup_json()?;
+    let desktop = app
+        .path()
+        .desktop_dir()
+        .or_else(|_| app.path().download_dir())
+        .map_err(|e| format!("无法定位桌面目录: {e}"))?;
+    let ts = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let file_path = desktop.join(format!("LikePaste-Backup-{ts}.json"));
+    std::fs::write(&file_path, json.as_bytes()).map_err(|e| format!("写入备份文件失败: {e}"))?;
+    Ok(models::BackupExportResult {
+        file_path: file_path.to_string_lossy().to_string(),
+        item_count,
+        pinboard_count,
+        image_count,
+        size_bytes: json.len() as u64,
+    })
+}
+
+#[tauri::command]
+fn import_backup_from_json(
+    app: AppHandle,
+    state: State<AppState>,
+    json_content: String,
+    mode: String,
+) -> Result<models::BackupImportResult, String> {
+    let res = state.db.import_backup_json(&json_content, &mode)?;
+    let settings = state.db.get_settings();
+    state.keep_open.store(settings.keep_open, Ordering::SeqCst);
+    let _ = app.emit("settings-updated", settings);
+    let _ = app.emit("clipboard-cleared", ());
+    Ok(res)
 }
 
 #[tauri::command]
@@ -2521,6 +2575,8 @@ pub fn run() {
             navigate_quicklook,
             close_quicklook,
             paste_item,
+            export_backup_to_desktop,
+            import_backup_from_json,
             paste_table_as_markdown,
             paste_mathml_for_word,
             paste_image_item,

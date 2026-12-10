@@ -92,6 +92,11 @@ import { playCopySound, playPasteSound } from './lib/sound';
 import { ClipboardCard } from './components/ClipboardCard';
 import { CompactCardItem } from './components/CompactCardItem';
 import { ContextMenu, type TextTransformKind } from './components/ContextMenu';
+import {
+  applyTextTransform,
+  decodeEscapeSequences,
+  MERGE_SEPARATOR_PRESETS,
+} from './lib/textTransforms';
 import { LayoutSwitcherMenu } from './components/LayoutSwitcherMenu';
 import { latexToWordMathML } from './components/MarkdownView';
 import { PasteStackPopover } from './components/PasteStackPopover';
@@ -197,6 +202,7 @@ export function App() {
     maxHistory: 500,
     retentionDays: 0,
     plainTextDefault: false,
+    richSnapshotEnabled: false,
     imageQuickAccessEnabled: true,
     imageQuickAccessDurationMs: 5000,
     ocrEnabled: true,
@@ -221,6 +227,9 @@ export function App() {
   selectedIndexRef.current = selectedIndex;
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [batchPinMenuOpen, setBatchPinMenuOpen] = useState(false);
+  const [mergeMenuOpen, setMergeMenuOpen] = useState(false);
+  const [mergeSeparator, setMergeSeparator] = useState<string>('\n');
+  const [mergeCustomInput, setMergeCustomInput] = useState<string>('');
   const [qrText, setQrText] = useState<string | null>(null);
   const [scratchpadAutoCollect, setScratchpadAutoCollect] = useState(false);
   const [quickLookItem, setQuickLookItem] = useState<ClipboardItem | null>(null);
@@ -524,6 +533,7 @@ export function App() {
       setQrText(null);
       setSelectedIds([]);
       setBatchPinMenuOpen(false);
+      setMergeMenuOpen(false);
       setItems((prev) => (prev.length > PAGE_SIZE ? prev.slice(0, PAGE_SIZE) : prev));
       setHasMore(true);
     };
@@ -811,22 +821,13 @@ export function App() {
 
   const handleTransformPaste = useCallback(
     async (item: ClipboardItem, kind: TextTransformKind) => {
-      let transformed = item.textContent;
-      if (kind === 'single-line') {
-        transformed = item.textContent.replace(/\s*\r?\n\s*/g, ' ').trim();
-      } else if (kind === 'uppercase') {
-        transformed = item.textContent.toUpperCase();
-      } else if (kind === 'lowercase') {
-        transformed = item.textContent.toLowerCase();
-      } else if (kind === 'json-pretty') {
-        try {
-          transformed = JSON.stringify(JSON.parse(item.textContent), null, 2);
-        } catch {
-          showToast('当前文本不是合法 JSON');
-          return;
-        }
+      const res = applyTextTransform(item.textContent, kind);
+      if (!res.ok) {
+        showToast(res.error);
+        return;
       }
-      await handlePaste({ ...item, textContent: transformed }, true, true);
+      await handlePaste({ ...item, id: -1, textContent: res.text }, true, true);
+      showToast(res.message);
     },
     [handlePaste, showToast]
   );
@@ -939,19 +940,24 @@ export function App() {
     showToast(`已将 ${picked.length} 项批量加入连续粘贴队列`);
   }, [selectedIds, items, showToast]);
 
-  const handleBatchMergePaste = useCallback(async () => {
-    const picked = selectedIds
-      .map((id) => items.find((it) => it.id === id))
-      .filter((it): it is ClipboardItem => it !== undefined && it.contentType !== 'image');
-    if (picked.length === 0) {
-      showToast('选中的条目中没有可合并粘贴的文本');
-      return;
-    }
-    const merged = picked.map((it) => it.textContent).join('\n');
-    setSelectedIds([]);
-    await handlePaste({ ...picked[0], contentType: 'text', textContent: merged }, true, true);
-    showToast(`已合并粘贴 ${picked.length} 项内容`);
-  }, [selectedIds, items, handlePaste, showToast]);
+  const handleBatchMergePaste = useCallback(
+    async (separatorOverride?: string, autoPaste = true) => {
+      const picked = selectedIds
+        .map((id) => items.find((it) => it.id === id))
+        .filter((it): it is ClipboardItem => it !== undefined && it.contentType !== 'image');
+      if (picked.length === 0) {
+        showToast('选中的条目中没有可合并粘贴的文本');
+        return;
+      }
+      const sep = separatorOverride !== undefined ? separatorOverride : mergeSeparator;
+      const merged = picked.map((it) => it.textContent).join(sep);
+      setMergeMenuOpen(false);
+      setSelectedIds([]);
+      await handlePaste({ ...picked[0], id: -1, contentType: 'text', textContent: merged }, true, autoPaste);
+      showToast(autoPaste ? `已合并粘贴 ${picked.length} 项内容` : `已合并复制 ${picked.length} 项内容`);
+    },
+    [selectedIds, items, mergeSeparator, handlePaste, showToast]
+  );
 
   const handleBatchAssignPinboard = useCallback(
     async (pinboardId: number) => {
@@ -2446,14 +2452,84 @@ export function App() {
             <Layers className="h-3.5 w-3.5" />
             加入队列
           </button>
-          <button
-            type="button"
-            onClick={() => void handleBatchMergePaste()}
-            className="flex items-center gap-1 rounded-xl px-2.5 py-1 font-medium text-slate-700 hover:bg-blue-500/12 hover:text-blue-600 dark:text-slate-200 dark:hover:text-blue-400"
-          >
-            <ListChecks className="h-3.5 w-3.5" />
-            合并粘贴
-          </button>
+          <div className="relative flex items-center">
+            <button
+              type="button"
+              onClick={() => void handleBatchMergePaste()}
+              className="flex items-center gap-1 rounded-l-xl px-2.5 py-1 font-medium text-slate-700 hover:bg-blue-500/12 hover:text-blue-600 dark:text-slate-200 dark:hover:text-blue-400"
+            >
+              <ListChecks className="h-3.5 w-3.5" />
+              合并粘贴
+            </button>
+            <button
+              type="button"
+              title="选择合并分隔符"
+              onClick={() => setMergeMenuOpen((v) => !v)}
+              className="rounded-r-xl border-l border-slate-900/10 px-1.5 py-1 text-[10px] font-medium text-slate-500 hover:bg-blue-500/12 hover:text-blue-600 dark:border-white/10 dark:text-slate-400"
+            >
+              ▾
+            </button>
+            {mergeMenuOpen && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="animate-menu-pop absolute bottom-10 left-0 z-50 w-56 rounded-xl border border-slate-900/12 bg-white/96 p-2 shadow-2xl backdrop-blur-2xl dark:border-white/12 dark:bg-zinc-900/96"
+              >
+                <div className="mb-1.5 text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                  合并分隔符（按选择顺序）
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  {MERGE_SEPARATOR_PRESETS.map((p) => {
+                    const active = mergeSeparator === p.value;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          setMergeSeparator(p.value);
+                          void handleBatchMergePaste(p.value, true);
+                        }}
+                        className={[
+                          'rounded-lg px-2 py-1 text-left text-[11px] transition-colors',
+                          active
+                            ? 'bg-blue-500 text-white font-semibold'
+                            : 'bg-slate-900/5 text-slate-700 hover:bg-blue-500/15 hover:text-blue-600 dark:bg-white/6 dark:text-slate-200',
+                        ].join(' ')}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-2 flex items-center gap-1 border-t border-slate-900/8 pt-2 dark:border-white/10">
+                  <input
+                    type="text"
+                    value={mergeCustomInput}
+                    onChange={(e) => setMergeCustomInput(e.target.value)}
+                    placeholder="自定义分隔符 (支持 \n \t)"
+                    className="min-w-0 flex-1 rounded-lg border border-slate-900/12 bg-white px-2 py-1 text-[11px] outline-none focus:border-blue-500 dark:border-white/12 dark:bg-zinc-800"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const sep = decodeEscapeSequences(mergeCustomInput);
+                      setMergeSeparator(sep);
+                      void handleBatchMergePaste(sep, true);
+                    }}
+                    className="shrink-0 rounded-lg bg-blue-500 px-2 py-1 text-[11px] font-semibold text-white hover:bg-blue-600"
+                  >
+                    粘贴
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleBatchMergePaste(mergeSeparator, false)}
+                  className="mt-1.5 w-full rounded-lg bg-slate-900/5 py-1 text-center text-[10.5px] font-medium text-slate-600 hover:bg-slate-900/10 dark:bg-white/6 dark:text-slate-300 dark:hover:bg-white/12"
+                >
+                  仅合并复制到剪贴板（不自动粘贴）
+                </button>
+              </div>
+            )}
+          </div>
           <button
             type="button"
             onClick={async () => {

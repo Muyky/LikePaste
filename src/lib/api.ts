@@ -2,6 +2,8 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type {
   AppSettings,
+  BackupExportResult,
+  BackupImportResult,
   ClipboardItem,
   ClipboardStats,
   ImageQuickAccessPayload,
@@ -500,6 +502,7 @@ export async function pasteItem(
       return invoke('paste_image_item', { imagePath: item.textContent, autoPaste });
     }
     return invoke<string>('paste_item', {
+      itemId: plainText ? null : item.id > 0 ? item.id : null,
       text: item.textContent,
       plainText,
       autoPaste,
@@ -913,6 +916,34 @@ export async function getItemById(id: number): Promise<ClipboardItem | null> {
     return invoke<ClipboardItem | null>('get_item_by_id', { id });
   }
   return mockItems.find((it) => it.id === id) ?? null;
+}
+
+export async function exportBackupToDesktop(): Promise<BackupExportResult> {
+  if (isTauriRuntime()) {
+    return invoke<BackupExportResult>('export_backup_to_desktop');
+  }
+  return {
+    filePath: 'C:\\Users\\Demo\\Desktop\\LikePaste-Backup-demo.json',
+    itemCount: mockItems.length,
+    pinboardCount: mockPinboards.length,
+    imageCount: 0,
+    sizeBytes: 4096,
+  };
+}
+
+export async function importBackupFromJson(
+  jsonContent: string,
+  mode: 'merge' | 'replace'
+): Promise<BackupImportResult> {
+  if (isTauriRuntime()) {
+    return invoke<BackupImportResult>('import_backup_from_json', { jsonContent, mode });
+  }
+  return {
+    importedItems: 0,
+    skippedItems: 0,
+    importedPinboards: 0,
+    restoredImages: 0,
+  };
 }
 
 export async function copyTextOnly(text: string): Promise<void> {

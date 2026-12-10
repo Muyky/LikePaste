@@ -30,13 +30,14 @@ import {
 import {
   clearUnpinned,
   closeSettings,
-  exportBackupJson,
+  exportBackupToDesktop,
   getSettings,
   getStorageInfo,
-  importBackupJson,
+  importBackupFromJson,
   listPinboards,
   listRunningApps,
   resolveImageSrc,
+  revealInExplorer,
   runHistoryCleanup,
   saveSettings,
   subscribeSettingsUpdated,
@@ -129,6 +130,7 @@ export const SettingsWindow: React.FC = () => {
     maxHistory: 500,
     retentionDays: 0,
     plainTextDefault: false,
+    richSnapshotEnabled: false,
     imageQuickAccessEnabled: true,
     imageQuickAccessDurationMs: 5000,
     ocrEnabled: true,
@@ -144,6 +146,9 @@ export const SettingsWindow: React.FC = () => {
   const [runningFilter, setRunningFilter] = useState('');
   const [pinboards, setPinboards] = useState<Pinboard[]>([]);
   const [storageInfo, setStorageInfo] = useState<StorageInfo | null>(null);
+  const [backupImportMode, setBackupImportMode] = useState<'merge' | 'replace'>('merge');
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [lastBackupPath, setLastBackupPath] = useState<string | null>(null);
   const [newRule, setNewRule] = useState<Omit<SmartRule, 'id'>>({
     name: '',
     enabled: true,
@@ -841,6 +846,44 @@ export const SettingsWindow: React.FC = () => {
                   className={[
                     'block h-5 w-5 rounded-full bg-white shadow transition-transform',
                     draft.plainTextDefault ? 'translate-x-5.5' : 'translate-x-0.5',
+                  ].join(' ')}
+                />
+              </button>
+            </div>
+            {/* Optional Office / Rich Format Raw Binary Snapshot (v1.8.0) */}
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-violet-500/20 bg-violet-500/[0.04] p-3.5 dark:border-violet-400/20 dark:bg-violet-500/[0.06]">
+              <div>
+                <div className="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-100">
+                  <span>保留 Office / 富文本原始格式快照</span>
+                  <span className="rounded bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-violet-600 dark:text-violet-300">
+                    无损回放
+                  </span>
+                </div>
+                <div className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                  开启后在 Word / Excel / PowerPoint 中连续多次复制时，原样保存底层二进制格式（RTF / Biff12 / GVML / HTML），回放时完整保留公式、表格与排版；按 Shift+Enter 仍可纯文本粘贴。
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={draft.richSnapshotEnabled}
+                onClick={() =>
+                  void persist(
+                    { ...draft, richSnapshotEnabled: !draft.richSnapshotEnabled },
+                    !draft.richSnapshotEnabled
+                      ? '已开启 Office 原始格式无损快照'
+                      : '已关闭 Office 原始格式快照'
+                  )
+                }
+                className={[
+                  'relative h-6 w-11 shrink-0 rounded-full transition-colors',
+                  draft.richSnapshotEnabled ? 'bg-violet-500' : 'bg-slate-300 dark:bg-zinc-700',
+                ].join(' ')}
+              >
+                <span
+                  className={[
+                    'block h-5 w-5 rounded-full bg-white shadow transition-transform',
+                    draft.richSnapshotEnabled ? 'translate-x-5.5' : 'translate-x-0.5',
                   ].join(' ')}
                 />
               </button>
@@ -1737,69 +1780,117 @@ export const SettingsWindow: React.FC = () => {
 
             {/* Backup & Restore */}
             <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] px-4 py-3 dark:border-white/10 dark:bg-white/[0.03]">
-              <div>
-                <div className="font-semibold text-slate-800 dark:text-slate-100">
-                  数据备份与恢复（JSON）
+              <div className="space-y-2.5 w-full">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="font-semibold text-slate-800 dark:text-slate-100">
+                      一键全量备份与迁移（含历史、看板、图片与设置）
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      一键导出完整 JSON 备份到桌面，换机或重装系统后可无损合并或覆盖恢复
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={backupBusy}
+                      onClick={async () => {
+                        setBackupBusy(true);
+                        try {
+                          const res = await exportBackupToDesktop();
+                          setLastBackupPath(res.filePath);
+                          const kb = (res.sizeBytes / 1024).toFixed(0);
+                          setStatusMsg({
+                            type: 'ok',
+                            text: `已导出到桌面（${res.itemCount} 条历史、${res.pinboardCount} 个看板、${res.imageCount} 张图片，${kb} KB）`,
+                          });
+                        } catch (e) {
+                          setStatusMsg({ type: 'err', text: String(e) });
+                        } finally {
+                          setBackupBusy(false);
+                        }
+                      }}
+                      className="flex items-center gap-1 rounded-xl border border-slate-900/12 px-2.5 py-1.5 text-[11px] font-medium hover:bg-slate-900/5 disabled:opacity-50 dark:border-white/12 dark:hover:bg-white/8"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      一键导出到桌面
+                    </button>
+                    <button
+                      type="button"
+                      disabled={backupBusy}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="flex items-center gap-1 rounded-xl bg-blue-500 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-600 disabled:opacity-50"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      导入恢复
+                    </button>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".json,application/json"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        setBackupBusy(true);
+                        try {
+                          const text = await file.text();
+                          const res = await importBackupFromJson(text, backupImportMode);
+                          const [reloaded, info] = await Promise.all([
+                            getSettings(),
+                            getStorageInfo(),
+                          ]);
+                          setDraft(reloaded);
+                          setStorageInfo(info);
+                          setStatusMsg({
+                            type: 'ok',
+                            text: `导入成功：新增 ${res.importedItems} 条记录（跳过重复 ${res.skippedItems} 条）、${res.importedPinboards} 个看板、还原 ${res.restoredImages} 张图片`,
+                          });
+                        } catch (err) {
+                          setStatusMsg({ type: 'err', text: String(err) });
+                        } finally {
+                          setBackupBusy(false);
+                        }
+                      }}
+                    />
+                  </div>
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  导出或导入固定看板、已收藏卡片与全部偏好设置
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-900/6 pt-2 dark:border-white/8">
+                  <div className="flex items-center gap-1.5 text-[11px]">
+                    <span className="text-slate-500 dark:text-slate-400">导入模式：</span>
+                    {(
+                      [
+                        { id: 'merge', label: '合并导入（保留现有）' },
+                        { id: 'replace', label: '覆盖恢复（完全还原）' },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setBackupImportMode(m.id)}
+                        className={[
+                          'rounded-lg px-2 py-0.5 text-[10.5px] font-medium transition-colors',
+                          backupImportMode === m.id
+                            ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
+                            : 'bg-slate-900/5 text-slate-500 hover:bg-slate-900/10 dark:bg-white/6 dark:text-slate-400',
+                        ].join(' ')}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                  {lastBackupPath && (
+                    <button
+                      type="button"
+                      onClick={() => void revealInExplorer(lastBackupPath)}
+                      className="text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+                    >
+                      在文件夹中定位最近备份
+                    </button>
+                  )}
                 </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      const json = await exportBackupJson();
-                      const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement('a');
-                      const dateStr = new Date().toISOString().slice(0, 10);
-                      a.href = url;
-                      a.download = `LikePaste-backup-${dateStr}.json`;
-                      a.click();
-                      URL.revokeObjectURL(url);
-                      setStatusMsg({ type: 'ok', text: '备份文件已导出' });
-                    } catch (e) {
-                      setStatusMsg({ type: 'err', text: String(e) });
-                    }
-                  }}
-                  className="flex items-center gap-1 rounded-xl border border-slate-900/12 px-2.5 py-1.5 text-[11px] font-medium hover:bg-slate-900/5 dark:border-white/12 dark:hover:bg-white/8"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  导出备份
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex items-center gap-1 rounded-xl bg-blue-500 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-600"
-                >
-                  <Upload className="h-3.5 w-3.5" />
-                  导入恢复
-                </button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".json,application/json"
-                  className="hidden"
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    e.target.value = '';
-                    if (!file) return;
-                    try {
-                      const text = await file.text();
-                      const [boardsAdded, itemsAdded] = await importBackupJson(text);
-                      const reloaded = await getSettings();
-                      setDraft(reloaded);
-                      setStatusMsg({
-                        type: 'ok',
-                        text: `导入成功：新增 ${boardsAdded} 个看板、${itemsAdded} 条收藏记录`,
-                      });
-                    } catch (err) {
-                      setStatusMsg({ type: 'err', text: String(err) });
-                    }
-                  }}
-                />
               </div>
             </div>
 

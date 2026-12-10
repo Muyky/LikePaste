@@ -52,6 +52,7 @@ pub struct ClipboardItem {
     pub content_hash: String,
     pub is_favorite: bool,
     pub is_sensitive: bool,
+    pub has_rich_snapshot: bool,
     pub expires_at: Option<i64>,
     pub created_at: i64,
     pub updated_at: i64,
@@ -131,6 +132,7 @@ pub struct AppSettings {
     pub max_history: usize,
     pub retention_days: u32, // 0 = never auto-delete by age
     pub plain_text_default: bool,
+    pub rich_snapshot_enabled: bool,
     pub image_quick_access_enabled: bool,
     pub image_quick_access_duration_ms: u32,
     pub ocr_enabled: bool,
@@ -178,6 +180,7 @@ impl Default for AppSettings {
             max_history: 500,
             retention_days: 0,
             plain_text_default: false,
+            rich_snapshot_enabled: false,
             image_quick_access_enabled: true,
             image_quick_access_duration_ms: 5000,
             ocr_enabled: true,
@@ -296,6 +299,25 @@ pub struct StorageInfo {
     pub db_size_bytes: u64,
     pub images_size_bytes: u64,
     pub image_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupExportResult {
+    pub file_path: String,
+    pub item_count: usize,
+    pub pinboard_count: usize,
+    pub image_count: usize,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupImportResult {
+    pub imported_items: usize,
+    pub skipped_items: usize,
+    pub imported_pinboards: usize,
+    pub restored_images: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -196,6 +196,7 @@ export const INITIAL_MOCK_SETTINGS: AppSettings = {
   maxHistory: 500,
   retentionDays: 0,
   plainTextDefault: false,
+  richSnapshotEnabled: false,
   imageQuickAccessEnabled: true,
   imageQuickAccessDurationMs: 5000,
   ocrEnabled: true,

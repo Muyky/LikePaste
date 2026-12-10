@@ -583,7 +583,30 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
         // Apply Smart Rules Engine (auto-clean URLs, auto-favorite, auto-TTL, auto-pinboard)
         let rule_pinboards = apply_smart_rules(&mut p, &app_info.process_exe, &settings);
 
+        // Optional v1.8.0 Raw Format Snapshot for Office / Rich Text (captured while clipboard still holds source data)
+        let raw_formats: Vec<(String, Vec<u8>)> = if settings.rich_snapshot_enabled
+            && matches!(p.content_type, ContentType::Text | ContentType::Code | ContentType::Link)
+        {
+            // Short settle wait so Office delayed-rendering formats are ready before enumeration
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            let captured = platform::capture_clipboard_raw_formats(10 * 1024 * 1024);
+            // Only keep snapshot if at least one genuine rich/Office format was captured (ignore PNG-only)
+            let has_office_rich = captured.iter().any(|(name, _)| name != "PNG");
+            if has_office_rich {
+                captured
+            } else {
+                Vec::new()
+            }
+        } else {
+            Vec::new()
+        };
+
         if let Ok(mut item) = db.upsert_item(p, settings.max_history) {
+            if !raw_formats.is_empty() {
+                if db.save_item_formats(item.id, &raw_formats).is_ok() {
+                    item.has_rich_snapshot = true;
+                }
+            }
             for pid in rule_pinboards {
                 if let Ok(next_pids) = db.assign_item_to_pinboard(item.id, pid) {
                     item.pinboard_ids = next_pids;
