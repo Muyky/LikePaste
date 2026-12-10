@@ -2,7 +2,14 @@ export type ContentType = 'text' | 'code' | 'link' | 'color' | 'image' | 'files'
 
 export type ThemeMode = 'system' | 'dark' | 'light';
 export type CardColorMode = 'app' | 'type';
-export type CopyToastPosition = 'top-center' | 'bottom-center' | 'bottom-right' | 'near-cursor';
+export type CopyToastPosition =
+  | 'top-left'
+  | 'top-center'
+  | 'top-right'
+  | 'bottom-left'
+  | 'bottom-center'
+  | 'bottom-right'
+  | 'near-cursor';
 export type LayoutMode =
   | 'bottom'
   | 'top'
@@ -202,7 +209,9 @@ export interface AppSettings {
   plainTextDefault: boolean;
   richSnapshotEnabled: boolean;
   imageQuickAccessEnabled: boolean;
+  imageQuickAccessPosition: CopyToastPosition;
   imageQuickAccessDurationMs: number;
+  noviceMode: boolean;
   ocrEnabled: boolean;
   sensitiveProtectEnabled: boolean;
   sensitiveTtlSeconds: number;

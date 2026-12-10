@@ -132,7 +132,9 @@ export const SettingsWindow: React.FC = () => {
     plainTextDefault: false,
     richSnapshotEnabled: false,
     imageQuickAccessEnabled: true,
+    imageQuickAccessPosition: 'bottom-right',
     imageQuickAccessDurationMs: 5000,
+    noviceMode: true,
     ocrEnabled: true,
     sensitiveProtectEnabled: true,
     sensitiveTtlSeconds: 60,
@@ -451,58 +453,41 @@ export const SettingsWindow: React.FC = () => {
 
               {draft.smartActionEnabled && (
                 <div className="space-y-2.5 border-t border-slate-900/6 pt-2.5 dark:border-white/8">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {(
-                        [
-                          { id: 'bottom-right', label: '右下角' },
-                          { id: 'top-center', label: '顶部居中' },
-                          { id: 'bottom-center', label: '底部居中' },
-                          { id: 'near-cursor', label: '跟随鼠标' },
-                        ] as { id: CopyToastPosition; label: string }[]
-                      ).map((pos) => (
-                        <button
-                          key={pos.id}
-                          type="button"
-                          onClick={() => {
-                            void persist(
-                              { ...draft, smartActionPosition: pos.id },
-                              `浮窗位置：${pos.label}`
-                            );
-                            void testSmartAction(pos.id);
-                          }}
-                          className={[
-                            'rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
-                            draft.smartActionPosition === pos.id
-                              ? 'bg-indigo-500 text-white'
-                              : 'bg-slate-900/5 text-slate-600 hover:bg-slate-900/10 dark:bg-white/8 dark:text-slate-300',
-                          ].join(' ')}
-                        >
-                          {pos.label}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      {[3000, 4000, 6000].map((ms) => (
-                        <button
-                          key={ms}
-                          type="button"
-                          onClick={() =>
-                            void persist(
-                              { ...draft, smartActionDurationMs: ms },
-                              `淡出时间：${ms / 1000} 秒`
-                            )
-                          }
-                          className={[
-                            'rounded-lg px-2 py-1 font-mono text-[10.5px] font-medium',
-                            draft.smartActionDurationMs === ms
-                              ? 'bg-blue-500 text-white'
-                              : 'bg-slate-900/5 text-slate-500 dark:bg-white/8 dark:text-slate-300',
-                          ].join(' ')}
-                        >
-                          {ms / 1000}s
-                        </button>
-                      ))}
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(
+                          [
+                            { id: 'bottom-right', label: '右下角' },
+                            { id: 'bottom-left', label: '左下角' },
+                            { id: 'top-right', label: '右上角' },
+                            { id: 'top-left', label: '左上角' },
+                            { id: 'top-center', label: '顶部居中' },
+                            { id: 'bottom-center', label: '底部居中' },
+                            { id: 'near-cursor', label: '跟随鼠标' },
+                          ] as { id: CopyToastPosition; label: string }[]
+                        ).map((pos) => (
+                          <button
+                            key={pos.id}
+                            type="button"
+                            onClick={() => {
+                              void persist(
+                                { ...draft, smartActionPosition: pos.id },
+                                `浮窗位置：${pos.label}`
+                              );
+                              void testSmartAction(pos.id);
+                            }}
+                            className={[
+                              'rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
+                              draft.smartActionPosition === pos.id
+                                ? 'bg-indigo-500 text-white'
+                                : 'bg-slate-900/5 text-slate-600 hover:bg-slate-900/10 dark:bg-white/8 dark:text-slate-300',
+                            ].join(' ')}
+                          >
+                            {pos.label}
+                          </button>
+                        ))}
+                      </div>
                       <button
                         type="button"
                         onClick={() => void testSmartAction(draft.smartActionPosition)}
@@ -510,6 +495,55 @@ export const SettingsWindow: React.FC = () => {
                       >
                         预览浮窗
                       </button>
+                    </div>
+
+                    <div
+                      onWheel={(e) => {
+                        e.preventDefault();
+                        const delta = e.deltaY < 0 ? 500 : -500;
+                        const nextMs = Math.max(
+                          2000,
+                          Math.min(15000, (draft.smartActionDurationMs || 4000) + delta)
+                        );
+                        setDraft((prev) => ({ ...prev, smartActionDurationMs: nextMs }));
+                        void persist(
+                          { ...draft, smartActionDurationMs: nextMs },
+                          `智能动作停留 ${(nextMs / 1000).toFixed(1)} 秒`
+                        );
+                      }}
+                      title="拖动滑块或在此处滚动鼠标滚轮微调停留时长"
+                      className="flex items-center gap-3 rounded-xl bg-slate-900/[0.03] px-2.5 py-1.5 dark:bg-white/[0.04]"
+                    >
+                      <span className="shrink-0 text-[11px] text-slate-500 dark:text-slate-400">
+                        停留时长（滚轮可调）
+                      </span>
+                      <input
+                        type="range"
+                        min={2000}
+                        max={15000}
+                        step={500}
+                        value={Math.max(2000, Math.min(15000, draft.smartActionDurationMs || 4000))}
+                        onChange={(e) => {
+                          const ms = Number(e.target.value);
+                          setDraft((prev) => ({ ...prev, smartActionDurationMs: ms }));
+                        }}
+                        onMouseUp={() =>
+                          void persist(
+                            draft,
+                            `智能动作停留 ${((draft.smartActionDurationMs || 4000) / 1000).toFixed(1)} 秒`
+                          )
+                        }
+                        onTouchEnd={() =>
+                          void persist(
+                            draft,
+                            `智能动作停留 ${((draft.smartActionDurationMs || 4000) / 1000).toFixed(1)} 秒`
+                          )
+                        }
+                        className="h-1.5 flex-1 cursor-pointer accent-indigo-500"
+                      />
+                      <span className="w-10 shrink-0 text-right font-mono text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                        {((draft.smartActionDurationMs || 4000) / 1000).toFixed(1)}s
+                      </span>
                     </div>
                   </div>
 
@@ -671,31 +705,88 @@ export const SettingsWindow: React.FC = () => {
               </div>
 
               {draft.imageQuickAccessEnabled !== false && (
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-900/6 pt-2.5 dark:border-white/8">
-                  <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                    自动淡出时长（鼠标悬停暂停）
-                  </span>
-                  <div className="flex items-center gap-1">
-                    {[3000, 5000, 8000, 12000].map((ms) => (
+                <div className="space-y-2.5 border-t border-slate-900/6 pt-2.5 dark:border-white/8">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">弹出位置：</span>
+                    {(
+                      [
+                        { id: 'bottom-right', label: '右下角' },
+                        { id: 'bottom-left', label: '左下角' },
+                        { id: 'top-right', label: '右上角' },
+                        { id: 'top-left', label: '左上角' },
+                        { id: 'top-center', label: '顶部居中' },
+                        { id: 'bottom-center', label: '底部居中' },
+                        { id: 'near-cursor', label: '跟随鼠标' },
+                      ] as { id: CopyToastPosition; label: string }[]
+                    ).map((pos) => (
                       <button
-                        key={ms}
+                        key={pos.id}
                         type="button"
                         onClick={() =>
                           void persist(
-                            { ...draft, imageQuickAccessDurationMs: ms },
-                            `图片悬浮窗停留 ${ms / 1000} 秒`
+                            { ...draft, imageQuickAccessPosition: pos.id },
+                            `图片浮窗位置：${pos.label}`
                           )
                         }
                         className={[
-                          'rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors',
-                          (draft.imageQuickAccessDurationMs || 5000) === ms
+                          'rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
+                          (draft.imageQuickAccessPosition || 'bottom-right') === pos.id
                             ? 'bg-blue-500 text-white'
                             : 'bg-slate-900/5 text-slate-600 hover:bg-slate-900/10 dark:bg-white/8 dark:text-slate-300',
                         ].join(' ')}
                       >
-                        {ms / 1000}秒
+                        {pos.label}
                       </button>
                     ))}
+                  </div>
+
+                  <div
+                    onWheel={(e) => {
+                      e.preventDefault();
+                      const delta = e.deltaY < 0 ? 500 : -500;
+                      const nextMs = Math.max(
+                        2000,
+                        Math.min(15000, (draft.imageQuickAccessDurationMs || 5000) + delta)
+                      );
+                      setDraft((prev) => ({ ...prev, imageQuickAccessDurationMs: nextMs }));
+                      void persist(
+                        { ...draft, imageQuickAccessDurationMs: nextMs },
+                        `图片浮窗停留 ${(nextMs / 1000).toFixed(1)} 秒`
+                      );
+                    }}
+                    title="拖动滑块或在此处滚动鼠标滚轮微调停留时长"
+                    className="flex items-center gap-3 rounded-xl bg-slate-900/[0.03] px-2.5 py-1.5 dark:bg-white/[0.04]"
+                  >
+                    <span className="shrink-0 text-[11px] text-slate-500 dark:text-slate-400">
+                      停留时长（滚轮可调）
+                    </span>
+                    <input
+                      type="range"
+                      min={2000}
+                      max={15000}
+                      step={500}
+                      value={Math.max(2000, Math.min(15000, draft.imageQuickAccessDurationMs || 5000))}
+                      onChange={(e) => {
+                        const ms = Number(e.target.value);
+                        setDraft((prev) => ({ ...prev, imageQuickAccessDurationMs: ms }));
+                      }}
+                      onMouseUp={() =>
+                        void persist(
+                          draft,
+                          `图片浮窗停留 ${((draft.imageQuickAccessDurationMs || 5000) / 1000).toFixed(1)} 秒`
+                        )
+                      }
+                      onTouchEnd={() =>
+                        void persist(
+                          draft,
+                          `图片浮窗停留 ${((draft.imageQuickAccessDurationMs || 5000) / 1000).toFixed(1)} 秒`
+                        )
+                      }
+                      className="h-1.5 flex-1 cursor-pointer accent-blue-500"
+                    />
+                    <span className="w-10 shrink-0 text-right font-mono text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                      {((draft.imageQuickAccessDurationMs || 5000) / 1000).toFixed(1)}s
+                    </span>
                   </div>
                 </div>
               )}
@@ -815,6 +906,42 @@ export const SettingsWindow: React.FC = () => {
                   className={[
                     'block h-5 w-5 rounded-full bg-white shadow transition-transform',
                     draft.keepOpen ? 'translate-x-5.5' : 'translate-x-0.5',
+                  ].join(' ')}
+                />
+              </button>
+            </div>
+
+            {/* Novice Mode Toggle (v1.8.1) */}
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+              <div>
+                <div className="font-semibold text-slate-800 dark:text-slate-100">
+                  新手提示模式
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  默认开启：显示底部快捷键与操作引导文字；关闭后仅保留极简图标按钮（鼠标悬停时提示）
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={draft.noviceMode !== false}
+                onClick={() =>
+                  void persist(
+                    { ...draft, noviceMode: !(draft.noviceMode !== false) },
+                    draft.noviceMode !== false
+                      ? '已关闭新手提示模式（极简图标模式）'
+                      : '已开启新手提示模式'
+                  )
+                }
+                className={[
+                  'relative h-6 w-11 shrink-0 rounded-full transition-colors',
+                  draft.noviceMode !== false ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+                ].join(' ')}
+              >
+                <span
+                  className={[
+                    'block h-5 w-5 rounded-full bg-white shadow transition-transform',
+                    draft.noviceMode !== false ? 'translate-x-5.5' : 'translate-x-0.5',
                   ].join(' ')}
                 />
               </button>

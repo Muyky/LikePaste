@@ -676,7 +676,7 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                     source_app: item.source_app.clone(),
                     duration_ms: settings.image_quick_access_duration_ms.clamp(2000, 15000),
                 };
-                crate::show_image_quick_access(&app, qa_payload, &settings.smart_action_position);
+                crate::show_image_quick_access(&app, qa_payload, &settings.image_quick_access_position);
                 smart_shown = true;
             } else if settings.smart_action_enabled
                 && !item.is_sensitive

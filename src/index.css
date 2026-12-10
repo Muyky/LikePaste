@@ -79,7 +79,7 @@
 @keyframes shelfSlideFromTop {
   from {
     opacity: 0;
-    transform: translate3d(0, -16px, 0);
+    transform: translate3d(0, -10px, 0);
   }
   to {
     opacity: 1;
@@ -90,7 +90,7 @@
 @keyframes shelfSlideFromRight {
   from {
     opacity: 0;
-    transform: translate3d(18px, 0, 0);
+    transform: translate3d(12px, 0, 0);
   }
   to {
     opacity: 1;
@@ -101,7 +101,7 @@
 @keyframes shelfSlideFromLeft {
   from {
     opacity: 0;
-    transform: translate3d(-18px, 0, 0);
+    transform: translate3d(-12px, 0, 0);
   }
   to {
     opacity: 1;
@@ -112,7 +112,7 @@
 @keyframes spotlightSpringIn {
   from {
     opacity: 0;
-    transform: translate3d(0, 8px, 0) scale(0.972);
+    transform: translate3d(0, 6px, 0) scale(0.982);
   }
   to {
     opacity: 1;
@@ -123,7 +123,7 @@
 @keyframes popoverSpringIn {
   from {
     opacity: 0;
-    transform: translate3d(0, -5px, 0) scale(0.965);
+    transform: translate3d(0, -4px, 0) scale(0.978);
   }
   to {
     opacity: 1;

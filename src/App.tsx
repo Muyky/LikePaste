@@ -204,7 +204,9 @@ export function App() {
     plainTextDefault: false,
     richSnapshotEnabled: false,
     imageQuickAccessEnabled: true,
+    imageQuickAccessPosition: 'bottom-right',
     imageQuickAccessDurationMs: 5000,
+    noviceMode: true,
     ocrEnabled: true,
     sensitiveProtectEnabled: true,
     sensitiveTtlSeconds: 60,
@@ -551,8 +553,21 @@ export function App() {
 
     let unlisten: (() => void) | undefined;
     let deferredRefreshTimer: number | null = null;
+    let showRaf1: number | null = null;
+    let showRaf2: number | null = null;
+    const cancelShowRafs = () => {
+      if (showRaf1 !== null) {
+        window.cancelAnimationFrame(showRaf1);
+        showRaf1 = null;
+      }
+      if (showRaf2 !== null) {
+        window.cancelAnimationFrame(showRaf2);
+        showRaf2 = null;
+      }
+    };
     void subscribeShelfVisibility({
       onHidden: () => {
+        cancelShowRafs();
         if (deferredRefreshTimer) {
           window.clearTimeout(deferredRefreshTimer);
           deferredRefreshTimer = null;
@@ -560,14 +575,22 @@ export function App() {
         cleanupOnHide();
       },
       onShown: (incomingSettings) => {
+        cancelShowRafs();
         if (incomingSettings) {
           setSettings(incomingSettings);
         } else {
           void getSettings().then(setSettings).catch(() => {});
         }
-        setPanelVisible(true);
-        setAnimNonce((n) => n + 1);
-        // Defer DB refresh until after the 200ms GPU entrance animation finishes so frames stay 60/120fps
+        // Wait 2 animation frames so WebView2 settles cross-DPI / viewport resize while still transparent (zero flash!)
+        showRaf1 = window.requestAnimationFrame(() => {
+          showRaf1 = null;
+          showRaf2 = window.requestAnimationFrame(() => {
+            showRaf2 = null;
+            setPanelVisible(true);
+            setAnimNonce((n) => n + 1);
+          });
+        });
+        // Defer DB refresh until after the entrance animation finishes so frames stay 60/120fps
         if (deferredRefreshTimer) window.clearTimeout(deferredRefreshTimer);
         deferredRefreshTimer = window.setTimeout(() => {
           deferredRefreshTimer = null;
@@ -579,6 +602,7 @@ export function App() {
     });
 
     return () => {
+      cancelShowRafs();
       if (deferredRefreshTimer) window.clearTimeout(deferredRefreshTimer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('focus', onWindowFocus);
@@ -2268,18 +2292,30 @@ export function App() {
             )}
           </main>
 
-          <footer className="flex h-[26px] shrink-0 items-center justify-between px-4 text-[10.5px] text-slate-400 dark:text-slate-500">
-            <div className="flex items-center gap-3">
-              <span>← → 选择</span>
-              <span>Enter 粘贴</span>
-              <span>{settings.plainTextShortcut || 'Shift+Enter'} 纯文本</span>
-              <span>{settings.quickLookShortcut || 'Space'} 预览</span>
-              <span>Q 队列</span>
-              <span>Ctrl+L 切换模式</span>
-              <span className="hidden xl:inline">拖拽卡片可交换位置或归类看板</span>
-            </div>
+          <footer className="flex h-[24px] shrink-0 items-center justify-between px-4 text-[10.5px] text-slate-400 dark:text-slate-500">
+            {settings.noviceMode !== false ? (
+              <div className="flex items-center gap-3">
+                <span>← → 选择</span>
+                <span>Enter 粘贴</span>
+                <span>{settings.plainTextShortcut || 'Shift+Enter'} 纯文本</span>
+                <span>{settings.quickLookShortcut || 'Space'} 预览</span>
+                <span>Q 队列</span>
+                <span>Ctrl+L 切换模式</span>
+                <span className="hidden xl:inline">拖拽卡片可交换位置或归类看板</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                title={`快捷键：← → 选择 · Enter 粘贴 · ${settings.plainTextShortcut || 'Shift+Enter'} 纯文本 · ${settings.quickLookShortcut || 'Space'} 预览 · Q 队列 · Ctrl+L 切换布局`}
+                className="flex h-4 w-4 items-center justify-center rounded-full border border-slate-400/40 text-[9.5px] font-semibold text-slate-400 transition-colors hover:border-blue-500 hover:text-blue-500"
+              >
+                ?
+              </button>
+            )}
             <div>
-              已加载 {items.length} 条 · DOM 仅渲染 {visibleCards.length} 张
+              {settings.noviceMode !== false
+                ? `已加载 ${items.length} 条 · DOM 仅渲染 ${visibleCards.length} 张`
+                : `${items.length} 条`}
             </div>
           </footer>
         </>
@@ -2306,11 +2342,19 @@ export function App() {
 
           {renderVerticalCardList('drawer')}
 
-          <footer className="flex h-[26px] shrink-0 items-center justify-between border-t border-slate-900/8 px-3 text-[10px] text-slate-400 dark:border-white/10 dark:text-slate-500">
-            <span>↑ ↓ 选择 · Enter 粘贴 · Ctrl+L 切换</span>
-            <span>
-              {items.length} 条 · {visibleVerticalCards.length} 渲染
-            </span>
+          <footer className="flex h-[24px] shrink-0 items-center justify-between border-t border-slate-900/8 px-3 text-[10px] text-slate-400 dark:border-white/10 dark:text-slate-500">
+            {settings.noviceMode !== false ? (
+              <span>↑ ↓ 选择 · Enter 粘贴 · Ctrl+L 切换</span>
+            ) : (
+              <button
+                type="button"
+                title="↑ ↓ 选择 · Enter 粘贴 · Space 预览 · Ctrl+L 切换布局"
+                className="flex h-4 w-4 items-center justify-center rounded-full border border-slate-400/40 text-[9px] font-semibold text-slate-400 hover:border-blue-500 hover:text-blue-500"
+              >
+                ?
+              </button>
+            )}
+            <span>{items.length} 条</span>
           </footer>
         </>
       )}
@@ -2382,9 +2426,19 @@ export function App() {
             />
           </div>
 
-          <footer className="flex h-[26px] shrink-0 items-center justify-between border-t border-slate-900/8 px-3.5 text-[10px] text-slate-400 dark:border-white/10 dark:text-slate-500">
-            <span>↑ ↓ 极速切换 · Enter 粘贴 · Tab 切看板 · Space 独立大窗 · Ctrl+L 切换布局</span>
-            <span>已加载 {items.length} 条</span>
+          <footer className="flex h-[24px] shrink-0 items-center justify-between border-t border-slate-900/8 px-3.5 text-[10px] text-slate-400 dark:border-white/10 dark:text-slate-500">
+            {settings.noviceMode !== false ? (
+              <span>↑ ↓ 极速切换 · Enter 粘贴 · Tab 切看板 · Space 独立大窗 · Ctrl+L 切换布局</span>
+            ) : (
+              <button
+                type="button"
+                title="↑ ↓ 切换 · Enter 粘贴 · Tab 切看板 · Space 独立大窗 · Ctrl+L 切换布局"
+                className="flex h-4 w-4 items-center justify-center rounded-full border border-slate-400/40 text-[9px] font-semibold text-slate-400 hover:border-blue-500 hover:text-blue-500"
+              >
+                ?
+              </button>
+            )}
+            <span>{items.length} 条</span>
           </footer>
         </>
       )}
@@ -2419,7 +2473,17 @@ export function App() {
           {renderVerticalCardList('row')}
 
           <footer className="relative flex h-[24px] shrink-0 items-center justify-between border-t border-slate-900/8 px-2.5 pr-5 text-[10px] text-slate-400 dark:border-white/10 dark:text-slate-500">
-            <span>↑ ↓ 选择 · Enter 粘贴 · Ctrl+L 切换</span>
+            {settings.noviceMode !== false ? (
+              <span>↑ ↓ 选择 · Enter 粘贴 · Ctrl+L 切换</span>
+            ) : (
+              <button
+                type="button"
+                title="↑ ↓ 选择 · Enter 粘贴 · Space 预览 · Ctrl+L 切换布局"
+                className="flex h-4 w-4 items-center justify-center rounded-full border border-slate-400/40 text-[9px] font-semibold text-slate-400 hover:border-blue-500 hover:text-blue-500"
+              >
+                ?
+              </button>
+            )}
             <span>{items.length} 条</span>
             <div
               onMouseDown={handleStartPopoverResize}

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Download, GripHorizontal, Pin, X } from 'lucide-react';
+import { Check, Download, Pin, X } from 'lucide-react';
 import {
   getSettings,
   hideImageQuickAccess,
@@ -149,7 +149,7 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
         onPointerCancel={() => {
           pointerDownRef.current = null;
         }}
-        title="拖出直接发送/粘贴到外部软件 · 单击预览"
+        title="按住拖出直接粘贴到外部软件 · 单击预览"
         className="relative flex min-h-0 flex-1 cursor-grab items-center justify-center overflow-hidden px-2.5 pt-2 pb-10 active:cursor-grabbing"
       >
         <img
@@ -158,16 +158,6 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
           draggable={false}
           className="max-h-full max-w-full rounded-lg object-contain shadow-md transition-transform duration-200 group-hover:scale-[1.02]"
         />
-
-        {/* Drag cue pill on hover */}
-        <div className="pointer-events-none absolute top-2 left-2 flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[9.5px] font-medium text-white/85 backdrop-blur-md">
-          <GripHorizontal className="h-2.5 w-2.5 text-white/70" />
-          {hovered
-            ? '可拖出粘贴 · 单击预览'
-            : card.width > 0 && card.height > 0
-              ? `${card.width}×${card.height}`
-              : card.sourceApp}
-        </div>
       </div>
 
       {/* Circular Countdown Ring around Top-Right Close Button */}
@@ -215,35 +205,27 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
         </div>
       )}
 
-      {/* CleanShot-style Simplified 3-Button Floating Bar: 贴图 / 保存 / 关闭 */}
-      <div className="absolute right-2 bottom-2 left-2">
-        <div className="grid w-full grid-cols-3 gap-1 rounded-xl border border-white/12 bg-zinc-900/82 p-1 shadow-lg backdrop-blur-xl">
+      {/* CleanShot-style Minimal Icon-Only Floating Bar: Pin / Save */}
+      <div className="pointer-events-none absolute right-2 bottom-2 left-2 flex justify-center">
+        <div className="pointer-events-auto flex items-center gap-1.5 rounded-xl border border-white/12 bg-zinc-900/84 px-2 py-1 shadow-lg backdrop-blur-xl">
           <button
             type="button"
             onClick={() => onPin(card)}
             title="悬浮贴图置顶到屏幕"
-            className="flex items-center justify-center gap-1 rounded-lg py-1 text-[11px] font-medium text-white/90 transition-colors hover:bg-white/15 hover:text-white"
+            aria-label="悬浮贴图"
+            className="flex h-7 w-9 items-center justify-center rounded-lg text-blue-400 transition-colors hover:bg-white/15 hover:text-blue-300"
           >
-            <Pin className="h-3.5 w-3.5 text-blue-400" />
-            贴图
+            <Pin className="h-3.5 w-3.5" />
           </button>
+          <div className="h-3.5 w-px bg-white/12" />
           <button
             type="button"
             onClick={() => onSave(card)}
             title="另存为 PNG 到桌面"
-            className="flex items-center justify-center gap-1 rounded-lg py-1 text-[11px] font-medium text-white/90 transition-colors hover:bg-white/15 hover:text-white"
+            aria-label="保存 PNG"
+            className="flex h-7 w-9 items-center justify-center rounded-lg text-emerald-400 transition-colors hover:bg-white/15 hover:text-emerald-300"
           >
-            <Download className="h-3.5 w-3.5 text-emerald-400" />
-            保存
-          </button>
-          <button
-            type="button"
-            onClick={() => onDismiss(card.uid)}
-            title="关闭卡片"
-            className="flex items-center justify-center gap-1 rounded-lg py-1 text-[11px] font-medium text-white/75 transition-colors hover:bg-white/15 hover:text-white"
-          >
-            <X className="h-3.5 w-3.5" />
-            关闭
+            <Download className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>

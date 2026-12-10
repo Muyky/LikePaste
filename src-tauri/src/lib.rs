@@ -51,8 +51,32 @@ fn position_image_qa_window(win: &tauri::WebviewWindow, card_count: usize, posit
         let margin = (18.0 * sf).round() as i32;
 
         let (x, y) = match position {
+            "top-left" => (work.x + margin, work.y + margin),
+            "top-right" => (work.x + work.width - w - margin, work.y + margin),
             "top-center" => (work.x + (work.width - w) / 2, work.y + margin),
+            "bottom-left" => (work.x + margin, work.y + work.height - h - margin),
             "bottom-center" => (work.x + (work.width - w) / 2, work.y + work.height - h - margin),
+            "near-cursor" => {
+                if let Some((cx, cy)) = platform::get_cursor_position() {
+                    let offset = (16.0 * sf).round() as i32;
+                    let raw_x = if cx + offset + w > work.x + work.width - margin {
+                        cx - w - offset
+                    } else {
+                        cx + offset
+                    };
+                    let raw_y = if cy + offset + h > work.y + work.height - margin {
+                        cy - h - offset
+                    } else {
+                        cy + offset
+                    };
+                    (
+                        raw_x.clamp(work.x + 8, (work.x + work.width - w - 8).max(work.x + 8)),
+                        raw_y.clamp(work.y + 8, (work.y + work.height - h - 8).max(work.y + 8)),
+                    )
+                } else {
+                    (work.x + work.width - w - margin, work.y + work.height - h - margin)
+                }
+            }
             _ => (work.x + work.width - w - margin, work.y + work.height - h - margin),
         };
 
@@ -113,7 +137,10 @@ pub fn show_smart_action(app: &AppHandle, payload: SmartActionPayload, position:
         let margin = (20.0 * work.scale_factor).round() as i32;
 
         let (x, y) = match position {
+            "top-left" => (work.x + margin, work.y + margin),
+            "top-right" => (work.x + work.width - w - margin, work.y + margin),
             "top-center" => (work.x + (work.width - w) / 2, work.y + margin),
+            "bottom-left" => (work.x + margin, work.y + work.height - h - margin),
             "bottom-center" => (work.x + (work.width - w) / 2, work.y + work.height - h - margin),
             "near-cursor" => {
                 if let Some((cx, cy)) = platform::get_cursor_position() {
@@ -394,11 +421,26 @@ fn show_shelf_on_active_monitor(app: &AppHandle) {
         .try_state::<AppState>()
         .map(|s| s.db.get_settings())
         .unwrap_or_default();
+    let target_bounds = platform::get_cursor_monitor_work_area()
+        .map(|work| compute_main_geometry(&work, &settings));
     apply_shelf_geometry(app, &settings);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
-        // Re-apply after show() so cross-DPI WM_DPICHANGED never leaves stale first-open dimensions
-        apply_shelf_geometry(app, &settings);
+        // Only re-apply if cross-DPI WM_DPICHANGED shifted actual window bounds away from target
+        if let Some((tx, ty, tw, th, _)) = target_bounds {
+            let needs_reapply = match (window.outer_position(), window.outer_size()) {
+                (Ok(pos), Ok(sz)) => {
+                    (pos.x - tx).abs() > 2
+                        || (pos.y - ty).abs() > 2
+                        || (sz.width as i32 - tw).abs() > 2
+                        || (sz.height as i32 - th).abs() > 2
+                }
+                _ => true,
+            };
+            if needs_reapply {
+                apply_shelf_geometry(app, &settings);
+            }
+        }
         let _ = window.set_focus();
         let _ = app.emit("shelf-shown", &settings);
     }
@@ -1650,7 +1692,7 @@ fn resize_image_quick_access_stack(app: AppHandle, state: State<AppState>, count
         let _ = win.hide();
         return;
     }
-    let pos = state.db.get_settings().smart_action_position;
+    let pos = state.db.get_settings().image_quick_access_position;
     position_image_qa_window(&win, count, &pos);
 }
 
