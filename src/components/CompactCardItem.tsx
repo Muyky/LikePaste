@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Check, Eye, FolderOpen, Globe, Layers, Lock, Pin, Star, Trash2 } from 'lucide-react';
-import { resolveImageSrc } from '../lib/api';
+import { resolveImageSrc, startNativeFileDrag } from '../lib/api';
 import {
   formatRelativeTime,
   getItemDisplayTitle,
@@ -64,6 +64,32 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
 }) => {
   const [pinMenuOpen, setPinMenuOpen] = useState(false);
   const [iconError, setIconError] = useState(false);
+  const imgDragRef = useRef<{ x: number; y: number } | null>(null);
+  const imgDraggedRef = useRef(false);
+
+  const imgDragHandlers = {
+    onMouseDown: (e: React.MouseEvent) => e.stopPropagation(),
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      imgDragRef.current = { x: e.clientX, y: e.clientY };
+      imgDraggedRef.current = false;
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      if (!imgDragRef.current || imgDraggedRef.current) return;
+      if (Math.hypot(e.clientX - imgDragRef.current.x, e.clientY - imgDragRef.current.y) > 6) {
+        imgDraggedRef.current = true;
+        imgDragRef.current = null;
+        void startNativeFileDrag(item.textContent);
+      }
+    },
+    onPointerUp: () => {
+      imgDragRef.current = null;
+    },
+    onPointerCancel: () => {
+      imgDragRef.current = null;
+    },
+  };
   const { color: typeColor, Icon } = TYPE_META[item.contentType];
   const accentColor = colorMode === 'type' ? typeColor : item.sourceColor;
   const showAppIcon = Boolean(item.sourceIcon && !iconError);
@@ -132,7 +158,11 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
             className="h-8 w-8 shrink-0 rounded-lg border border-black/10 shadow-xs dark:border-white/15"
           />
         ) : isImage ? (
-          <div className="h-8 w-8 shrink-0 overflow-hidden rounded-lg border border-slate-900/10 bg-slate-900/5 dark:border-white/10">
+          <div
+            title="拖出图片可直接粘贴/发送到外部软件"
+            {...imgDragHandlers}
+            className="h-8 w-8 shrink-0 cursor-grab overflow-hidden rounded-lg border border-slate-900/10 bg-slate-900/5 active:cursor-grabbing dark:border-white/10"
+          >
             <img
               src={resolveImageSrc(item.textContent)}
               alt={title}
@@ -353,7 +383,11 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
           </div>
         ) : isImage ? (
           <div className="flex flex-1 items-center gap-2.5 overflow-hidden">
-            <div className="h-12 w-20 shrink-0 overflow-hidden rounded-lg bg-slate-900/5 dark:bg-black/35">
+            <div
+              title="拖出图片可直接粘贴/发送到外部软件"
+              {...imgDragHandlers}
+              className="h-12 w-20 shrink-0 cursor-grab overflow-hidden rounded-lg bg-slate-900/5 active:cursor-grabbing dark:bg-black/35"
+            >
               <img
                 src={resolveImageSrc(item.textContent)}
                 alt={title}

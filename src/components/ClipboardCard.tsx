@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Check,
   Eye,
@@ -13,7 +13,7 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
-import { resolveImageSrc } from '../lib/api';
+import { resolveImageSrc, startNativeFileDrag } from '../lib/api';
 import {
   formatRelativeTime,
   getContrastText,
@@ -81,6 +81,8 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
   const [pinMenuOpen, setPinMenuOpen] = useState(false);
   const [iconError, setIconError] = useState(false);
   const [peekSensitive, setPeekSensitive] = useState(false);
+  const imgDragStartRef = useRef<{ x: number; y: number } | null>(null);
+  const imgDraggedRef = useRef(false);
   const { color: typeColor, Icon } = TYPE_META[item.contentType];
   const headerColor = colorMode === 'type' ? typeColor : item.sourceColor;
   const isColor = item.contentType === 'color';
@@ -94,8 +96,8 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
     <div
       role="option"
       aria-selected={selected || multiSelected}
-      draggable
-      onDragStart={onDragStartCard}
+      draggable={!isImage}
+      onDragStart={isImage ? undefined : onDragStartCard}
       onDragEnd={onDragEndCard}
       onDragOver={onDragOverCard}
       onDragLeave={(e) => {
@@ -133,8 +135,10 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
         <div className="pointer-events-none absolute inset-y-2 right-0 z-40 w-1 rounded-full bg-blue-500 shadow-[0_0_8px_#3B82F6]" />
       )}
 
-      {/* macOS Paste signature colored header bar */}
+      {/* macOS Paste signature colored header bar (draggable for card reorder / queue drop) */}
       <div
+        draggable={isImage}
+        onDragStart={isImage ? onDragStartCard : undefined}
         style={{ backgroundColor: headerColor }}
         className="relative flex h-[44px] shrink-0 items-center justify-between px-3 text-white"
       >
@@ -234,7 +238,34 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
           </span>
         </div>
       ) : isImage ? (
-        <div className="relative flex flex-1 items-center justify-center overflow-hidden bg-slate-900/[0.04] dark:bg-black/35">
+        <div
+          title="拖动图片可直接发送/插入到微信、Word、浏览器等外部软件 · 拖顶栏可排序"
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            imgDragStartRef.current = { x: e.clientX, y: e.clientY };
+            imgDraggedRef.current = false;
+          }}
+          onPointerMove={(e) => {
+            if (!imgDragStartRef.current || imgDraggedRef.current) return;
+            if (
+              Math.hypot(
+                e.clientX - imgDragStartRef.current.x,
+                e.clientY - imgDragStartRef.current.y
+              ) > 6
+            ) {
+              imgDraggedRef.current = true;
+              imgDragStartRef.current = null;
+              void startNativeFileDrag(item.textContent);
+            }
+          }}
+          onPointerUp={() => {
+            imgDragStartRef.current = null;
+          }}
+          onPointerCancel={() => {
+            imgDragStartRef.current = null;
+          }}
+          className="relative flex flex-1 cursor-grab items-center justify-center overflow-hidden bg-slate-900/[0.04] active:cursor-grabbing dark:bg-black/35"
+        >
           <img
             src={resolveImageSrc(item.textContent)}
             alt={item.previewTitle || '剪贴板图片'}

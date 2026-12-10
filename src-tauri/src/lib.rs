@@ -1041,17 +1041,44 @@ fn show_quicklook_for_item(
                 0
             };
             let margin = (24.0 * sf).round() as i32;
-            let base_w = if is_edit {
-                settings.quick_look_width.max(900)
+            let (base_w, base_h) = if is_edit {
+                (settings.quick_look_width.max(900), settings.quick_look_height.max(600))
+            } else if item.content_type == ContentType::Image {
+                // Dynamically adapt QuickLook window size to the image's natural aspect ratio (no scrollbars!)
+                let (iw, ih) = item
+                    .metadata_json
+                    .as_deref()
+                    .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+                    .map(|v| {
+                        (
+                            v.get("width").and_then(|n| n.as_f64()).unwrap_or(0.0),
+                            v.get("height").and_then(|n| n.as_f64()).unwrap_or(0.0),
+                        )
+                    })
+                    .filter(|(w, h)| *w > 0.0 && *h > 0.0)
+                    .unwrap_or_else(|| {
+                        let (w, h) =
+                            image::image_dimensions(Path::new(&item.text_content)).unwrap_or((760, 520));
+                        (w as f64, h as f64)
+                    });
+                let chrome_w = 56.0;
+                let chrome_h = 148.0; // header + footer + padding
+                let max_lw = ((work.width as f64) / sf * 0.82).clamp(480.0, 1240.0);
+                let max_lh = (((work.height - shelf_h) as f64) / sf * 0.84).clamp(360.0, 860.0);
+                let avail_img_w = (max_lw - chrome_w).max(320.0);
+                let avail_img_h = (max_lh - chrome_h).max(220.0);
+                let disp_w = iw / sf;
+                let disp_h = ih / sf;
+                let fit = (avail_img_w / disp_w.max(1.0))
+                    .min(avail_img_h / disp_h.max(1.0))
+                    .min(1.0);
+                let target_w = (disp_w * fit + chrome_w).clamp(460.0, max_lw) as u32;
+                let target_h = (disp_h * fit + chrome_h).clamp(340.0, max_lh) as u32;
+                (target_w, target_h)
             } else {
-                settings.quick_look_width
+                (settings.quick_look_width, settings.quick_look_height)
             };
-            let base_h = if is_edit {
-                settings.quick_look_height.max(600)
-            } else {
-                settings.quick_look_height
-            };
-            let desired_w = (base_w.clamp(480, 1400) as f64 * sf).round() as i32;
+            let desired_w = (base_w.clamp(460, 1400) as f64 * sf).round() as i32;
             let desired_h = (base_h.clamp(340, 960) as f64 * sf).round() as i32;
 
             let max_w = (work.width - margin * 2).max(400);

@@ -6,8 +6,8 @@ import {
   openImageStudio,
   pasteItem,
   resizePinWindow,
+  resolveImageSrc,
 } from '../lib/api';
-import { LiveTextImage } from './LiveTextImage';
 import type { ClipboardItem } from '../types';
 
 export const PinImageWindow: React.FC = () => {
@@ -172,15 +172,12 @@ export const PinImageWindow: React.FC = () => {
       }}
       className="relative flex h-screen w-screen cursor-move items-center justify-center overflow-hidden rounded-xl border border-white/20 bg-zinc-950/90 shadow-2xl transition-opacity duration-150 select-none"
     >
-      {/* Pure full-bleed image with always-on Live Text OCR selection */}
-      <LiveTextImage
-        item={item}
-        interactive={true}
-        autoFetchLayout={true}
-        className="h-full w-full"
-        imgClassName="h-full w-full object-contain"
-        onItemUpdated={(updated) => setItem(updated)}
-        onCopiedText={(txt) => flashHint(`已复制 ${txt.length} 字`)}
+      {/* Pure full-bleed image (no OCR text selection in Pin mode so dragging is 100% smooth) */}
+      <img
+        src={resolveImageSrc(item.textContent)}
+        alt={item.previewTitle || '悬浮贴图'}
+        draggable={false}
+        className="h-full w-full select-none object-contain"
       />
 
       {/* CleanShot-style Floating Hover Pill (invisible when not hovered) */}

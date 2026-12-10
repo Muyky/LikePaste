@@ -511,7 +511,13 @@ export const QuickLookWindow: React.FC = () => {
         />
       ) : (
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div className="flex-1 overflow-auto p-5">
+        <div
+          className={
+            isImage
+              ? 'flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4'
+              : 'flex-1 overflow-auto p-5'
+          }
+        >
         {item.isSensitive && !revealSensitive ? (
           <div className="flex h-full min-h-[200px] flex-col items-center justify-center gap-3 rounded-2xl border border-amber-500/25 bg-amber-500/[0.05] p-6 text-center">
             <EyeOff className="h-8 w-8 text-amber-500" />
@@ -534,7 +540,7 @@ export const QuickLookWindow: React.FC = () => {
             <span>{item.textContent.trim().toUpperCase()}</span>
           </div>
         ) : isImage ? (
-          <div className="flex h-full items-center justify-center rounded-xl bg-slate-900/[0.04] p-3 dark:bg-black/40">
+          <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-xl bg-slate-900/[0.04] p-2.5 dark:bg-black/40">
             <LiveTextImage
               item={item}
               imgClassName="rounded-lg shadow-lg"

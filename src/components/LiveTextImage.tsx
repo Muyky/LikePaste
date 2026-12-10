@@ -50,11 +50,13 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
   onItemUpdated,
   onCopiedText,
 }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const fetchedIdRef = useRef<number | null>(null);
 
-  const [renderedSize, setRenderedSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [naturalSize, setNaturalSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [boxSize, setBoxSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [localLayout, setLocalLayout] = useState<OcrLayout | null>(() =>
     parseOcrLayout(item.metadataJson)
   );
@@ -85,15 +87,15 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
     }
   }, [item.id, item.metadataJson, autoFetchLayout, onItemUpdated]);
 
-  // Track exact rendered <img> pixel dimensions so overlay aligns 1:1 at any zoom/DPI
+  // Track available container box so image fits strictly with zero scrollbars at any aspect ratio
   useEffect(() => {
-    const el = imgRef.current;
+    const el = containerRef.current;
     if (!el) return;
 
     const update = () => {
       const rect = el.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
-        setRenderedSize({ w: rect.width, h: rect.height });
+        setBoxSize({ w: rect.width, h: rect.height });
       }
     };
     update();
@@ -106,6 +108,16 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
       window.removeEventListener('resize', update);
     };
   }, [item.textContent]);
+
+  const renderedSize = useMemo(() => {
+    if (boxSize.w <= 0 || boxSize.h <= 0) return { w: 0, h: 0 };
+    if (naturalSize.w <= 0 || naturalSize.h <= 0) return { w: 0, h: 0 };
+    const ratio = Math.min(boxSize.w / naturalSize.w, boxSize.h / naturalSize.h);
+    return {
+      w: Math.max(1, Math.floor(naturalSize.w * ratio)),
+      h: Math.max(1, Math.floor(naturalSize.h * ratio)),
+    };
+  }, [boxSize, naturalSize]);
 
   // Listen to text selection inside the overlay
   useEffect(() => {
@@ -165,20 +177,32 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
   const lines = localLayout?.lines ?? [];
 
   return (
-    <div className={`relative inline-flex max-h-full max-w-full items-center justify-center ${className}`}>
-      <div className="relative inline-block max-h-full max-w-full leading-none">
+    <div
+      ref={containerRef}
+      className={`relative flex h-full w-full items-center justify-center overflow-hidden ${className}`}
+    >
+      <div
+        style={
+          renderedSize.w > 0 && renderedSize.h > 0
+            ? { width: renderedSize.w, height: renderedSize.h }
+            : undefined
+        }
+        className="relative inline-block max-h-full max-w-full shrink-0 leading-none"
+      >
         <img
           ref={imgRef}
           src={resolveImageSrc(item.textContent)}
           alt={item.previewTitle || '剪贴板图片'}
           draggable={false}
           onLoad={() => {
-            if (imgRef.current) {
-              const r = imgRef.current.getBoundingClientRect();
-              setRenderedSize({ w: r.width, h: r.height });
+            if (imgRef.current && imgRef.current.naturalWidth > 0) {
+              setNaturalSize({
+                w: imgRef.current.naturalWidth,
+                h: imgRef.current.naturalHeight,
+              });
             }
           }}
-          className={`block max-h-full max-w-full select-none object-contain ${imgClassName}`}
+          className={`block h-full w-full select-none object-contain ${imgClassName}`}
         />
 
         {/* Transparent macOS Live-Text style selectable OCR overlay:

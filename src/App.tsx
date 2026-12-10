@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   ArrowLeft,
   ArrowRight,
@@ -2023,6 +2024,15 @@ export function App() {
     </div>
   );
 
+  const handleStartWindowDrag = useCallback(
+    (e: React.MouseEvent) => {
+      if (!inTauri || e.button !== 0) return;
+      if ((e.target as HTMLElement).closest('button, input, textarea, select, a')) return;
+      void getCurrentWindow().startDragging();
+    },
+    [inTauri]
+  );
+
   const previewDimensionsStyle = useMemo((): React.CSSProperties => {
     if (inTauri) return {};
     switch (layoutMode) {
@@ -2239,7 +2249,10 @@ export function App() {
       {/* MODE 3: Center Spotlight Dual-Pane */}
       {layoutMode === 'center-spotlight' && (
         <>
-          <header className="flex h-[48px] shrink-0 items-center justify-between gap-2.5 border-b border-slate-900/8 px-3.5 dark:border-white/10">
+          <header
+            onMouseDown={handleStartWindowDrag}
+            className="flex h-[48px] shrink-0 cursor-move items-center justify-between gap-2.5 border-b border-slate-900/8 px-3.5 dark:border-white/10"
+          >
             {renderSearchBox(true)}
             {renderActionControls(true)}
           </header>
@@ -2310,7 +2323,15 @@ export function App() {
       {/* MODE 4: Cursor Popover (Compact Near-Cursor Window) */}
       {layoutMode === 'cursor-popover' && (
         <>
-          <header className="shrink-0 space-y-1.5 border-b border-slate-900/8 px-2.5 pt-2.5 pb-2 dark:border-white/10">
+          <header
+            onMouseDown={handleStartWindowDrag}
+            className="shrink-0 cursor-move space-y-1.5 border-b border-slate-900/8 px-2.5 pt-1.5 pb-2 dark:border-white/10"
+          >
+            {/* Subtle drag handle bar */}
+            <div
+              title="按住拖动浮窗位置"
+              className="mx-auto mb-0.5 h-1 w-9 rounded-full bg-slate-900/18 transition-colors hover:bg-slate-900/35 dark:bg-white/20 dark:hover:bg-white/40"
+            />
             <div className="flex items-center gap-1.5">
               {renderSearchBox(true)}
               {renderWindowControls(true)}
