@@ -967,9 +967,17 @@ export async function hideImageQuickAccess(): Promise<void> {
   }
 }
 
-export async function resizeImageQuickAccessStack(count: number): Promise<void> {
+export async function resizeImageQuickAccessStack(
+  count: number,
+  width?: number,
+  height?: number
+): Promise<void> {
   if (isTauriRuntime()) {
-    return invoke('resize_image_quick_access_stack', { count });
+    return invoke('resize_image_quick_access_stack', {
+      count,
+      width: width ?? null,
+      height: height ?? null,
+    });
   }
 }
 

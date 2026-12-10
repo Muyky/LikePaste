@@ -31,24 +31,56 @@ const TOAST_LOGICAL_WIDTH: f64 = 240.0;
 const TOAST_LOGICAL_HEIGHT: f64 = 38.0;
 const SMART_ACTION_LOGICAL_WIDTH: f64 = 360.0;
 const SMART_ACTION_LOGICAL_HEIGHT: f64 = 88.0;
-const IMAGE_QA_LOGICAL_WIDTH: f64 = 292.0;
-const IMAGE_QA_CARD_HEIGHT: f64 = 158.0;
-const IMAGE_QA_CARD_GAP: f64 = 10.0;
-const IMAGE_QA_PAD_Y: f64 = 14.0;
+const IMAGE_QA_LOGICAL_WIDTH: f64 = 280.0;
+const IMAGE_QA_CARD_HEIGHT: f64 = 168.0;
+const IMAGE_QA_CARD_GAP: f64 = 12.0;
+const IMAGE_QA_SHADOW_PAD: f64 = 32.0;
 
-fn position_image_qa_window(win: &tauri::WebviewWindow, card_count: usize, position: &str) {
+fn compute_single_image_qa_card_size(img_w: u32, img_h: u32) -> (f64, f64) {
+    if img_w == 0 || img_h == 0 {
+        return (240.0, 152.0);
+    }
+    let max_w = 300.0;
+    let max_h = 240.0;
+    let min_w = 156.0;
+    let min_h = 108.0;
+    let iw = img_w as f64;
+    let ih = img_h as f64;
+    let fit = (max_w / iw).min(max_h / ih).min(1.0);
+    let mut w = iw * fit;
+    let mut h = ih * fit;
+    if w < min_w && h < min_h {
+        let up = (min_w / w).max(min_h / h).min((max_w / w).min(max_h / h));
+        w *= up;
+        h *= up;
+    }
+    (w.clamp(min_w, max_w), h.clamp(min_h, max_h))
+}
+
+fn position_image_qa_window(
+    win: &tauri::WebviewWindow,
+    card_count: usize,
+    logical_w_override: Option<f64>,
+    logical_h_override: Option<f64>,
+    position: &str,
+) {
     let count = card_count.clamp(1, 3);
-    let logical_h = IMAGE_QA_PAD_Y
-        + (count as f64) * IMAGE_QA_CARD_HEIGHT
-        + ((count.saturating_sub(1)) as f64) * IMAGE_QA_CARD_GAP;
+    let logical_w = logical_w_override
+        .unwrap_or(IMAGE_QA_LOGICAL_WIDTH)
+        .clamp(180.0, 360.0);
+    let logical_h = logical_h_override.unwrap_or_else(|| {
+        IMAGE_QA_SHADOW_PAD
+            + (count as f64) * IMAGE_QA_CARD_HEIGHT
+            + ((count.saturating_sub(1)) as f64) * IMAGE_QA_CARD_GAP
+    });
 
     if let Some(work) = platform::get_cursor_monitor_work_area() {
         let sf = work.scale_factor.max(1.0);
-        let max_w = ((work.width as f64) * 0.30).round() as i32;
-        let max_h = ((work.height as f64) * 0.82).round() as i32;
-        let w = ((IMAGE_QA_LOGICAL_WIDTH * sf).round() as i32).min(max_w.max(220));
+        let max_w = ((work.width as f64) * 0.34).round() as i32;
+        let max_h = ((work.height as f64) * 0.85).round() as i32;
+        let w = ((logical_w * sf).round() as i32).min(max_w.max(180));
         let h = ((logical_h * sf).round() as i32).min(max_h.max(140));
-        let margin = (18.0 * sf).round() as i32;
+        let margin = (10.0 * sf).round() as i32;
 
         let (x, y) = match position {
             "top-left" => (work.x + margin, work.y + margin),
@@ -103,7 +135,14 @@ pub fn show_image_quick_access(app: &AppHandle, payload: ImageQuickAccessPayload
     };
 
     if !win.is_visible().unwrap_or(false) {
-        position_image_qa_window(&win, 1, position);
+        let (cw, ch) = compute_single_image_qa_card_size(payload.width, payload.height);
+        position_image_qa_window(
+            &win,
+            1,
+            Some(cw + IMAGE_QA_SHADOW_PAD),
+            Some(ch + IMAGE_QA_SHADOW_PAD),
+            position,
+        );
     }
 
     let _ = win.emit("image-quick-access-show", payload);
@@ -1166,8 +1205,8 @@ fn compute_quicklook_bounds(
                 (w as f64, h as f64)
             });
 
-        let chrome_w = 48.0;
-        let chrome_h = 128.0; // header (48) + footer (48) + inner padding (32)
+        let chrome_w = 32.0;
+        let chrome_h = 72.0; // compact top bar (44) + inner padding (28), no bottom footer
         let avail_img_w = (max_lw - chrome_w).max(360.0);
         let avail_img_h = (max_lh - chrome_h).max(220.0);
 
@@ -1742,7 +1781,13 @@ fn hide_image_quick_access(app: AppHandle) {
 }
 
 #[tauri::command]
-fn resize_image_quick_access_stack(app: AppHandle, state: State<AppState>, count: usize) {
+fn resize_image_quick_access_stack(
+    app: AppHandle,
+    state: State<AppState>,
+    count: usize,
+    width: Option<f64>,
+    height: Option<f64>,
+) {
     let Some(win) = app.get_webview_window("image_quick_access") else {
         return;
     };
@@ -1751,7 +1796,7 @@ fn resize_image_quick_access_stack(app: AppHandle, state: State<AppState>, count
         return;
     }
     let pos = state.db.get_settings().image_quick_access_position;
-    position_image_qa_window(&win, count, &pos);
+    position_image_qa_window(&win, count, width, height, &pos);
 }
 
 #[tauri::command]

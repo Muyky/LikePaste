@@ -92,6 +92,7 @@ import {
 import { playCopySound, playPasteSound } from './lib/sound';
 import { ClipboardCard } from './components/ClipboardCard';
 import { CompactCardItem } from './components/CompactCardItem';
+import { DEFAULT_APP_SETTINGS } from './lib/defaultSettings';
 import { ContextMenu, type TextTransformKind } from './components/ContextMenu';
 import {
   applyTextTransform,
@@ -174,47 +175,7 @@ export function App() {
   const [loadingMore, setLoadingMore] = useState(false);
 
   const [pinboards, setPinboards] = useState<Pinboard[]>([]);
-  const [settings, setSettings] = useState<AppSettings>({
-    theme: 'dark',
-    cardColorMode: 'app',
-    layoutMode: 'bottom',
-    keepOpen: false,
-    copyToastEnabled: true,
-    copyToastPosition: 'top-center',
-    smartActionEnabled: true,
-    smartActionPosition: 'bottom-right',
-    smartActionDurationMs: 4000,
-    smartActionCategories: ['academic', 'link', 'dev', 'path', 'text'],
-    soundEnabled: false,
-    shortcut: 'Alt+V',
-    pasteNextShortcut: 'Alt+Shift+V',
-    pauseShortcut: '',
-    plainTextShortcut: 'Shift+Enter',
-    quickLookShortcut: 'Space',
-    launchAtStartup: false,
-    shelfHeight: 340,
-    shelfWidthPercent: 100,
-    sideDrawerWidth: 396,
-    popoverWidth: 340,
-    popoverHeight: 420,
-    cardWidth: 252,
-    quickLookWidth: 760,
-    quickLookHeight: 520,
-    maxHistory: 500,
-    retentionDays: 0,
-    plainTextDefault: false,
-    richSnapshotEnabled: false,
-    imageQuickAccessEnabled: true,
-    imageQuickAccessPosition: 'bottom-right',
-    imageQuickAccessDurationMs: 5000,
-    noviceMode: true,
-    ocrEnabled: true,
-    sensitiveProtectEnabled: true,
-    sensitiveTtlSeconds: 60,
-    smartRules: [],
-    ignoreApps: [],
-    paused: false,
-  });
+  const [settings, setSettings] = useState<AppSettings>(() => ({ ...DEFAULT_APP_SETTINGS }));
 
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -2302,7 +2263,10 @@ export function App() {
             onScroll={handleShelfScroll}
             role="listbox"
             aria-label="剪贴板历史卡片流"
-            className="shelf-scroll relative flex-1 overflow-x-auto overflow-y-hidden px-4 pt-2 pb-2"
+            className={[
+              'shelf-scroll relative flex-1 overflow-x-auto overflow-y-hidden px-4 pt-2',
+              settings.noviceMode !== false ? 'pb-2' : 'pb-3',
+            ].join(' ')}
           >
             {items.length === 0 ? (
               <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-center text-slate-400 dark:text-slate-500">
@@ -2361,8 +2325,8 @@ export function App() {
             )}
           </main>
 
-          <footer className="flex h-[24px] shrink-0 items-center justify-between px-4 text-[10.5px] text-slate-400 dark:text-slate-500">
-            {settings.noviceMode !== false ? (
+          {settings.noviceMode !== false && (
+            <footer className="flex h-[24px] shrink-0 items-center justify-between px-4 text-[10.5px] text-slate-400 dark:text-slate-500">
               <div className="flex items-center gap-3">
                 <span>← → 选择</span>
                 <span>Enter 粘贴</span>
@@ -2372,21 +2336,11 @@ export function App() {
                 <span>Ctrl+L 切换模式</span>
                 <span className="hidden xl:inline">拖拽卡片可交换位置或归类看板</span>
               </div>
-            ) : (
-              <button
-                type="button"
-                title={`快捷键：← → 选择 · Enter 粘贴 · ${settings.plainTextShortcut || 'Shift+Enter'} 纯文本 · ${settings.quickLookShortcut || 'Space'} 预览 · Q 队列 · Ctrl+L 切换布局`}
-                className="flex h-4 w-4 items-center justify-center rounded-full border border-slate-400/40 text-[9.5px] font-semibold text-slate-400 transition-colors hover:border-blue-500 hover:text-blue-500"
-              >
-                ?
-              </button>
-            )}
-            <div>
-              {settings.noviceMode !== false
-                ? `已加载 ${items.length} 条 · DOM 仅渲染 ${visibleCards.length} 张`
-                : `${items.length} 条`}
-            </div>
-          </footer>
+              <div>
+                已加载 {items.length} 条 · DOM 仅渲染 {visibleCards.length} 张
+              </div>
+            </footer>
+          )}
         </>
       )}
 
@@ -2411,20 +2365,12 @@ export function App() {
 
           {renderVerticalCardList('drawer')}
 
-          <footer className="flex h-[24px] shrink-0 items-center justify-between border-t border-slate-900/8 px-3 text-[10px] text-slate-400 dark:border-white/10 dark:text-slate-500">
-            {settings.noviceMode !== false ? (
+          {settings.noviceMode !== false && (
+            <footer className="flex h-[24px] shrink-0 items-center justify-between border-t border-slate-900/8 px-3 text-[10px] text-slate-400 dark:border-white/10 dark:text-slate-500">
               <span>↑ ↓ 选择 · Enter 粘贴 · Ctrl+L 切换</span>
-            ) : (
-              <button
-                type="button"
-                title="↑ ↓ 选择 · Enter 粘贴 · Space 预览 · Ctrl+L 切换布局"
-                className="flex h-4 w-4 items-center justify-center rounded-full border border-slate-400/40 text-[9px] font-semibold text-slate-400 hover:border-blue-500 hover:text-blue-500"
-              >
-                ?
-              </button>
-            )}
-            <span>{items.length} 条</span>
-          </footer>
+              <span>{items.length} 条</span>
+            </footer>
+          )}
         </>
       )}
 
@@ -2495,20 +2441,12 @@ export function App() {
             />
           </div>
 
-          <footer className="flex h-[24px] shrink-0 items-center justify-between border-t border-slate-900/8 px-3.5 text-[10px] text-slate-400 dark:border-white/10 dark:text-slate-500">
-            {settings.noviceMode !== false ? (
+          {settings.noviceMode !== false && (
+            <footer className="flex h-[24px] shrink-0 items-center justify-between border-t border-slate-900/8 px-3.5 text-[10px] text-slate-400 dark:border-white/10 dark:text-slate-500">
               <span>↑ ↓ 极速切换 · Enter 粘贴 · Tab 切看板 · Space 独立大窗 · Ctrl+L 切换布局</span>
-            ) : (
-              <button
-                type="button"
-                title="↑ ↓ 切换 · Enter 粘贴 · Tab 切看板 · Space 独立大窗 · Ctrl+L 切换布局"
-                className="flex h-4 w-4 items-center justify-center rounded-full border border-slate-400/40 text-[9px] font-semibold text-slate-400 hover:border-blue-500 hover:text-blue-500"
-              >
-                ?
-              </button>
-            )}
-            <span>{items.length} 条</span>
-          </footer>
+              <span>{items.length} 条</span>
+            </footer>
+          )}
         </>
       )}
 
@@ -2541,33 +2479,39 @@ export function App() {
 
           {renderVerticalCardList('row')}
 
-          <footer className="relative flex h-[24px] shrink-0 items-center justify-between border-t border-slate-900/8 px-2.5 pr-5 text-[10px] text-slate-400 dark:border-white/10 dark:text-slate-500">
-            {settings.noviceMode !== false ? (
+          {settings.noviceMode !== false ? (
+            <footer className="relative flex h-[24px] shrink-0 items-center justify-between border-t border-slate-900/8 px-2.5 pr-5 text-[10px] text-slate-400 dark:border-white/10 dark:text-slate-500">
               <span>↑ ↓ 选择 · Enter 粘贴 · Ctrl+L 切换</span>
-            ) : (
-              <button
-                type="button"
-                title="↑ ↓ 选择 · Enter 粘贴 · Space 预览 · Ctrl+L 切换布局"
-                className="flex h-4 w-4 items-center justify-center rounded-full border border-slate-400/40 text-[9px] font-semibold text-slate-400 hover:border-blue-500 hover:text-blue-500"
+              <span>{items.length} 条</span>
+              <div
+                onMouseDown={handleStartPopoverResize}
+                title="按住拖动调整就近浮窗尺寸"
+                className="group absolute right-0 bottom-0 flex h-5 w-5 cursor-nwse-resize items-end justify-end p-1"
               >
-                ?
-              </button>
-            )}
-            <span>{items.length} 条</span>
+                <svg
+                  className="h-2.5 w-2.5 text-slate-400/70 transition-colors group-hover:text-blue-500 dark:text-slate-500 dark:group-hover:text-blue-400"
+                  viewBox="0 0 10 10"
+                  fill="none"
+                >
+                  <path d="M9 1L1 9M9 5L5 9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                </svg>
+              </div>
+            </footer>
+          ) : (
             <div
               onMouseDown={handleStartPopoverResize}
               title="按住拖动调整就近浮窗尺寸"
-              className="group absolute right-0 bottom-0 flex h-5 w-5 cursor-nwse-resize items-end justify-end p-1"
+              className="group absolute right-0 bottom-0 z-30 flex h-5 w-5 cursor-nwse-resize items-end justify-end p-1"
             >
               <svg
-                className="h-2.5 w-2.5 text-slate-400/70 transition-colors group-hover:text-blue-500 dark:text-slate-500 dark:group-hover:text-blue-400"
+                className="h-2.5 w-2.5 text-slate-400/60 transition-colors group-hover:text-blue-500 dark:text-slate-500 dark:group-hover:text-blue-400"
                 viewBox="0 0 10 10"
                 fill="none"
               >
                 <path d="M9 1L1 9M9 5L5 9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
               </svg>
             </div>
-          </footer>
+          )}
         </>
       )}
 

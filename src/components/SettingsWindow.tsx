@@ -44,6 +44,7 @@ import {
   testCopyToast,
   testSmartAction,
 } from '../lib/api';
+import { DEFAULT_APP_SETTINGS } from '../lib/defaultSettings';
 import { LAYOUT_MODE_OPTIONS } from '../lib/layouts';
 import { playCopySound } from '../lib/sound';
 import { LayoutMiniPreview } from './LayoutSwitcherMenu';
@@ -105,43 +106,7 @@ const DEFAULT_SHORTCUTS = {
 
 export const SettingsWindow: React.FC = () => {
   const [tab, setTab] = useState<TabId>('general');
-  const [draft, setDraft] = useState<AppSettings>({
-    theme: 'dark',
-    cardColorMode: 'app',
-    layoutMode: 'bottom',
-    keepOpen: false,
-    copyToastEnabled: true,
-    copyToastPosition: 'top-center',
-    smartActionEnabled: true,
-    smartActionPosition: 'bottom-right',
-    smartActionDurationMs: 4000,
-    smartActionCategories: ['academic', 'link', 'dev', 'path', 'text'],
-    soundEnabled: false,
-    ...DEFAULT_SHORTCUTS,
-    launchAtStartup: false,
-    shelfHeight: 340,
-    shelfWidthPercent: 100,
-    sideDrawerWidth: 396,
-    popoverWidth: 340,
-    popoverHeight: 420,
-    cardWidth: 252,
-    quickLookWidth: 760,
-    quickLookHeight: 520,
-    maxHistory: 500,
-    retentionDays: 0,
-    plainTextDefault: false,
-    richSnapshotEnabled: false,
-    imageQuickAccessEnabled: true,
-    imageQuickAccessPosition: 'bottom-right',
-    imageQuickAccessDurationMs: 5000,
-    noviceMode: true,
-    ocrEnabled: true,
-    sensitiveProtectEnabled: true,
-    sensitiveTtlSeconds: 60,
-    smartRules: [],
-    ignoreApps: ['1password.exe', 'bitwarden.exe', 'keepass.exe', 'keepassxc.exe'],
-    paused: false,
-  });
+  const [draft, setDraft] = useState<AppSettings>(() => ({ ...DEFAULT_APP_SETTINGS }));
   const [newIgnoreInput, setNewIgnoreInput] = useState('');
   const [runningApps, setRunningApps] = useState<RunningAppInfo[]>([]);
   const [runningLoading, setRunningLoading] = useState(false);

@@ -1,16 +1,35 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import ReactDOM from 'react-dom/client';
-import App from './App';
-import { CopyToastView } from './components/CopyToastView';
-import { ImageQuickAccessWindow } from './components/ImageQuickAccessWindow';
-import { PasteStackWindow } from './components/PasteStackWindow';
-import { PinImageWindow } from './components/PinImageWindow';
-import { QuickLookWindow } from './components/QuickLookWindow';
-import { ScratchpadWindow } from './components/ScratchpadWindow';
-import { SettingsWindow } from './components/SettingsWindow';
-import { SmartActionWindow } from './components/SmartActionWindow';
 import 'katex/dist/katex.min.css';
 import './index.css';
+
+const App = lazy(() => import('./App'));
+const QuickLookWindow = lazy(() =>
+  import('./components/QuickLookWindow').then((m) => ({ default: m.QuickLookWindow }))
+);
+const SettingsWindow = lazy(() =>
+  import('./components/SettingsWindow').then((m) => ({ default: m.SettingsWindow }))
+);
+const PasteStackWindow = lazy(() =>
+  import('./components/PasteStackWindow').then((m) => ({ default: m.PasteStackWindow }))
+);
+const ScratchpadWindow = lazy(() =>
+  import('./components/ScratchpadWindow').then((m) => ({ default: m.ScratchpadWindow }))
+);
+const SmartActionWindow = lazy(() =>
+  import('./components/SmartActionWindow').then((m) => ({ default: m.SmartActionWindow }))
+);
+const ImageQuickAccessWindow = lazy(() =>
+  import('./components/ImageQuickAccessWindow').then((m) => ({
+    default: m.ImageQuickAccessWindow,
+  }))
+);
+const PinImageWindow = lazy(() =>
+  import('./components/PinImageWindow').then((m) => ({ default: m.PinImageWindow }))
+);
+const CopyToastView = lazy(() =>
+  import('./components/CopyToastView').then((m) => ({ default: m.CopyToastView }))
+);
 
 const params = new URLSearchParams(window.location.search);
 const view = params.get('view');
@@ -29,6 +48,8 @@ function RootView() {
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <React.StrictMode>
-    <RootView />
+    <Suspense fallback={null}>
+      <RootView />
+    </Suspense>
   </React.StrictMode>
 );

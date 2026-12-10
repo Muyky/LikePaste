@@ -22,6 +22,29 @@ interface StackCard extends ImageQuickAccessPayload {
 const RING_R = 9;
 const RING_C = 2 * Math.PI * RING_R;
 
+const CARD_GAP = 12;
+const SHADOW_PAD = 32; // 16px transparent margin on each side so soft outer shadow never clips
+
+function computeCardDisplaySize(imgW: number, imgH: number): { w: number; h: number } {
+  if (!imgW || !imgH) return { w: 240, h: 152 };
+  const maxW = 300;
+  const maxH = 240;
+  const minW = 156;
+  const minH = 108;
+  const fit = Math.min(maxW / imgW, maxH / imgH, 1);
+  let w = imgW * fit;
+  let h = imgH * fit;
+  if (w < minW && h < minH) {
+    const up = Math.min(Math.max(minW / w, minH / h), Math.min(maxW / w, maxH / h));
+    w *= up;
+    h *= up;
+  }
+  return {
+    w: Math.round(Math.max(minW, Math.min(maxW, w))),
+    h: Math.round(Math.max(minH, Math.min(maxH, h))),
+  };
+}
+
 interface QuickAccessCardProps {
   card: StackCard;
   onDismiss: (uid: string) => void;
@@ -125,23 +148,26 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
     }
   };
 
+  const cardSize = computeCardDisplaySize(card.width, card.height);
+
   return (
     <div
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       style={{
-        height: 158,
+        width: cardSize.w,
+        height: cardSize.h,
         transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
       }}
       className={[
-        'group relative flex w-full shrink-0 flex-col overflow-hidden rounded-2xl border border-white/15 bg-zinc-950/88 shadow-[0_14px_38px_rgba(0,0,0,0.5)] ring-1 ring-inset ring-white/10 backdrop-blur-2xl transition-all duration-250',
+        'group relative flex shrink-0 flex-col overflow-hidden rounded-2xl bg-zinc-950/92 shadow-[0_14px_34px_rgba(0,0,0,0.46),0_2px_8px_rgba(0,0,0,0.28)] ring-1 ring-inset ring-white/18 backdrop-blur-2xl transition-all duration-250',
         card.closing
           ? 'translate-x-5 scale-95 opacity-0'
           : 'translate-x-0 scale-100 opacity-100',
-        draggingOut ? 'ring-2 ring-blue-400/80' : '',
+        draggingOut ? 'ring-2 ring-sky-400/85' : '',
       ].join(' ')}
     >
-      {/* Draggable / Clickable Full-Bleed Thumbnail Area */}
+      {/* Draggable / Clickable Full-Bleed Image Surface */}
       <div
         onPointerDown={handleThumbPointerDown}
         onPointerMove={handleThumbPointerMove}
@@ -150,16 +176,16 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
           pointerDownRef.current = null;
         }}
         title="按住拖出直接粘贴到外部软件 · 单击预览"
-        className="relative flex min-h-0 flex-1 cursor-grab items-center justify-center overflow-hidden p-2.5 pb-3 active:cursor-grabbing"
+        className="relative flex h-full w-full cursor-grab items-center justify-center overflow-hidden active:cursor-grabbing"
       >
         <img
           src={resolveImageSrc(card.imagePath)}
           alt="剪贴板图片"
           draggable={false}
-          className="max-h-full max-w-full rounded-xl object-contain shadow-lg transition-transform duration-200 group-hover:scale-[1.02]"
+          className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.02]"
         />
         {/* Subtle bottom vignette to anchor floating glass dock */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/65 via-black/20 to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/62 via-black/18 to-transparent" />
       </div>
 
       {/* Circular Countdown Ring around Top-Right Close Button */}
@@ -262,14 +288,17 @@ export const ImageQuickAccessWindow: React.FC = () => {
     document.documentElement.classList.toggle('dark', isDark);
   }, [theme]);
 
-  // Keep native window height tightly synced to active card count (stack grows upward from bottom-right)
+  // Keep native window tightly sized to exact aspect-ratio card stack + soft shadow margin
   useEffect(() => {
     if (cards.length === 0) {
       void hideImageQuickAccess();
     } else {
-      void resizeImageQuickAccessStack(cards.length);
+      const sizes = cards.map((c) => computeCardDisplaySize(c.width, c.height));
+      const maxW = Math.max(...sizes.map((s) => s.w));
+      const sumH = sizes.reduce((acc, s) => acc + s.h, 0) + Math.max(0, sizes.length - 1) * CARD_GAP;
+      void resizeImageQuickAccessStack(cards.length, maxW + SHADOW_PAD, sumH + SHADOW_PAD);
     }
-  }, [cards.length]);
+  }, [cards]);
 
   useEffect(() => {
     let unlisten: (() => void) | null = null;
@@ -364,7 +393,7 @@ export const ImageQuickAccessWindow: React.FC = () => {
   if (cards.length === 0) return null;
 
   return (
-    <div className="flex h-screen w-screen flex-col justify-end gap-2.5 bg-transparent p-1.5 select-none">
+    <div className="flex h-screen w-screen flex-col items-end justify-end gap-3 bg-transparent p-4 select-none">
       {cards.map((card) => (
         <QuickAccessCard
           key={card.uid}

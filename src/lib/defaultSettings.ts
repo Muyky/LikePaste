@@ -1,0 +1,47 @@
+import type { AppSettings } from '../types';
+
+/**
+ * Single source of truth for default AppSettings across all frontend windows.
+ * Keeps App, SettingsWindow, and mockData strictly in sync with Rust AppSettings::default().
+ */
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  theme: 'system',
+  cardColorMode: 'app',
+  layoutMode: 'bottom',
+  keepOpen: false,
+  copyToastEnabled: true,
+  copyToastPosition: 'top-center',
+  smartActionEnabled: true,
+  smartActionPosition: 'bottom-right',
+  smartActionDurationMs: 4000,
+  smartActionCategories: ['academic', 'link', 'dev', 'path', 'text'],
+  soundEnabled: false,
+  shortcut: 'Alt+V',
+  pasteNextShortcut: 'Alt+Shift+V',
+  pauseShortcut: '',
+  plainTextShortcut: 'Shift+Enter',
+  quickLookShortcut: 'Space',
+  launchAtStartup: false,
+  shelfHeight: 340,
+  shelfWidthPercent: 100,
+  sideDrawerWidth: 396,
+  popoverWidth: 340,
+  popoverHeight: 420,
+  cardWidth: 252,
+  quickLookWidth: 760,
+  quickLookHeight: 520,
+  maxHistory: 500,
+  retentionDays: 0,
+  plainTextDefault: false,
+  richSnapshotEnabled: false,
+  imageQuickAccessEnabled: true,
+  imageQuickAccessPosition: 'bottom-right',
+  imageQuickAccessDurationMs: 5000,
+  noviceMode: true,
+  ocrEnabled: true,
+  sensitiveProtectEnabled: true,
+  sensitiveTtlSeconds: 60,
+  smartRules: [],
+  ignoreApps: ['1password.exe', 'bitwarden.exe', 'keepass.exe', 'keepassxc.exe'],
+  paused: false,
+};

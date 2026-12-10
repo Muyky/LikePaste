@@ -399,51 +399,68 @@ export const QuickLookWindow: React.FC = () => {
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white/92 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/92">
-      {/* Draggable Titlebar */}
+      {/* Compact Unified Top Bar (all actions consolidated here — no bottom footer!) */}
       <div
         data-tauri-drag-region
-        className="flex h-12 shrink-0 cursor-move items-center justify-between gap-2 border-b border-slate-900/8 px-3.5 dark:border-white/10"
+        className="flex h-11 shrink-0 cursor-move items-center justify-between gap-2 border-b border-slate-900/8 px-3 dark:border-white/10"
       >
         <div className="pointer-events-none flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
           {item.sourceIcon ? (
             <img
               src={resolveImageSrc(item.sourceIcon)}
               alt={item.sourceApp}
-              className="h-5 w-5 shrink-0 rounded object-contain"
+              className="h-4.5 w-4.5 shrink-0 rounded object-contain"
             />
           ) : (
             <span
               style={{ backgroundColor: item.sourceColor }}
-              className="h-3 w-3 shrink-0 rounded-full"
+              className="h-2.5 w-2.5 shrink-0 rounded-full"
             />
           )}
-          <span className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100">
+          <span className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
             {item.sourceApp}
           </span>
-          <span className="shrink-0 rounded-md bg-slate-900/6 px-2 py-0.5 text-[11px] text-slate-500 dark:bg-white/10 dark:text-slate-300">
+          <span className="shrink-0 rounded-md bg-slate-900/5 px-1.5 py-0.5 text-[10.5px] text-slate-500 dark:bg-white/8 dark:text-slate-300">
             {isImage ? item.previewTitle || 'PNG' : `${isEditableText ? draftText.length : item.charCount} 字`}
           </span>
-          {isEditableText && !mdMode && (noviceMode || saveState !== 'idle') && (
+          {isEditableText && !mdMode && saveState !== 'idle' && (
             <span
               className={[
-                'inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-medium transition-colors',
+                'inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium transition-colors',
                 saveState === 'saved'
                   ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
-                  : saveState === 'saving'
-                    ? 'bg-blue-500/12 text-blue-600 dark:text-blue-400'
-                    : 'bg-slate-900/5 text-slate-400 dark:bg-white/8 dark:text-slate-400',
+                  : 'bg-blue-500/12 text-blue-600 dark:text-blue-400',
               ].join(' ')}
             >
-              {saveState === 'saved' && <Check className="h-3 w-3" />}
-              {saveState === 'saving'
-                ? '保存中...'
-                : saveState === 'saved'
-                  ? '已保存'
-                  : '实时编辑'}
+              {saveState === 'saved' && <Check className="h-2.5 w-2.5" />}
+              {saveState === 'saving' ? '保存中' : '已保存'}
             </span>
           )}
         </div>
+
         <div className="flex shrink-0 items-center gap-1">
+          {/* Prev / Next Navigation Pill */}
+          <div className="flex items-center gap-0.5 rounded-lg bg-slate-900/5 p-0.5 dark:bg-white/8">
+            <button
+              type="button"
+              title="上一条 (←)"
+              onClick={() => void navigateQuickLook(-1)}
+              className="rounded-md p-1 text-slate-500 transition-colors hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/15 dark:hover:text-white"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              title="下一条 (→)"
+              onClick={() => void navigateQuickLook(1)}
+              className="rounded-md p-1 text-slate-500 transition-colors hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/15 dark:hover:text-white"
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="mx-0.5 h-3.5 w-px bg-slate-900/10 dark:bg-white/12" />
+
           {!isImage && item.contentType !== 'files' && (
             <button
               type="button"
@@ -451,7 +468,7 @@ export const QuickLookWindow: React.FC = () => {
               onClick={() => setQrOpen(true)}
               className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-900/6 hover:text-blue-500 dark:text-slate-400 dark:hover:bg-white/10"
             >
-              <QrCode className="h-4 w-4" />
+              <QrCode className="h-3.5 w-3.5" />
             </button>
           )}
           {(item.contentType === 'text' || item.contentType === 'code') && (
@@ -467,7 +484,7 @@ export const QuickLookWindow: React.FC = () => {
               ].join(' ')}
             >
               <Code2 className="h-3.5 w-3.5" />
-              {noviceMode && (mdMode ? 'MD / LaTeX' : '实时编辑')}
+              {noviceMode && (mdMode ? 'MD' : '编辑')}
             </button>
           )}
           {isImage && (
@@ -476,7 +493,7 @@ export const QuickLookWindow: React.FC = () => {
                 type="button"
                 title="悬浮贴图置顶到屏幕 (Pin)"
                 onClick={() => void openPinImageWindow(item.id)}
-                className="flex items-center gap-1 rounded-lg bg-blue-500/12 px-2 py-1 text-[11px] font-medium text-blue-600 transition-colors hover:bg-blue-500/20 dark:text-blue-400"
+                className="flex items-center gap-1 rounded-lg bg-blue-500/10 px-2 py-1 text-[11px] font-medium text-blue-600 transition-colors hover:bg-blue-500/20 dark:text-blue-400"
               >
                 <Pin className="h-3.5 w-3.5" />
                 {noviceMode && '贴图'}
@@ -496,11 +513,11 @@ export const QuickLookWindow: React.FC = () => {
                   'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
                   imageEditMode
                     ? 'bg-fuchsia-500 text-white shadow-xs'
-                    : 'bg-fuchsia-500/12 text-fuchsia-600 hover:bg-fuchsia-500/20 dark:text-fuchsia-400',
+                    : 'bg-fuchsia-500/10 text-fuchsia-600 hover:bg-fuchsia-500/20 dark:text-fuchsia-400',
                 ].join(' ')}
               >
                 <Pencil className="h-3.5 w-3.5" />
-                {noviceMode && (imageEditMode ? '退出编辑' : '编辑')}
+                {noviceMode && (imageEditMode ? '完成' : '编辑')}
               </button>
               <button
                 type="button"
@@ -511,11 +528,11 @@ export const QuickLookWindow: React.FC = () => {
                   'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50',
                   extractOpen
                     ? 'bg-violet-500 text-white shadow-xs'
-                    : 'bg-violet-500/12 text-violet-600 hover:bg-violet-500/20 dark:text-violet-400',
+                    : 'bg-violet-500/10 text-violet-600 hover:bg-violet-500/20 dark:text-violet-400',
                 ].join(' ')}
               >
                 <ScanText className="h-3.5 w-3.5" />
-                {noviceMode && (ocrLoading ? '提取中...' : '文字提取')}
+                {noviceMode && (ocrLoading ? '提取中' : '提字')}
               </button>
             </>
           )}
@@ -526,16 +543,50 @@ export const QuickLookWindow: React.FC = () => {
               onClick={() => setRevealSensitive((v) => !v)}
               className="rounded-lg p-1.5 text-amber-500 hover:bg-amber-500/12"
             >
-              {revealSensitive ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              {revealSensitive ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+            </button>
+          )}
+
+          <div className="mx-0.5 h-3.5 w-px bg-slate-900/10 dark:bg-white/12" />
+
+          {!isImage && (
+            <button
+              type="button"
+              title="纯文本粘贴 (Shift+Enter)"
+              onClick={() =>
+                void (async () => {
+                  const latest = isEditableText ? await flushSave(item, draftText) : item;
+                  await pasteItem(latest, true, true);
+                })()
+              }
+              className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-900/6 dark:text-slate-300 dark:hover:bg-white/10"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              {noviceMode && '纯文本'}
             </button>
           )}
           <button
             type="button"
-            title="关闭预览 (Esc)"
+            title="立即粘贴 (Enter)"
+            onClick={() =>
+              void (async () => {
+                const latest = isEditableText ? await flushSave(item, draftText) : item;
+                await pasteItem(latest, false, true);
+              })()
+            }
+            className="flex items-center gap-1 rounded-lg bg-blue-500 px-2.5 py-1 text-[11px] font-semibold text-white shadow-xs transition-colors hover:bg-blue-600"
+          >
+            <ClipboardCopy className="h-3.5 w-3.5" />
+            {noviceMode && '粘贴'}
+          </button>
+
+          <button
+            type="button"
+            title="关闭预览 (Esc / Space)"
             onClick={() => void closeQuickLook()}
             className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-900/6 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
           >
-            <X className="h-4 w-4" />
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
@@ -732,75 +783,6 @@ export const QuickLookWindow: React.FC = () => {
         title="手机扫码获取内容"
         onClose={() => setQrOpen(false)}
       />
-
-      {/* Footer Actions */}
-      <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-t border-slate-900/8 px-3.5 dark:border-white/10">
-        <div className="flex min-w-0 items-center gap-2 overflow-hidden">
-          <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-slate-900/5 p-0.5 dark:bg-white/8">
-            <button
-              type="button"
-              title="上一条 (←)"
-              onClick={() => void navigateQuickLook(-1)}
-              className="rounded-md p-1 text-slate-500 transition-colors hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/15 dark:hover:text-white"
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              title="下一条 (→)"
-              onClick={() => void navigateQuickLook(1)}
-              className="rounded-md p-1 text-slate-500 transition-colors hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/15 dark:hover:text-white"
-            >
-              <ChevronRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-          {noviceMode ? (
-            <span className="truncate text-[11px] text-slate-400 dark:text-slate-500">
-              ← → 切换 · Ctrl+S 保存 · Ctrl+Enter 粘贴 · Esc 退出
-            </span>
-          ) : (
-            <button
-              type="button"
-              title="← → 切换条目 · Ctrl+S 保存编辑 · Enter / Ctrl+Enter 粘贴 · Shift+Enter 纯文本 · Esc / Space 关闭"
-              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-slate-400/35 text-[10px] font-semibold text-slate-400 hover:border-blue-500 hover:text-blue-500"
-            >
-              ?
-            </button>
-          )}
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {!isImage && (
-            <button
-              type="button"
-              title="纯文本粘贴 (Shift+Enter)"
-              onClick={() =>
-                void (async () => {
-                  const latest = isEditableText ? await flushSave(item, draftText) : item;
-                  await pasteItem(latest, true, true);
-                })()
-              }
-              className="flex items-center gap-1.5 rounded-lg border border-slate-900/10 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-900/5 dark:border-white/12 dark:text-slate-200 dark:hover:bg-white/10"
-            >
-              <FileText className="h-3.5 w-3.5" />
-              {noviceMode && '纯文本粘贴 (Shift+Enter)'}
-            </button>
-          )}
-          <button
-            type="button"
-            title="立即粘贴 (Enter)"
-            onClick={() =>
-              void (async () => {
-                const latest = isEditableText ? await flushSave(item, draftText) : item;
-                await pasteItem(latest, false, true);
-              })()
-            }
-            className="flex items-center gap-1.5 rounded-lg bg-blue-500 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-600"
-          >
-            <ClipboardCopy className="h-3.5 w-3.5" />
-            {noviceMode && '立即粘贴 (Enter)'}
-          </button>
-        </div>
-      </div>
     </div>
   );
 };

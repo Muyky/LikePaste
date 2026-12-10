@@ -739,3 +739,29 @@ pub fn detect_smart_action(text: &str, settings: &AppSettings) -> Option<SmartAc
 
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turkish_dotted_i_does_not_panic_in_arxiv_or_pmid() {
+        let text_arxiv = "İstanbul İİİ arXiv:2401.12345v2 paper";
+        assert_eq!(extract_arxiv_id(text_arxiv).as_deref(), Some("2401.12345v2"));
+
+        let text_pmid = "İİİ PMID: 38123456";
+        assert_eq!(extract_pmid(text_pmid).as_deref(), Some("38123456"));
+    }
+
+    #[test]
+    fn detects_doi_and_url() {
+        let settings = AppSettings::default();
+        let doi_res = detect_smart_action("10.1038/s41586-021-03819-2", &settings);
+        assert!(doi_res.is_some());
+        assert_eq!(doi_res.unwrap().category, "doi");
+
+        let url_res = detect_smart_action("https://example.com/docs", &settings);
+        assert!(url_res.is_some());
+        assert_eq!(url_res.unwrap().category, "url");
+    }
+}
