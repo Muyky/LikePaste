@@ -423,9 +423,18 @@ fn show_shelf_on_active_monitor(app: &AppHandle) {
         .unwrap_or_default();
     let target_bounds = platform::get_cursor_monitor_work_area()
         .map(|work| compute_main_geometry(&work, &settings));
-    apply_shelf_geometry(app, &settings);
     if let Some(window) = app.get_webview_window("main") {
+        // Cloak at DWM level before show() so WebView2 settles cross-DPI & paints the fresh frame invisibly
+        #[cfg(target_os = "windows")]
+        let hwnd_raw_opt = window.hwnd().ok().map(|h| h.0 as isize);
+        #[cfg(target_os = "windows")]
+        if let Some(hwnd_raw) = hwnd_raw_opt {
+            platform::set_window_cloaked(hwnd_raw, true);
+        }
+
+        apply_shelf_geometry(app, &settings);
         let _ = window.show();
+
         // Only re-apply if cross-DPI WM_DPICHANGED shifted actual window bounds away from target
         if let Some((tx, ty, tw, th, _)) = target_bounds {
             let needs_reapply = match (window.outer_position(), window.outer_size()) {
@@ -443,6 +452,25 @@ fn show_shelf_on_active_monitor(app: &AppHandle) {
         }
         let _ = window.set_focus();
         let _ = app.emit("shelf-shown", &settings);
+
+        // Safety fallback: always uncloak within 140ms even if frontend fails to invoke reveal_main_shelf
+        #[cfg(target_os = "windows")]
+        if let Some(hwnd_raw) = hwnd_raw_opt {
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(140));
+                platform::set_window_cloaked(hwnd_raw, false);
+            });
+        }
+    }
+}
+
+#[tauri::command]
+fn reveal_main_shelf(app: AppHandle) {
+    #[cfg(target_os = "windows")]
+    if let Some(window) = app.get_webview_window("main") {
+        if let Ok(hwnd) = window.hwnd() {
+            platform::set_window_cloaked(hwnd.0 as isize, false);
+        }
     }
 }
 
@@ -1616,9 +1644,9 @@ fn stack_paste_merged(app: AppHandle, state: State<AppState>) -> Result<usize, S
 }
 
 #[tauri::command]
-fn run_item_ocr(
+async fn run_item_ocr(
     app: AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     id: i64,
 ) -> Result<ClipboardItem, String> {
     let item = state
@@ -1628,7 +1656,12 @@ fn run_item_ocr(
     if item.content_type != ContentType::Image {
         return Err("仅支持对图片执行 OCR 文字识别".to_string());
     }
-    let res = ocr::recognize_image_with_layout(Path::new(&item.text_content))?;
+    let path_buf = PathBuf::from(&item.text_content);
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        ocr::recognize_image_with_layout(&path_buf)
+    })
+    .await
+    .map_err(|e| format!("OCR 后台任务异常: {e}"))??;
     let updated = state
         .db
         .update_item_ocr_result(id, res.text, Some(&res.layout))?;
@@ -1637,9 +1670,9 @@ fn run_item_ocr(
 }
 
 #[tauri::command]
-fn ensure_item_ocr_layout(
+async fn ensure_item_ocr_layout(
     app: AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     id: i64,
 ) -> Result<ClipboardItem, String> {
     let item = state
@@ -1657,7 +1690,12 @@ fn ensure_item_ocr_layout(
     if has_layout {
         return Ok(item);
     }
-    let res = ocr::recognize_image_with_layout(Path::new(&item.text_content))?;
+    let path_buf = PathBuf::from(&item.text_content);
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        ocr::recognize_image_with_layout(&path_buf)
+    })
+    .await
+    .map_err(|e| format!("OCR 后台任务异常: {e}"))??;
     let updated = state
         .db
         .update_item_ocr_result(id, res.text, Some(&res.layout))?;
@@ -2669,6 +2707,7 @@ pub fn run() {
             run_history_cleanup,
             get_storage_info,
             hide_shelf,
+            reveal_main_shelf,
         ])
         .run(tauri::generate_context!())
         .expect("error while running LikePaste");

@@ -51,6 +51,7 @@ import {
   resizeSideWidth,
   resizePopoverSize,
   revealInExplorer,
+  revealMainShelf,
   runItemOcr,
   saveSettings,
   setDraggingItem,
@@ -581,13 +582,15 @@ export function App() {
         } else {
           void getSettings().then(setSettings).catch(() => {});
         }
-        // Wait 2 animation frames so WebView2 settles cross-DPI / viewport resize while still transparent (zero flash!)
+        // Render fresh layout immediately while window is DWM-cloaked (invisible),
+        // then uncloak after 2 frames once WebView2 finishes cross-DPI rasterization (zero flash!)
+        setPanelVisible(true);
         showRaf1 = window.requestAnimationFrame(() => {
           showRaf1 = null;
           showRaf2 = window.requestAnimationFrame(() => {
             showRaf2 = null;
-            setPanelVisible(true);
             setAnimNonce((n) => n + 1);
+            void revealMainShelf();
           });
         });
         // Defer DB refresh until after the entrance animation finishes so frames stay 60/120fps

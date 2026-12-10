@@ -50,12 +50,16 @@ pub struct ClipboardItem {
     pub source_icon: Option<String>,
     pub char_count: usize,
     pub content_hash: String,
+    #[serde(default)]
     pub is_favorite: bool,
+    #[serde(default)]
     pub is_sensitive: bool,
+    #[serde(default)]
     pub has_rich_snapshot: bool,
     pub expires_at: Option<i64>,
     pub created_at: i64,
     pub updated_at: i64,
+    #[serde(default)]
     pub pinboard_ids: Vec<i64>,
 }
 

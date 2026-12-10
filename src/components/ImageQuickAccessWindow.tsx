@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Download, Pin, X } from 'lucide-react';
+import { Check, Download, Eye, Pin, X } from 'lucide-react';
 import {
   getSettings,
   hideImageQuickAccess,
@@ -134,14 +134,14 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
         transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
       }}
       className={[
-        'group relative flex w-full shrink-0 flex-col overflow-hidden rounded-2xl border border-white/18 bg-zinc-950/90 shadow-2xl backdrop-blur-2xl transition-all duration-250',
+        'group relative flex w-full shrink-0 flex-col overflow-hidden rounded-2xl border border-white/15 bg-zinc-950/88 shadow-[0_14px_38px_rgba(0,0,0,0.5)] ring-1 ring-inset ring-white/10 backdrop-blur-2xl transition-all duration-250',
         card.closing
           ? 'translate-x-5 scale-95 opacity-0'
           : 'translate-x-0 scale-100 opacity-100',
         draggingOut ? 'ring-2 ring-blue-400/80' : '',
       ].join(' ')}
     >
-      {/* Draggable / Clickable Thumbnail Area */}
+      {/* Draggable / Clickable Full-Bleed Thumbnail Area */}
       <div
         onPointerDown={handleThumbPointerDown}
         onPointerMove={handleThumbPointerMove}
@@ -150,14 +150,16 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
           pointerDownRef.current = null;
         }}
         title="按住拖出直接粘贴到外部软件 · 单击预览"
-        className="relative flex min-h-0 flex-1 cursor-grab items-center justify-center overflow-hidden px-2.5 pt-2 pb-10 active:cursor-grabbing"
+        className="relative flex min-h-0 flex-1 cursor-grab items-center justify-center overflow-hidden p-2.5 pb-3 active:cursor-grabbing"
       >
         <img
           src={resolveImageSrc(card.imagePath)}
           alt="剪贴板图片"
           draggable={false}
-          className="max-h-full max-w-full rounded-lg object-contain shadow-md transition-transform duration-200 group-hover:scale-[1.02]"
+          className="max-h-full max-w-full rounded-xl object-contain shadow-lg transition-transform duration-200 group-hover:scale-[1.02]"
         />
+        {/* Subtle bottom vignette to anchor floating glass dock */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/65 via-black/20 to-transparent" />
       </div>
 
       {/* Circular Countdown Ring around Top-Right Close Button */}
@@ -205,25 +207,33 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
         </div>
       )}
 
-      {/* CleanShot-style Minimal Icon-Only Floating Bar: Pin / Save */}
-      <div className="pointer-events-none absolute right-2 bottom-2 left-2 flex justify-center">
-        <div className="pointer-events-auto flex items-center gap-1.5 rounded-xl border border-white/12 bg-zinc-900/84 px-2 py-1 shadow-lg backdrop-blur-xl">
+      {/* Sleek Frosted Glass Floating Dock: Preview / Pin / Save */}
+      <div className="pointer-events-none absolute right-2 bottom-2.5 left-2 flex justify-center">
+        <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-white/16 bg-zinc-900/72 px-1.5 py-1 shadow-[0_8px_24px_rgba(0,0,0,0.48)] ring-1 ring-inset ring-white/10 backdrop-blur-2xl transition-all duration-200 group-hover:border-white/25 group-hover:bg-zinc-900/86">
+          <button
+            type="button"
+            onClick={() => onPreview(card)}
+            title="预览与编辑 (Space)"
+            aria-label="预览"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-white/85 transition-all hover:scale-105 hover:bg-white/18 hover:text-white"
+          >
+            <Eye className="h-3.5 w-3.5" />
+          </button>
           <button
             type="button"
             onClick={() => onPin(card)}
             title="悬浮贴图置顶到屏幕"
             aria-label="悬浮贴图"
-            className="flex h-7 w-9 items-center justify-center rounded-lg text-blue-400 transition-colors hover:bg-white/15 hover:text-blue-300"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-sky-400 transition-all hover:scale-105 hover:bg-sky-500/20 hover:text-sky-300"
           >
             <Pin className="h-3.5 w-3.5" />
           </button>
-          <div className="h-3.5 w-px bg-white/12" />
           <button
             type="button"
             onClick={() => onSave(card)}
             title="另存为 PNG 到桌面"
             aria-label="保存 PNG"
-            className="flex h-7 w-9 items-center justify-center rounded-lg text-emerald-400 transition-colors hover:bg-white/15 hover:text-emerald-300"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-emerald-400 transition-all hover:scale-105 hover:bg-emerald-500/20 hover:text-emerald-300"
           >
             <Download className="h-3.5 w-3.5" />
           </button>

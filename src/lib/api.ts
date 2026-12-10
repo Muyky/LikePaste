@@ -550,6 +550,12 @@ export async function hideShelf(): Promise<void> {
   }
 }
 
+export async function revealMainShelf(): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('reveal_main_shelf');
+  }
+}
+
 export async function openQuickLook(item: ClipboardItem): Promise<void> {
   if (isTauriRuntime()) {
     return invoke('open_quicklook', { item });

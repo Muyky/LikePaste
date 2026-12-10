@@ -62,7 +62,7 @@ pub mod platform {
     use windows::core::PWSTR;
     use windows::Win32::Foundation::{BOOL, GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, POINT};
     use windows::Win32::Graphics::Dwm::{
-        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
+        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CLOAK, DWMWA_COLOR_NONE,
         DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
     };
     use windows::Win32::Graphics::Gdi::{
@@ -153,6 +153,21 @@ pub mod platform {
     }
 
     /// Removes Windows 11 DWM 1px white border artifacts on frameless transparent windows.
+    /// Cloak/uncloak a window at the DWM compositor level so cross-DPI resize & WebView2
+    /// first-frame rasterization happen completely invisibly (zero flash / zero stale frame).
+    pub fn set_window_cloaked(hwnd_raw: isize, cloaked: bool) {
+        unsafe {
+            let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+            let val: u32 = if cloaked { 1 } else { 0 };
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAK,
+                &val as *const u32 as *const core::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+
     pub fn remove_window_border_artifacts(hwnd_raw: isize, round_corners: bool) {
         unsafe {
             let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
@@ -1295,6 +1310,7 @@ pub mod platform {
     pub fn show_window_no_activate(_hwnd_raw: isize) {}
     pub fn hide_window_direct(_hwnd_raw: isize) {}
     pub fn get_cursor_position() -> Option<(i32, i32)> { None }
+    pub fn set_window_cloaked(_hwnd_raw: isize, _cloaked: bool) {}
     pub fn remove_window_border_artifacts(_hwnd_raw: isize, _round_corners: bool) {}
     pub fn is_launch_at_startup_enabled() -> bool { false }
     pub fn set_launch_at_startup(_enabled: bool) -> Result<(), String> { Ok(()) }
