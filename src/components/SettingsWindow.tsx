@@ -4,6 +4,7 @@ import {
   AppWindow,
   BarChart3,
   Bell,
+  BookOpen,
   Check,
   Download,
   Keyboard,
@@ -50,6 +51,7 @@ import { playCopySound } from '../lib/sound';
 import { LayoutMiniPreview } from './LayoutSwitcherMenu';
 import { ShortcutInput } from './ShortcutInput';
 import { StatsContent } from './StatsModal';
+import { UserGuidePanel } from './UserGuidePanel';
 import type {
   AppSettings,
   ContentType,
@@ -61,7 +63,26 @@ import type {
   ThemeMode,
 } from '../types';
 
-type TabId = 'general' | 'layout' | 'rules' | 'shortcuts' | 'privacy' | 'stats';
+type TabId =
+  | 'general'
+  | 'overlays'
+  | 'layout'
+  | 'rules'
+  | 'shortcuts'
+  | 'privacy'
+  | 'stats'
+  | 'guide';
+
+const TAB_META: Record<TabId, { title: string; subtitle: string }> = {
+  general: { title: '通用与外观', subtitle: '主题配色、启动交互、新手引导与格式回放偏好' },
+  overlays: { title: '悬浮窗与提醒', subtitle: '统一配置智能动作、图片快捷浮窗与复制轻提示的位置与时长' },
+  layout: { title: '窗口与尺寸', subtitle: '切换 6 种界面形态并微调面板、卡片与预览窗口尺寸' },
+  rules: { title: '智能规则', subtitle: '按来源应用或关键词自动归类看板、净化链接与设置脱敏' },
+  shortcuts: { title: '快捷键', subtitle: '自定义全局呼出、粘贴栈与面板操作热键' },
+  privacy: { title: '隐私与存储', subtitle: '忽略敏感应用、自动清理策略与完整数据导出 / 导入备份' },
+  stats: { title: '数据统计', subtitle: '本地离线剪贴板使用习惯与类型分布概览' },
+  guide: { title: '使用指南', subtitle: '核心功能亮点、快捷键速查与进阶使用技巧' },
+};
 
 const SIZE_PRESETS = [
   {
@@ -271,38 +292,70 @@ export const SettingsWindow: React.FC = () => {
         </button>
       </header>
 
-      {/* Segmented Navigation Tabs */}
-      <div className="shelf-scroll flex shrink-0 items-center gap-1 overflow-x-auto border-b border-slate-900/8 px-4 py-2.5 dark:border-white/10">
-        {(
-          [
-            { id: 'general', label: '通用与外观', Icon: Sliders },
-            { id: 'layout', label: '窗口与尺寸', Icon: Maximize2 },
-            { id: 'rules', label: '智能规则', Icon: Sparkles },
-            { id: 'shortcuts', label: '快捷键', Icon: Keyboard },
-            { id: 'privacy', label: '隐私与存储', Icon: Shield },
-            { id: 'stats', label: '数据统计', Icon: BarChart3 },
-          ] as const
-        ).map(({ id, label, Icon }) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setTab(id)}
-            className={[
-              'flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors',
-              tab === id
-                ? 'bg-blue-500 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-900/6 dark:text-slate-300 dark:hover:bg-white/10',
-            ].join(' ')}
-          >
-            <Icon className="h-3.5 w-3.5" />
-            {label}
-          </button>
-        ))}
-      </div>
+      {/* Modern Dual-Column Body: Left Sidebar Navigation + Right Scrollable Content */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <aside className="flex w-40 shrink-0 flex-col gap-3 overflow-y-auto border-r border-slate-900/8 bg-slate-900/[0.02] p-2.5 dark:border-white/10 dark:bg-white/[0.02]">
+          {(
+            [
+              {
+                group: '基础配置',
+                items: [
+                  { id: 'general', label: '通用与外观', Icon: Sliders },
+                  { id: 'overlays', label: '悬浮窗与提醒', Icon: Bell },
+                  { id: 'layout', label: '窗口与尺寸', Icon: Maximize2 },
+                  { id: 'shortcuts', label: '快捷键', Icon: Keyboard },
+                ],
+              },
+              {
+                group: '自动化与数据',
+                items: [
+                  { id: 'rules', label: '智能规则', Icon: Sparkles },
+                  { id: 'privacy', label: '隐私与存储', Icon: Shield },
+                  { id: 'stats', label: '数据统计', Icon: BarChart3 },
+                ],
+              },
+              {
+                group: '帮助',
+                items: [{ id: 'guide', label: '使用指南', Icon: BookOpen }],
+              },
+            ] as const
+          ).map(({ group, items }) => (
+            <div key={group} className="space-y-0.5">
+              <div className="px-2 pb-1 text-[10px] font-semibold tracking-wider text-slate-400 uppercase dark:text-slate-500">
+                {group}
+              </div>
+              {items.map(({ id, label, Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setTab(id)}
+                  className={[
+                    'flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[12px] font-medium transition-colors',
+                    tab === id
+                      ? 'bg-blue-500 text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-900/6 dark:text-slate-300 dark:hover:bg-white/10',
+                  ].join(' ')}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{label}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+        </aside>
 
-      {/* Main Content */}
-      <main className="flex-1 space-y-5 overflow-y-auto p-5 text-xs">
-        {tab === 'general' && (
+        {/* Main Content */}
+        <main className="shelf-scroll-y flex-1 space-y-4 overflow-y-auto px-5 py-4 text-xs">
+          <div className="border-b border-slate-900/6 pb-2.5 dark:border-white/8">
+            <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">
+              {TAB_META[tab].title}
+            </h2>
+            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+              {TAB_META[tab].subtitle}
+            </p>
+          </div>
+
+          {tab === 'general' && (
           <>
             {/* Theme */}
             <div className="space-y-2">
@@ -375,7 +428,11 @@ export const SettingsWindow: React.FC = () => {
                 ))}
               </div>
             </div>
+          </>
+        )}
 
+        {tab === 'overlays' && (
+          <>
             {/* Smart Action Floating Pill (Anti-Distraction) */}
             <div className="space-y-3 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
               <div className="flex items-center justify-between">
@@ -756,7 +813,11 @@ export const SettingsWindow: React.FC = () => {
                 </div>
               )}
             </div>
+          </>
+        )}
 
+        {tab === 'general' && (
+          <>
             {/* Sound Effects */}
             <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
               <div className="flex items-center gap-3">
@@ -2023,7 +2084,10 @@ export const SettingsWindow: React.FC = () => {
             <StatsContent active={tab === 'stats'} />
           </div>
         )}
-      </main>
+
+        {tab === 'guide' && <UserGuidePanel />}
+        </main>
+      </div>
 
       {/* Footer */}
       <footer className="flex h-13 shrink-0 items-center justify-between border-t border-slate-900/8 px-4 dark:border-white/10">

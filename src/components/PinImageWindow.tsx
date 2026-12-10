@@ -23,7 +23,9 @@ export const PinImageWindow: React.FC = () => {
 
   const savedSizeRef = useRef<{ w: number; h: number }>({ w: 420, h: 300 });
   const hintTimerRef = useRef<number | null>(null);
-  const wheelBusyRef = useRef(false);
+  const pendingFactorRef = useRef(1);
+  const zoomInFlightRef = useRef(false);
+  const zoomRafRef = useRef<number | null>(null);
 
   const flashHint = useCallback((msg: string) => {
     setHint(msg);
@@ -87,9 +89,42 @@ export const PinImageWindow: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [closeWindow, ctxMenu, liveTextEnabled, flashHint]);
 
-  // Wheel: smooth center-anchored atomic resize in Rust; Ctrl+Wheel: opacity
+  // Coalesced 60fps zoom pump: accumulates every wheel tick without dropping events
+  const flushZoom = useCallback(() => {
+    if (zoomInFlightRef.current) return;
+    const factor = pendingFactorRef.current;
+    if (Math.abs(factor - 1) < 0.002) {
+      pendingFactorRef.current = 1;
+      return;
+    }
+    pendingFactorRef.current = 1;
+    zoomInFlightRef.current = true;
+    void resizePinWindow(factor, ratio)
+      .catch(() => {
+        // ignore in browser preview
+      })
+      .finally(() => {
+        zoomInFlightRef.current = false;
+        if (Math.abs(pendingFactorRef.current - 1) >= 0.002) {
+          zoomRafRef.current = window.requestAnimationFrame(() => {
+            zoomRafRef.current = null;
+            flushZoom();
+          });
+        }
+      });
+  }, [ratio]);
+
+  useEffect(() => {
+    return () => {
+      if (zoomRafRef.current !== null) {
+        window.cancelAnimationFrame(zoomRafRef.current);
+      }
+    };
+  }, []);
+
+  // Wheel: ultra-smooth coalesced center-anchored resize in Rust; Ctrl+Wheel: opacity
   const handleWheel = useCallback(
-    async (e: React.WheelEvent) => {
+    (e: React.WheelEvent) => {
       e.preventDefault();
       if (e.ctrlKey || e.metaKey) {
         const delta = e.deltaY < 0 ? 0.08 : -0.08;
@@ -101,20 +136,22 @@ export const PinImageWindow: React.FC = () => {
         return;
       }
 
-      if (collapsed || wheelBusyRef.current) return;
-      wheelBusyRef.current = true;
-      try {
-        const factor = e.deltaY < 0 ? 1.09 : 0.91;
-        await resizePinWindow(factor, ratio);
-      } catch {
-        // ignore in browser preview
-      } finally {
-        window.setTimeout(() => {
-          wheelBusyRef.current = false;
-        }, 32);
+      if (collapsed) return;
+      // Continuous exponential scale supports both stepped mouse wheels and precision touchpads
+      const clampedDelta = Math.max(-180, Math.min(180, e.deltaY));
+      const stepFactor = Math.pow(1.0011, -clampedDelta);
+      pendingFactorRef.current = Math.max(
+        0.72,
+        Math.min(1.38, pendingFactorRef.current * stepFactor)
+      );
+      if (!zoomInFlightRef.current && zoomRafRef.current === null) {
+        zoomRafRef.current = window.requestAnimationFrame(() => {
+          zoomRafRef.current = null;
+          flushZoom();
+        });
       }
     },
-    [collapsed, ratio, flashHint]
+    [collapsed, flashHint, flushZoom]
   );
 
   const toggleCollapse = async () => {
@@ -207,7 +244,7 @@ export const PinImageWindow: React.FC = () => {
       style={{ opacity }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      onWheel={(e) => void handleWheel(e)}
+      onWheel={handleWheel}
       onMouseDown={(e) => startDrag(e)}
       onContextMenu={handleContextMenu}
       onDoubleClick={(e) => {

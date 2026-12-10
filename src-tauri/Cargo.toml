@@ -1,6 +1,6 @@
 [package]
 name = "likepaste"
-version = "1.9.2"
+version = "1.9.3"
 description = "LikePaste - Modern Windows clipboard manager inspired by macOS Paste"
 authors = ["LikePaste"]
 edition = "2021"
@@ -29,6 +29,7 @@ image = { version = "0.25", default-features = false, features = ["png", "bmp", 
 windows = { version = "0.58", features = [
   "Foundation",
   "Foundation_Collections",
+  "Globalization",
   "Graphics_Imaging",
   "Media_Ocr",
   "Storage",

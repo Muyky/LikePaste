@@ -693,6 +693,26 @@ pub mod platform {
         set_window_bounds_atomic_z(hwnd_raw, x, y, w, h, true);
     }
 
+    /// Ultra-lightweight pure-geometry resize/move without Z-order churn or monitor probing.
+    /// Used for 60fps smooth wheel zooming of pinned image windows.
+    pub fn set_window_bounds_fast(hwnd_raw: isize, x: i32, y: i32, w: i32, h: i32) {
+        unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{
+                SetWindowPos, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER,
+            };
+            let hwnd = HWND(hwnd_raw as *mut std::ffi::c_void);
+            let _ = SetWindowPos(
+                hwnd,
+                HWND::default(),
+                x,
+                y,
+                w,
+                h,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+            );
+        }
+    }
+
     /// Starts a native Windows OLE/Shell file drag-and-drop (CF_HDROP) so the user can drag
     /// a clipboard image directly into WeChat, Word, PowerPoint, browsers, or Explorer.
     pub fn start_native_file_drag(file_path: &Path) -> Result<(), String> {
@@ -1398,6 +1418,7 @@ pub mod platform {
     }
     pub fn set_window_bounds_atomic_z(_hwnd_raw: isize, _x: i32, _y: i32, _w: i32, _h: i32, _topmost: bool) {}
     pub fn set_window_bounds_atomic(_hwnd_raw: isize, _x: i32, _y: i32, _w: i32, _h: i32) {}
+    pub fn set_window_bounds_fast(_hwnd_raw: isize, _x: i32, _y: i32, _w: i32, _h: i32) {}
     pub fn start_native_file_drag(_file_path: &Path) -> Result<(), String> { Ok(()) }
     pub fn get_cursor_monitor_work_area() -> Option<MonitorRect> { None }
     pub fn is_clipboard_private() -> bool { false }

@@ -306,7 +306,7 @@ struct AppState {
     dragging_item: Mutex<Option<ClipboardItem>>,
 }
 
-const SETTINGS_LOGICAL_WIDTH: f64 = 720.0;
+const SETTINGS_LOGICAL_WIDTH: f64 = 780.0;
 const SETTINGS_LOGICAL_HEIGHT: f64 = 600.0;
 const STACK_LOGICAL_WIDTH: f64 = 380.0;
 const STACK_LOGICAL_HEIGHT: f64 = 520.0;
@@ -1960,11 +1960,37 @@ async fn open_pin_image_window(
     if let Some(work) = work_opt {
         let pw = (logical_w * scale).round() as i32;
         let ph = (logical_h * scale).round() as i32;
-        let offset = ((chrono::Utc::now().timestamp_millis() % 5) as i32) * (22.0 * scale).round() as i32;
-        let x = (work.x + (work.width - pw) / 2 + offset)
-            .clamp(work.x + 12, (work.x + work.width - pw - 12).max(work.x + 12));
-        let y = (work.y + (work.height - ph) / 2 + offset)
-            .clamp(work.y + 12, (work.y + work.height - ph - 12).max(work.y + 12));
+
+        // Prefer spawning near the Image Quick Access overlay if it is currently visible
+        let anchor_center = app
+            .get_webview_window("image_quick_access")
+            .and_then(|qa| {
+                if qa.is_visible().unwrap_or(false) {
+                    let pos = qa.outer_position().ok()?;
+                    let sz = qa.outer_size().ok()?;
+                    if sz.width > 0 && sz.height > 0 {
+                        return Some((
+                            pos.x + (sz.width as i32) / 2,
+                            pos.y + (sz.height as i32) / 2,
+                        ));
+                    }
+                }
+                None
+            });
+
+        let (raw_x, raw_y) = if let Some((acx, acy)) = anchor_center {
+            (acx - pw / 2, acy - ph / 2)
+        } else {
+            let offset =
+                ((chrono::Utc::now().timestamp_millis() % 5) as i32) * (22.0 * scale).round() as i32;
+            (
+                work.x + (work.width - pw) / 2 + offset,
+                work.y + (work.height - ph) / 2 + offset,
+            )
+        };
+
+        let x = raw_x.clamp(work.x + 12, (work.x + work.width - pw - 12).max(work.x + 12));
+        let y = raw_y.clamp(work.y + 12, (work.y + work.height - ph - 12).max(work.y + 12));
         #[cfg(target_os = "windows")]
         if let Ok(hwnd) = win.hwnd() {
             platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, pw, ph);
@@ -2021,7 +2047,7 @@ fn resize_pin_window(window: tauri::WebviewWindow, factor: f64, ratio: f64) -> R
 
     #[cfg(target_os = "windows")]
     if let Ok(hwnd) = window.hwnd() {
-        platform::set_window_bounds_atomic(hwnd.0 as isize, nx, ny, next_w, next_h);
+        platform::set_window_bounds_fast(hwnd.0 as isize, nx, ny, next_w, next_h);
     }
     #[cfg(not(target_os = "windows"))]
     {

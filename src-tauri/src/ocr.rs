@@ -264,87 +264,60 @@ fn preprocess_image_for_ocr(
 static OCR_CONCURRENCY_GUARD: once_cell::sync::Lazy<std::sync::Mutex<()>> =
     once_cell::sync::Lazy::new(|| std::sync::Mutex::new(()));
 
+/// Determines whether a primary OCR result looks like non-CJK (English / code / numbers)
+/// or empty, warranting a secondary pass with the `en-US` WinRT OCR engine on CJK systems.
+pub fn should_retry_english_ocr(text: &str) -> bool {
+    let mut total = 0usize;
+    let mut cjk = 0usize;
+    for c in text.chars() {
+        if c.is_whitespace() {
+            continue;
+        }
+        total += 1;
+        if is_cjk_char(c) {
+            cjk += 1;
+        }
+    }
+    if total == 0 {
+        return true;
+    }
+    total >= 4 && (cjk as f32) / (total as f32) < 0.08
+}
+
+/// Heuristic quality score for comparing two OCR passes on predominantly Latin/code screenshots.
+pub fn ocr_english_quality_score(text: &str, word_count: usize) -> i32 {
+    let mut ascii_alnum = 0i32;
+    let mut cjk_noise = 0i32;
+    for c in text.chars() {
+        if c.is_ascii_alphanumeric() {
+            ascii_alnum += 1;
+        } else if is_cjk_char(c) {
+            cjk_noise += 1;
+        }
+    }
+    let multi_char_tokens = text
+        .split_whitespace()
+        .filter(|tok| tok.chars().filter(|c| c.is_ascii_alphanumeric()).count() >= 2)
+        .count() as i32;
+    let single_char_tokens = text
+        .split_whitespace()
+        .filter(|tok| tok.chars().count() == 1 && tok.chars().all(|c| c.is_ascii_alphabetic()))
+        .count() as i32;
+    ascii_alnum + multi_char_tokens * 3 + (word_count as i32) - single_char_tokens * 2 - cjk_noise * 2
+}
+
 #[cfg(windows)]
-pub fn recognize_image_with_layout(image_path: &Path) -> Result<OcrResultData, String> {
-    let _ocr_slot = OCR_CONCURRENCY_GUARD
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    use windows::core::HSTRING;
-    use windows::Graphics::Imaging::{BitmapDecoder, BitmapPixelFormat, SoftwareBitmap};
-    use windows::Media::Ocr::OcrEngine;
-    use windows::Storage::Streams::DataWriter;
-    use windows::Storage::{FileAccessMode, StorageFile};
-    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
-
-    if !image_path.exists() {
-        return Err("图片文件不存在".to_string());
-    }
-
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-    }
-
-    let prep = preprocess_image_for_ocr(image_path);
-
-    let (ocr_bitmap, orig_w, orig_h, content_w, content_h, pad) =
-        if let Some((gray_bytes, padded_w, padded_h, ow, oh, sw, sh, p)) = prep {
-            let writer = DataWriter::new().map_err(|e| format!("创建位图缓冲区失败: {e}"))?;
-            writer
-                .WriteBytes(&gray_bytes)
-                .map_err(|e| format!("写入位图字节失败: {e}"))?;
-            let ibuffer = writer
-                .DetachBuffer()
-                .map_err(|e| format!("分离位图缓冲区失败: {e}"))?;
-            let gray_bmp = SoftwareBitmap::CreateCopyFromBuffer(
-                &ibuffer,
-                BitmapPixelFormat::Gray8,
-                padded_w as i32,
-                padded_h as i32,
-            )
-            .map_err(|e| format!("创建内存位图失败: {e}"))?;
-            let bgra_bmp = SoftwareBitmap::Convert(&gray_bmp, BitmapPixelFormat::Bgra8)
-                .map_err(|e| format!("转换 OCR 位图格式失败: {e}"))?;
-            (bgra_bmp, ow, oh, sw.max(1.0), sh.max(1.0), p)
-        } else {
-            // Fallback path if image crate cannot decode exotic format: decode directly via WinRT
-            let abs = std::fs::canonicalize(image_path).unwrap_or_else(|_| image_path.to_path_buf());
-            let raw_str = abs.to_string_lossy();
-            let clean_path = raw_str.strip_prefix(r"\\?\").unwrap_or(&raw_str);
-            let hpath = HSTRING::from(clean_path);
-            let file = StorageFile::GetFileFromPathAsync(&hpath)
-                .map_err(|e| format!("无法打开图片文件: {e}"))?
-                .get()
-                .map_err(|e| format!("读取图片文件失败: {e}"))?;
-            let stream = file
-                .OpenAsync(FileAccessMode::Read)
-                .map_err(|e| format!("无法打开图片流: {e}"))?
-                .get()
-                .map_err(|e| format!("读取图片流失败: {e}"))?;
-            let decoder = BitmapDecoder::CreateAsync(&stream)
-                .map_err(|e| format!("图片解码器创建失败: {e}"))?
-                .get()
-                .map_err(|e| format!("图片解码失败: {e}"))?;
-            let bitmap = decoder
-                .GetSoftwareBitmapAsync()
-                .map_err(|e| format!("获取位图失败: {e}"))?
-                .get()
-                .map_err(|e| format!("位图解码失败: {e}"))?;
-            let bgra_bmp = if bitmap.BitmapPixelFormat().ok() == Some(BitmapPixelFormat::Bgra8) {
-                bitmap
-            } else {
-                SoftwareBitmap::Convert(&bitmap, BitmapPixelFormat::Bgra8)
-                    .map_err(|e| format!("转换 OCR 位图格式失败: {e}"))?
-            };
-            let bw = bgra_bmp.PixelWidth().unwrap_or(1).max(1) as f32;
-            let bh = bgra_bmp.PixelHeight().unwrap_or(1).max(1) as f32;
-            (bgra_bmp, bw as u32, bh as u32, bw, bh, 0.0)
-        };
-
-    let engine = OcrEngine::TryCreateFromUserProfileLanguages()
-        .map_err(|e| format!("无法初始化 Windows 离线 OCR 引擎（请确认系统已安装语言包）: {e}"))?;
-
+fn run_ocr_engine_on_bitmap(
+    engine: &windows::Media::Ocr::OcrEngine,
+    ocr_bitmap: &windows::Graphics::Imaging::SoftwareBitmap,
+    orig_w: u32,
+    orig_h: u32,
+    content_w: f32,
+    content_h: f32,
+    pad: f32,
+) -> Result<OcrResultData, String> {
     let result = engine
-        .RecognizeAsync(&ocr_bitmap)
+        .RecognizeAsync(ocr_bitmap)
         .map_err(|e| format!("OCR 识别启动失败: {e}"))?
         .get()
         .map_err(|e| format!("OCR 识别失败: {e}"))?;
@@ -432,6 +405,134 @@ pub fn recognize_image_with_layout(image_path: &Path) -> Result<OcrResultData, S
     })
 }
 
+#[cfg(windows)]
+pub fn recognize_image_with_layout(image_path: &Path) -> Result<OcrResultData, String> {
+    let _ocr_slot = OCR_CONCURRENCY_GUARD
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    use windows::core::HSTRING;
+    use windows::Globalization::Language;
+    use windows::Graphics::Imaging::{BitmapDecoder, BitmapPixelFormat, SoftwareBitmap};
+    use windows::Media::Ocr::OcrEngine;
+    use windows::Storage::Streams::DataWriter;
+    use windows::Storage::{FileAccessMode, StorageFile};
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+
+    if !image_path.exists() {
+        return Err("图片文件不存在".to_string());
+    }
+
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    }
+
+    let prep = preprocess_image_for_ocr(image_path);
+
+    let (ocr_bitmap, orig_w, orig_h, content_w, content_h, pad) =
+        if let Some((gray_bytes, padded_w, padded_h, ow, oh, sw, sh, p)) = prep {
+            let writer = DataWriter::new().map_err(|e| format!("创建位图缓冲区失败: {e}"))?;
+            writer
+                .WriteBytes(&gray_bytes)
+                .map_err(|e| format!("写入位图字节失败: {e}"))?;
+            let ibuffer = writer
+                .DetachBuffer()
+                .map_err(|e| format!("分离位图缓冲区失败: {e}"))?;
+            let gray_bmp = SoftwareBitmap::CreateCopyFromBuffer(
+                &ibuffer,
+                BitmapPixelFormat::Gray8,
+                padded_w as i32,
+                padded_h as i32,
+            )
+            .map_err(|e| format!("创建内存位图失败: {e}"))?;
+            let bgra_bmp = SoftwareBitmap::Convert(&gray_bmp, BitmapPixelFormat::Bgra8)
+                .map_err(|e| format!("转换 OCR 位图格式失败: {e}"))?;
+            (bgra_bmp, ow, oh, sw.max(1.0), sh.max(1.0), p)
+        } else {
+            // Fallback path if image crate cannot decode exotic format: decode directly via WinRT
+            let abs = std::fs::canonicalize(image_path).unwrap_or_else(|_| image_path.to_path_buf());
+            let raw_str = abs.to_string_lossy();
+            let clean_path = raw_str.strip_prefix(r"\\?\").unwrap_or(&raw_str);
+            let hpath = HSTRING::from(clean_path);
+            let file = StorageFile::GetFileFromPathAsync(&hpath)
+                .map_err(|e| format!("无法打开图片文件: {e}"))?
+                .get()
+                .map_err(|e| format!("读取图片文件失败: {e}"))?;
+            let stream = file
+                .OpenAsync(FileAccessMode::Read)
+                .map_err(|e| format!("无法打开图片流: {e}"))?
+                .get()
+                .map_err(|e| format!("读取图片流失败: {e}"))?;
+            let decoder = BitmapDecoder::CreateAsync(&stream)
+                .map_err(|e| format!("图片解码器创建失败: {e}"))?
+                .get()
+                .map_err(|e| format!("图片解码失败: {e}"))?;
+            let bitmap = decoder
+                .GetSoftwareBitmapAsync()
+                .map_err(|e| format!("获取位图失败: {e}"))?
+                .get()
+                .map_err(|e| format!("位图解码失败: {e}"))?;
+            let bgra_bmp = if bitmap.BitmapPixelFormat().ok() == Some(BitmapPixelFormat::Bgra8) {
+                bitmap
+            } else {
+                SoftwareBitmap::Convert(&bitmap, BitmapPixelFormat::Bgra8)
+                    .map_err(|e| format!("转换 OCR 位图格式失败: {e}"))?
+            };
+            let bw = bgra_bmp.PixelWidth().unwrap_or(1).max(1) as f32;
+            let bh = bgra_bmp.PixelHeight().unwrap_or(1).max(1) as f32;
+            (bgra_bmp, bw as u32, bh as u32, bw, bh, 0.0)
+        };
+
+    let engine = OcrEngine::TryCreateFromUserProfileLanguages()
+        .map_err(|e| format!("无法初始化 Windows 离线 OCR 引擎（请确认系统已安装语言包）: {e}"))?;
+
+    let primary = run_ocr_engine_on_bitmap(
+        &engine,
+        &ocr_bitmap,
+        orig_w,
+        orig_h,
+        content_w,
+        content_h,
+        pad,
+    )?;
+
+    // Bilingual smart re-verification (#10):
+    // On Chinese/CJK Windows systems, if the primary pass found almost no CJK characters
+    // (or nothing at all), re-verify the same in-memory bitmap with `en-US` and keep whichever scores higher.
+    let primary_lang = engine
+        .RecognizerLanguage()
+        .and_then(|l| l.LanguageTag())
+        .map(|s| s.to_string().to_lowercase())
+        .unwrap_or_default();
+    if !primary_lang.starts_with("en") && should_retry_english_ocr(&primary.text) {
+        if let Ok(en_lang) = Language::CreateLanguage(&HSTRING::from("en-US")) {
+            if let Ok(en_engine) = OcrEngine::TryCreateFromLanguage(&en_lang) {
+                if let Ok(en_res) = run_ocr_engine_on_bitmap(
+                    &en_engine,
+                    &ocr_bitmap,
+                    orig_w,
+                    orig_h,
+                    content_w,
+                    content_h,
+                    pad,
+                ) {
+                    let primary_words: usize =
+                        primary.layout.lines.iter().map(|l| l.words.len()).sum();
+                    let en_words: usize = en_res.layout.lines.iter().map(|l| l.words.len()).sum();
+                    let primary_score = ocr_english_quality_score(&primary.text, primary_words);
+                    let en_score = ocr_english_quality_score(&en_res.text, en_words);
+                    if !en_res.text.trim().is_empty()
+                        && (primary.text.trim().is_empty() || en_score > primary_score)
+                    {
+                        return Ok(en_res);
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(primary)
+}
+
 #[cfg(not(windows))]
 pub fn recognize_image_with_layout(_image_path: &Path) -> Result<OcrResultData, String> {
     Err("当前系统不支持 Windows 离线 OCR".to_string())
@@ -455,5 +556,16 @@ mod tests {
         assert!(!stripped.contains("ocrLayout"));
         assert!(stripped.contains("\"width\":800"));
         assert!(stripped.contains("\"height\":600"));
+    }
+
+    #[test]
+    fn bilingual_retry_detects_english_and_scores_clean_code_higher() {
+        assert!(should_retry_english_ocr("const total = items.length;"));
+        assert!(should_retry_english_ocr(""));
+        assert!(!should_retry_english_ocr("这是一段包含 English 单词的中文句子"));
+
+        let clean_en = ocr_english_quality_score("fn main() { println!(\"hello\"); }", 4);
+        let noisy_cjk = ocr_english_quality_score("f n m a i n 日 本", 8);
+        assert!(clean_en > noisy_cjk);
     }
 }
