@@ -260,7 +260,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
               </button>
               <button
                 type="button"
-                title="美化套壳与标注打码"
+                title="编辑图片（标注、打码、背景）"
                 onClick={() => void openImageStudio(item.id)}
                 className="rounded-lg p-1.5 text-fuchsia-500 transition-colors hover:bg-fuchsia-500/12"
               >

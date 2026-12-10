@@ -921,6 +921,16 @@ export async function openPinImageWindow(itemId: number): Promise<void> {
   }
 }
 
+export async function resizePinWindow(
+  factor: number,
+  ratio: number
+): Promise<[number, number] | null> {
+  if (isTauriRuntime()) {
+    return invoke<[number, number]>('resize_pin_window', { factor, ratio });
+  }
+  return null;
+}
+
 export async function openImageStudio(itemId: number): Promise<void> {
   if (isTauriRuntime()) {
     return invoke('open_image_studio', { itemId });

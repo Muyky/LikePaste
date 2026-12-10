@@ -31,10 +31,10 @@ const TOAST_LOGICAL_WIDTH: f64 = 240.0;
 const TOAST_LOGICAL_HEIGHT: f64 = 38.0;
 const SMART_ACTION_LOGICAL_WIDTH: f64 = 360.0;
 const SMART_ACTION_LOGICAL_HEIGHT: f64 = 88.0;
-const IMAGE_QA_LOGICAL_WIDTH: f64 = 324.0;
-const IMAGE_QA_LOGICAL_HEIGHT: f64 = 182.0;
-const IMAGE_STUDIO_LOGICAL_WIDTH: f64 = 980.0;
-const IMAGE_STUDIO_LOGICAL_HEIGHT: f64 = 680.0;
+const IMAGE_QA_LOGICAL_WIDTH: f64 = 284.0;
+const IMAGE_QA_LOGICAL_HEIGHT: f64 = 168.0;
+const IMAGE_STUDIO_LOGICAL_WIDTH: f64 = 900.0;
+const IMAGE_STUDIO_LOGICAL_HEIGHT: f64 = 620.0;
 
 pub fn show_image_quick_access(app: &AppHandle, payload: ImageQuickAccessPayload, position: &str) {
     if let Some(smart) = app.get_webview_window("smart_action") {
@@ -45,8 +45,10 @@ pub fn show_image_quick_access(app: &AppHandle, payload: ImageQuickAccessPayload
     };
 
     if let Some(work) = platform::get_cursor_monitor_work_area() {
-        let w = (IMAGE_QA_LOGICAL_WIDTH * work.scale_factor).round() as i32;
-        let h = (IMAGE_QA_LOGICAL_HEIGHT * work.scale_factor).round() as i32;
+        let max_w = ((work.width as f64) * 0.30).round() as i32;
+        let max_h = ((work.height as f64) * 0.30).round() as i32;
+        let w = ((IMAGE_QA_LOGICAL_WIDTH * work.scale_factor).round() as i32).min(max_w.max(220));
+        let h = ((IMAGE_QA_LOGICAL_HEIGHT * work.scale_factor).round() as i32).min(max_h.max(136));
         let margin = (20.0 * work.scale_factor).round() as i32;
 
         let (x, y) = match position {
@@ -1424,7 +1426,11 @@ fn hide_image_quick_access(app: AppHandle) {
 }
 
 #[tauri::command]
-fn open_pin_image_window(app: AppHandle, state: State<AppState>, item_id: i64) -> Result<(), String> {
+async fn open_pin_image_window(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    item_id: i64,
+) -> Result<(), String> {
     let item = state
         .db
         .get_item_by_id(item_id)?
@@ -1439,24 +1445,43 @@ fn open_pin_image_window(app: AppHandle, state: State<AppState>, item_id: i64) -
         .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
         .map(|v| {
             (
-                v.get("width").and_then(|n| n.as_f64()).unwrap_or(420.0),
-                v.get("height").and_then(|n| n.as_f64()).unwrap_or(300.0),
+                v.get("width").and_then(|n| n.as_f64()).unwrap_or(0.0),
+                v.get("height").and_then(|n| n.as_f64()).unwrap_or(0.0),
             )
         })
-        .unwrap_or((420.0, 300.0));
+        .filter(|(w, h)| *w > 0.0 && *h > 0.0)
+        .unwrap_or_else(|| {
+            let (w, h) = image::image_dimensions(Path::new(&item.text_content)).unwrap_or((420, 300));
+            (w as f64, h as f64)
+        });
 
-    let ratio = (img_w / img_h.max(1.0)).clamp(0.35, 3.0);
-    let mut logical_w = img_w.clamp(260.0, 520.0);
-    let mut logical_h = (logical_w / ratio).clamp(180.0, 480.0);
-    if logical_h >= 480.0 {
-        logical_w = (logical_h * ratio).clamp(240.0, 560.0);
+    let ratio = (img_w / img_h.max(1.0)).clamp(0.25, 4.0);
+    let work_opt = platform::get_cursor_monitor_work_area();
+
+    // Compute DPI-aware physical size strictly bounded by current monitor work area
+    let (scale, max_log_w, max_log_h) = if let Some(ref work) = work_opt {
+        let sf = work.scale_factor.max(1.0);
+        let lw = (work.width as f64) / sf;
+        let lh = (work.height as f64) / sf;
+        (sf, (lw * 0.42).min(520.0).max(220.0), (lh * 0.55).min(460.0).max(160.0))
+    } else {
+        (1.0, 480.0, 400.0)
+    };
+
+    let mut logical_w = (img_w / scale).clamp(200.0, max_log_w);
+    let mut logical_h = logical_w / ratio;
+    if logical_h > max_log_h {
+        logical_h = max_log_h;
+        logical_w = (logical_h * ratio).clamp(160.0, max_log_w);
+    } else if logical_h < 120.0 {
+        logical_h = 120.0;
+        logical_w = (logical_h * ratio).clamp(160.0, max_log_w);
     }
-    let toolbar_pad = 36.0;
-    logical_h += toolbar_pad;
 
     let label = format!("pin_{}_{}", item_id, chrono::Utc::now().timestamp_millis() % 100000);
-    let url = format!("index.html?view=pin&id={}", item_id);
+    let url = format!("index.html?view=pin&id={}&ratio={:.4}", item_id, ratio);
 
+    // IMPORTANT: `async fn` runs off the Windows UI thread, preventing WebView2 creation deadlock!
     let win = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(url.into()))
         .title("LikePaste · 悬浮贴图")
         .inner_size(logical_w, logical_h)
@@ -1465,14 +1490,15 @@ fn open_pin_image_window(app: AppHandle, state: State<AppState>, item_id: i64) -
         .transparent(true)
         .always_on_top(true)
         .skip_taskbar(true)
+        .visible(false)
         .shadow(false)
         .build()
         .map_err(|e| format!("创建悬浮贴图窗口失败: {e}"))?;
 
-    if let Some(work) = platform::get_cursor_monitor_work_area() {
-        let pw = (logical_w * work.scale_factor).round() as i32;
-        let ph = (logical_h * work.scale_factor).round() as i32;
-        let offset = ((chrono::Utc::now().timestamp_millis() % 5) as i32) * 24;
+    if let Some(work) = work_opt {
+        let pw = (logical_w * scale).round() as i32;
+        let ph = (logical_h * scale).round() as i32;
+        let offset = ((chrono::Utc::now().timestamp_millis() % 5) as i32) * (22.0 * scale).round() as i32;
         let x = (work.x + (work.width - pw) / 2 + offset)
             .clamp(work.x + 12, (work.x + work.width - pw - 12).max(work.x + 12));
         let y = (work.y + (work.height - ph) / 2 + offset)
@@ -1489,8 +1515,58 @@ fn open_pin_image_window(app: AppHandle, state: State<AppState>, item_id: i64) -
     }
 
     let _ = win.show();
-    let _ = win.set_focus();
     Ok(())
+}
+
+#[tauri::command]
+fn resize_pin_window(window: tauri::WebviewWindow, factor: f64, ratio: f64) -> Result<(u32, u32), String> {
+    let cur_pos = window.outer_position().map_err(|e| e.to_string())?;
+    let cur_size = window.outer_size().map_err(|e| e.to_string())?;
+    let safe_ratio = ratio.clamp(0.25, 4.0);
+    let work_opt = platform::get_cursor_monitor_work_area();
+
+    let (min_w, max_w, max_h) = if let Some(ref work) = work_opt {
+        let sf = work.scale_factor.max(1.0);
+        (
+            (160.0 * sf).round() as i32,
+            ((work.width as f64) * 0.85).round() as i32,
+            ((work.height as f64) * 0.85).round() as i32,
+        )
+    } else {
+        (160, 1400, 900)
+    };
+
+    let mut next_w = ((cur_size.width as f64) * factor).round() as i32;
+    next_w = next_w.clamp(min_w, max_w.max(min_w));
+    let mut next_h = ((next_w as f64) / safe_ratio).round() as i32;
+    if next_h > max_h {
+        next_h = max_h;
+        next_w = ((next_h as f64) * safe_ratio).round().max(min_w as f64) as i32;
+    } else if next_h < 90 {
+        next_h = 90;
+        next_w = ((next_h as f64) * safe_ratio).round().max(min_w as f64) as i32;
+    }
+
+    // Zoom anchored around current window center so it feels rock-solid like CleanShot
+    let cx = cur_pos.x + (cur_size.width as i32) / 2;
+    let cy = cur_pos.y + (cur_size.height as i32) / 2;
+    let mut nx = cx - next_w / 2;
+    let mut ny = cy - next_h / 2;
+    if let Some(work) = work_opt {
+        nx = nx.clamp(work.x + 6, (work.x + work.width - next_w - 6).max(work.x + 6));
+        ny = ny.clamp(work.y + 6, (work.y + work.height - next_h - 6).max(work.y + 6));
+    }
+
+    #[cfg(target_os = "windows")]
+    if let Ok(hwnd) = window.hwnd() {
+        platform::set_window_bounds_atomic(hwnd.0 as isize, nx, ny, next_w, next_h);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = window.set_position(PhysicalPosition::new(nx, ny));
+        let _ = window.set_size(PhysicalSize::new(next_w as u32, next_h as u32));
+    }
+    Ok((next_w as u32, next_h as u32))
 }
 
 #[tauri::command]
@@ -1508,12 +1584,13 @@ fn open_image_studio(app: AppHandle, state: State<AppState>, item_id: i64) -> Re
 
     if let Some(win) = app.get_webview_window("image_studio") {
         if let Some(work) = platform::get_cursor_monitor_work_area() {
-            let max_w = ((work.width as f64) * 0.90).round() as i32;
-            let max_h = ((work.height as f64) * 0.90).round() as i32;
-            let w = ((IMAGE_STUDIO_LOGICAL_WIDTH * work.scale_factor).round() as i32)
-                .min(max_w.max(680));
-            let h = ((IMAGE_STUDIO_LOGICAL_HEIGHT * work.scale_factor).round() as i32)
-                .min(max_h.max(500));
+            let sf = work.scale_factor.max(1.0);
+            let max_w = ((work.width as f64) * 0.86).round() as i32;
+            let max_h = ((work.height as f64) * 0.86).round() as i32;
+            let desired_w = (IMAGE_STUDIO_LOGICAL_WIDTH * sf).round() as i32;
+            let desired_h = (IMAGE_STUDIO_LOGICAL_HEIGHT * sf).round() as i32;
+            let w = desired_w.min(max_w).max((560.0 * sf).round().min(max_w as f64) as i32);
+            let h = desired_h.min(max_h).max((420.0 * sf).round().min(max_h as f64) as i32);
             let x = work.x + (work.width - w) / 2;
             let y = work.y + (work.height - h) / 2;
             #[cfg(target_os = "windows")]
@@ -2340,6 +2417,7 @@ pub fn run() {
             copy_text_only,
             hide_image_quick_access,
             open_pin_image_window,
+            resize_pin_window,
             open_image_studio,
             close_image_studio,
             get_image_studio_item,

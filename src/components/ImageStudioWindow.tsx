@@ -357,13 +357,14 @@ export const ImageStudioWindow: React.FC = () => {
   const [color, setColor] = useState('#EF4444');
   const [strokeWidth, setStrokeWidth] = useState(4);
   const [style, setStyle] = useState<StudioStyle>({
-    bgId: 'aurora',
-    padding: 45,
-    radius: 16,
-    shadow: 55,
+    bgId: 'none',
+    padding: 40,
+    radius: 14,
+    shadow: 50,
     aspect: 'auto',
     windowFrame: false,
   });
+  const [inspectorTab, setInspectorTab] = useState<'annotate' | 'background'>('annotate');
 
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
   const [redoStack, setRedoStack] = useState<Annotation[]>([]);
@@ -666,27 +667,27 @@ export const ImageStudioWindow: React.FC = () => {
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white/94 text-slate-800 shadow-2xl select-none dark:border-white/14 dark:bg-zinc-950/94 dark:text-slate-100">
-      {/* Top Toolbar */}
+      {/* Top Toolbar (Compact, CleanShot-style, never overflows on small DPI screens) */}
       <div
         onMouseDown={startDrag}
-        className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-slate-900/8 px-3.5 dark:border-white/10"
+        className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-slate-900/8 px-3 dark:border-white/10"
       >
-        <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500 to-blue-500 text-white shadow-sm">
+        <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-gradient-to-br from-fuchsia-500 to-blue-500 text-white shadow-sm">
             <Wand2 className="h-3.5 w-3.5" />
           </div>
-          <span className="text-xs font-bold tracking-tight">图片美化与标注</span>
+          <span className="text-xs font-bold tracking-tight">图片编辑</span>
         </div>
 
-        {/* Annotation Tool Strip */}
-        <div className="flex items-center gap-0.5 rounded-xl border border-slate-900/8 bg-slate-900/[0.04] p-1 dark:border-white/10 dark:bg-white/[0.05]">
+        {/* Compact Icon-First Annotation Tool Strip */}
+        <div className="flex items-center gap-0.5 rounded-xl border border-slate-900/8 bg-slate-900/[0.04] p-0.5 dark:border-white/10 dark:bg-white/[0.05]">
           {(
             [
               { id: 'none', icon: MousePointer2, label: '仅查看' },
               { id: 'arrow', icon: ArrowUpRight, label: '箭头' },
               { id: 'rect', icon: Square, label: '方框' },
               { id: 'step', icon: Hash, label: '序号圆点 ①②③' },
-              { id: 'text', icon: Type, label: '文字' },
+              { id: 'text', icon: Type, label: '文字批注' },
               { id: 'mosaic', icon: EyeOff, label: '马赛克打码' },
             ] as const
           ).map((t) => {
@@ -705,31 +706,30 @@ export const ImageStudioWindow: React.FC = () => {
                 ].join(' ')}
               >
                 <Icon className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{t.id === 'step' ? '序号' : t.id === 'mosaic' ? '打码' : t.label}</span>
               </button>
             );
           })}
 
-          <span className="mx-1 h-4 w-px bg-slate-900/12 dark:bg-white/12" />
+          <span className="mx-0.5 h-4 w-px bg-slate-900/12 dark:bg-white/12" />
 
           <button
             type="button"
-            title="一键自动识别并打码手机号/邮箱/链接/密钥"
+            title="一键智能识别并打码手机号/邮箱/链接/密钥"
             onClick={() => void handleAutoRedactSensitive()}
             className="flex items-center gap-1 rounded-lg bg-amber-500/12 px-2 py-1 text-[11px] font-semibold text-amber-600 transition-colors hover:bg-amber-500 hover:text-white dark:text-amber-400"
           >
             <ShieldAlert className="h-3.5 w-3.5" />
-            智能打码
+            <span className="hidden md:inline">智能打码</span>
           </button>
 
-          <span className="mx-1 h-4 w-px bg-slate-900/12 dark:bg-white/12" />
+          <span className="mx-0.5 h-4 w-px bg-slate-900/12 dark:bg-white/12" />
 
           <button
             type="button"
             title="撤销 (Ctrl+Z)"
             disabled={annotations.length === 0}
             onClick={handleUndo}
-            className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-900/8 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-white/10"
+            className="rounded-lg p-1 text-slate-500 transition-colors hover:bg-slate-900/8 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-white/10"
           >
             <Undo2 className="h-3.5 w-3.5" />
           </button>
@@ -738,7 +738,7 @@ export const ImageStudioWindow: React.FC = () => {
             title="重做 (Ctrl+Y)"
             disabled={redoStack.length === 0}
             onClick={handleRedo}
-            className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-900/8 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-white/10"
+            className="rounded-lg p-1 text-slate-500 transition-colors hover:bg-slate-900/8 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-white/10"
           >
             <Redo2 className="h-3.5 w-3.5" />
           </button>
@@ -750,46 +750,46 @@ export const ImageStudioWindow: React.FC = () => {
               setAnnotations([]);
               setRedoStack([]);
             }}
-            className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-red-500/15 hover:text-red-500 disabled:opacity-35 dark:text-slate-300"
+            className="rounded-lg p-1 text-slate-500 transition-colors hover:bg-red-500/15 hover:text-red-500 disabled:opacity-35 dark:text-slate-300"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
         </div>
 
         {/* Export & Close */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             disabled={!item || Boolean(busyMsg)}
             onClick={() => void handleExport('save_file')}
-            className="flex items-center gap-1 rounded-xl border border-slate-900/10 bg-slate-900/[0.04] px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-900/10 disabled:opacity-50 dark:border-white/12 dark:bg-white/8 dark:text-slate-200 dark:hover:bg-white/15"
+            className="flex items-center gap-1 rounded-lg border border-slate-900/10 bg-slate-900/[0.04] px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-900/10 disabled:opacity-50 dark:border-white/12 dark:bg-white/8 dark:text-slate-200 dark:hover:bg-white/15"
           >
             <Download className="h-3.5 w-3.5" />
-            保存 PNG
+            保存
           </button>
           <button
             type="button"
             disabled={!item || Boolean(busyMsg)}
             onClick={() => void handleExport('copy')}
-            className="flex items-center gap-1 rounded-xl bg-blue-500 px-3 py-1.5 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-blue-600 disabled:opacity-50"
+            className="flex items-center gap-1 rounded-lg bg-blue-500 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-blue-600 disabled:opacity-50"
           >
             <ClipboardCopy className="h-3.5 w-3.5" />
-            复制成品
+            复制
           </button>
           <button
             type="button"
             onClick={() => void closeImageStudio()}
-            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-900/8 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+            className="rounded-lg p-1 text-slate-400 transition-colors hover:bg-slate-900/8 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
       </div>
 
-      {/* Main Split Area: Canvas Preview + Right Inspector */}
+      {/* Main Split Area: Canvas Preview + Compact Right Inspector */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Canvas Stage */}
-        <div className="relative flex min-w-0 flex-1 items-center justify-center overflow-hidden bg-slate-900/[0.05] p-6 dark:bg-black/50">
+        <div className="relative flex min-w-0 flex-1 items-center justify-center overflow-hidden bg-slate-900/[0.05] p-4 dark:bg-black/50">
           {!item ? (
             <div className="text-xs text-slate-400">正在加载图片...</div>
           ) : (
@@ -852,171 +852,201 @@ export const ImageStudioWindow: React.FC = () => {
           )}
         </div>
 
-        {/* Right Inspector Sidebar */}
-        <aside className="shelf-scroll-y w-64 shrink-0 space-y-4 overflow-y-auto border-l border-slate-900/8 bg-white/70 p-3.5 text-xs dark:border-white/10 dark:bg-zinc-900/75">
-          {/* Background Presets */}
-          <section className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-slate-700 dark:text-slate-200">背景套壳</span>
-              <span className="text-[10px] text-slate-400">
-                {BG_PRESETS.find((p) => p.id === style.bgId)?.label}
-              </span>
-            </div>
-            <div className="grid grid-cols-5 gap-1.5">
-              {BG_PRESETS.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  title={p.label}
-                  onClick={() => setStyle((s) => ({ ...s, bgId: p.id }))}
-                  style={{
-                    background:
-                      p.id === 'none'
-                        ? 'repeating-conic-gradient(#cbd5e1 0% 25%, #f8fafc 0% 50%) 50% / 10px 10px'
-                        : p.css,
-                  }}
-                  className={[
-                    'h-8 rounded-lg border transition-transform hover:scale-105',
-                    style.bgId === p.id
-                      ? 'border-blue-500 ring-2 ring-blue-500/50'
-                      : 'border-slate-900/12 dark:border-white/15',
-                  ].join(' ')}
-                />
-              ))}
-            </div>
-          </section>
-
-          {/* Aspect Ratio */}
-          {style.bgId !== 'none' && (
-            <section className="space-y-1.5">
-              <div className="font-semibold text-slate-700 dark:text-slate-200">画布比例</div>
-              <div className="grid grid-cols-4 gap-1">
-                {(['auto', '16:9', '4:3', '1:1'] as AspectPreset[]).map((a) => (
-                  <button
-                    key={a}
-                    type="button"
-                    onClick={() => setStyle((s) => ({ ...s, aspect: a }))}
-                    className={[
-                      'rounded-lg py-1 text-[11px] font-medium transition-colors',
-                      style.aspect === a
-                        ? 'bg-blue-500 text-white'
-                        : 'bg-slate-900/5 text-slate-600 hover:bg-slate-900/10 dark:bg-white/8 dark:text-slate-300',
-                    ].join(' ')}
-                  >
-                    {a === 'auto' ? '自适应' : a}
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Padding, Radius, Shadow sliders */}
-          <section className="space-y-2.5">
-            {style.bgId !== 'none' && (
-              <div>
-                <div className="mb-1 flex justify-between text-[11px]">
-                  <span className="text-slate-500 dark:text-slate-400">内边距</span>
-                  <span className="font-mono text-slate-700 dark:text-slate-200">{style.padding}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={style.padding}
-                  onChange={(e) => setStyle((s) => ({ ...s, padding: Number(e.target.value) }))}
-                  className="w-full accent-blue-500"
-                />
-              </div>
-            )}
-
-            <div>
-              <div className="mb-1 flex justify-between text-[11px]">
-                <span className="text-slate-500 dark:text-slate-400">圆角</span>
-                <span className="font-mono text-slate-700 dark:text-slate-200">{style.radius}px</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={32}
-                value={style.radius}
-                onChange={(e) => setStyle((s) => ({ ...s, radius: Number(e.target.value) }))}
-                className="w-full accent-blue-500"
-              />
-            </div>
-
-            {style.bgId !== 'none' && (
-              <div>
-                <div className="mb-1 flex justify-between text-[11px]">
-                  <span className="text-slate-500 dark:text-slate-400">立体阴影</span>
-                  <span className="font-mono text-slate-700 dark:text-slate-200">{style.shadow}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={style.shadow}
-                  onChange={(e) => setStyle((s) => ({ ...s, shadow: Number(e.target.value) }))}
-                  className="w-full accent-blue-500"
-                />
-              </div>
-            )}
-
-            <label className="flex cursor-pointer items-center justify-between rounded-xl bg-slate-900/[0.04] px-2.5 py-2 dark:bg-white/[0.05]">
-              <span className="font-medium text-slate-700 dark:text-slate-200">窗口装饰顶栏</span>
-              <input
-                type="checkbox"
-                checked={style.windowFrame}
-                onChange={(e) => setStyle((s) => ({ ...s, windowFrame: e.target.checked }))}
-                className="h-4 w-4 accent-blue-500"
-              />
-            </label>
-          </section>
-
-          <hr className="border-slate-900/8 dark:border-white/10" />
-
-          {/* Annotation Color & Size */}
-          <section className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-slate-700 dark:text-slate-200">标注颜色</span>
-              <Eraser className="h-3.5 w-3.5 text-slate-400" />
-            </div>
-            <div className="grid grid-cols-8 gap-1">
-              {STROKE_COLORS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setColor(c)}
-                  style={{ backgroundColor: c }}
-                  className={[
-                    'h-6 w-6 rounded-full border transition-transform hover:scale-110',
-                    color === c
-                      ? 'border-blue-500 ring-2 ring-blue-500/60'
-                      : 'border-slate-900/15 dark:border-white/20',
-                  ].join(' ')}
-                />
-              ))}
-            </div>
-
-            <div>
-              <div className="mb-1 flex justify-between text-[11px]">
-                <span className="text-slate-500 dark:text-slate-400">粗细 / 颗粒度</span>
-                <span className="font-mono text-slate-700 dark:text-slate-200">{strokeWidth}</span>
-              </div>
-              <input
-                type="range"
-                min={2}
-                max={10}
-                value={strokeWidth}
-                onChange={(e) => setStrokeWidth(Number(e.target.value))}
-                className="w-full accent-blue-500"
-              />
-            </div>
-          </section>
-
-          <div className="rounded-xl bg-blue-500/8 p-2.5 text-[10.5px] leading-relaxed text-blue-600 dark:text-blue-300">
-            提示：<kbd className="font-mono font-semibold">Ctrl+Z</kbd> 撤销 ·{' '}
-            <kbd className="font-mono font-semibold">Ctrl+Enter</kbd> 复制成品 · 支持先标注打码再套壳美化。
+        {/* Compact Right Inspector Sidebar (224px, 2-Tab Clean Switch) */}
+        <aside className="shelf-scroll-y flex w-56 shrink-0 flex-col overflow-y-auto border-l border-slate-900/8 bg-white/75 p-3 text-xs dark:border-white/10 dark:bg-zinc-900/75">
+          {/* Inspector Mode Tabs */}
+          <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-slate-900/[0.05] p-1 dark:bg-white/[0.06]">
+            <button
+              type="button"
+              onClick={() => setInspectorTab('annotate')}
+              className={[
+                'rounded-lg py-1 text-[11px] font-semibold transition-colors',
+                inspectorTab === 'annotate'
+                  ? 'bg-white text-slate-800 shadow-sm dark:bg-zinc-800 dark:text-white'
+                  : 'text-slate-500 hover:text-slate-700 dark:text-slate-400',
+              ].join(' ')}
+            >
+              标注样式
+            </button>
+            <button
+              type="button"
+              onClick={() => setInspectorTab('background')}
+              className={[
+                'rounded-lg py-1 text-[11px] font-semibold transition-colors',
+                inspectorTab === 'background'
+                  ? 'bg-white text-slate-800 shadow-sm dark:bg-zinc-800 dark:text-white'
+                  : 'text-slate-500 hover:text-slate-700 dark:text-slate-400',
+              ].join(' ')}
+            >
+              背景套壳
+            </button>
           </div>
+
+          {inspectorTab === 'annotate' ? (
+            <div className="space-y-4">
+              <section className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-700 dark:text-slate-200">标注颜色</span>
+                  <Eraser className="h-3.5 w-3.5 text-slate-400" />
+                </div>
+                <div className="grid grid-cols-4 gap-2">
+                  {STROKE_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setColor(c)}
+                      style={{ backgroundColor: c }}
+                      className={[
+                        'h-7 w-full rounded-lg border transition-transform hover:scale-105',
+                        color === c
+                          ? 'border-blue-500 ring-2 ring-blue-500/60'
+                          : 'border-slate-900/15 dark:border-white/20',
+                      ].join(' ')}
+                    />
+                  ))}
+                </div>
+              </section>
+
+              <section className="space-y-1.5">
+                <div className="flex justify-between text-[11px]">
+                  <span className="text-slate-500 dark:text-slate-400">粗细 / 马赛克颗粒</span>
+                  <span className="font-mono text-slate-700 dark:text-slate-200">{strokeWidth}</span>
+                </div>
+                <input
+                  type="range"
+                  min={2}
+                  max={10}
+                  value={strokeWidth}
+                  onChange={(e) => setStrokeWidth(Number(e.target.value))}
+                  className="w-full accent-blue-500"
+                />
+              </section>
+
+              <div className="rounded-xl bg-blue-500/8 p-2.5 text-[10.5px] leading-relaxed text-blue-600 dark:text-blue-300">
+                <kbd className="font-mono font-semibold">Ctrl+Z</kbd> 撤销 ·{' '}
+                <kbd className="font-mono font-semibold">Ctrl+Enter</kbd> 复制成品 ·{' '}
+                <kbd className="font-mono font-semibold">Esc</kbd> 关闭
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3.5">
+              {/* Background Presets */}
+              <section className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-700 dark:text-slate-200">背景预设</span>
+                  <span className="text-[10px] text-slate-400">
+                    {BG_PRESETS.find((p) => p.id === style.bgId)?.label}
+                  </span>
+                </div>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {BG_PRESETS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      title={p.label}
+                      onClick={() => setStyle((s) => ({ ...s, bgId: p.id }))}
+                      style={{
+                        background:
+                          p.id === 'none'
+                            ? 'repeating-conic-gradient(#cbd5e1 0% 25%, #f8fafc 0% 50%) 50% / 10px 10px'
+                            : p.css,
+                      }}
+                      className={[
+                        'h-7 rounded-lg border transition-transform hover:scale-105',
+                        style.bgId === p.id
+                          ? 'border-blue-500 ring-2 ring-blue-500/50'
+                          : 'border-slate-900/12 dark:border-white/15',
+                      ].join(' ')}
+                    />
+                  ))}
+                </div>
+              </section>
+
+              {style.bgId !== 'none' && (
+                <section className="space-y-1.5">
+                  <div className="font-semibold text-slate-700 dark:text-slate-200">画布比例</div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {(['auto', '16:9', '4:3', '1:1'] as AspectPreset[]).map((a) => (
+                      <button
+                        key={a}
+                        type="button"
+                        onClick={() => setStyle((s) => ({ ...s, aspect: a }))}
+                        className={[
+                          'rounded-lg py-1 text-[10.5px] font-medium transition-colors',
+                          style.aspect === a
+                            ? 'bg-blue-500 text-white'
+                            : 'bg-slate-900/5 text-slate-600 hover:bg-slate-900/10 dark:bg-white/8 dark:text-slate-300',
+                        ].join(' ')}
+                      >
+                        {a === 'auto' ? '自适应' : a}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              <section className="space-y-2.5">
+                {style.bgId !== 'none' && (
+                  <div>
+                    <div className="mb-1 flex justify-between text-[11px]">
+                      <span className="text-slate-500 dark:text-slate-400">内边距</span>
+                      <span className="font-mono text-slate-700 dark:text-slate-200">{style.padding}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={style.padding}
+                      onChange={(e) => setStyle((s) => ({ ...s, padding: Number(e.target.value) }))}
+                      className="w-full accent-blue-500"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <div className="mb-1 flex justify-between text-[11px]">
+                    <span className="text-slate-500 dark:text-slate-400">圆角</span>
+                    <span className="font-mono text-slate-700 dark:text-slate-200">{style.radius}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={32}
+                    value={style.radius}
+                    onChange={(e) => setStyle((s) => ({ ...s, radius: Number(e.target.value) }))}
+                    className="w-full accent-blue-500"
+                  />
+                </div>
+
+                {style.bgId !== 'none' && (
+                  <div>
+                    <div className="mb-1 flex justify-between text-[11px]">
+                      <span className="text-slate-500 dark:text-slate-400">立体阴影</span>
+                      <span className="font-mono text-slate-700 dark:text-slate-200">{style.shadow}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={style.shadow}
+                      onChange={(e) => setStyle((s) => ({ ...s, shadow: Number(e.target.value) }))}
+                      className="w-full accent-blue-500"
+                    />
+                  </div>
+                )}
+
+                <label className="flex cursor-pointer items-center justify-between rounded-xl bg-slate-900/[0.04] px-2.5 py-2 dark:bg-white/[0.05]">
+                  <span className="font-medium text-slate-700 dark:text-slate-200">窗口装饰顶栏</span>
+                  <input
+                    type="checkbox"
+                    checked={style.windowFrame}
+                    onChange={(e) => setStyle((s) => ({ ...s, windowFrame: e.target.checked }))}
+                    className="h-4 w-4 accent-blue-500"
+                  />
+                </label>
+              </section>
+            </div>
+          )}
         </aside>
       </div>
     </div>

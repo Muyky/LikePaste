@@ -290,12 +290,12 @@ export const QuickLookWindow: React.FC = () => {
               </button>
               <button
                 type="button"
-                title="打开图片美化与标注编辑器"
+                title="编辑图片（标注、打码、背景）"
                 onClick={() => void openImageStudio(item.id)}
                 className="flex items-center gap-1 rounded-lg bg-fuchsia-500/12 px-2 py-1 text-[11px] font-medium text-fuchsia-600 transition-colors hover:bg-fuchsia-500/20 dark:text-fuchsia-400"
               >
                 <Wand2 className="h-3.5 w-3.5" />
-                美化/标注
+                编辑
               </button>
               <button
                 type="button"

@@ -1,13 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Download, Pin, ScanText, Wand2, X } from 'lucide-react';
+import { Check, Download, Pencil, Pin, X } from 'lucide-react';
 import {
-  copyTextOnly,
   getSettings,
   hideImageQuickAccess,
   openImageStudio,
   openPinImageWindow,
   resolveImageSrc,
-  runItemOcr,
   saveItemImageToDesktop,
   subscribeImageQuickAccessShow,
 } from '../lib/api';
@@ -19,7 +17,6 @@ export const ImageQuickAccessWindow: React.FC = () => {
   const [hovered, setHovered] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [ocrBusy, setOcrBusy] = useState(false);
 
   const timerRef = useRef<number | null>(null);
   const hideAnimRef = useRef<number | null>(null);
@@ -57,7 +54,7 @@ export const ImageQuickAccessWindow: React.FC = () => {
     setVisible(false);
     hideAnimRef.current = window.setTimeout(() => {
       void hideImageQuickAccess();
-    }, 180);
+    }, 200);
   }, [clearTimers]);
 
   const startCountdown = useCallback(
@@ -77,7 +74,6 @@ export const ImageQuickAccessWindow: React.FC = () => {
     subscribeImageQuickAccessShow((next) => {
       setPayload(next);
       setStatusMsg(null);
-      setOcrBusy(false);
       setHovered(false);
       setVisible(true);
       startCountdown(next.durationMs || 5000);
@@ -94,48 +90,35 @@ export const ImageQuickAccessWindow: React.FC = () => {
     setHovered(true);
     if (timerRef.current) {
       const elapsed = Date.now() - startedAtRef.current;
-      remainingRef.current = Math.max(1200, remainingRef.current - elapsed);
+      remainingRef.current = Math.max(1500, remainingRef.current - elapsed);
       clearTimers();
     }
   };
 
   const handleMouseLeave = () => {
     setHovered(false);
-    if (visible && !ocrBusy) {
+    if (visible) {
       startCountdown(remainingRef.current);
     }
   };
 
   const handlePin = async () => {
     if (!payload) return;
-    await openPinImageWindow(payload.itemId);
     dismiss();
-  };
-
-  const handleStudio = async () => {
-    if (!payload) return;
-    await openImageStudio(payload.itemId);
-    dismiss();
-  };
-
-  const handleOcr = async () => {
-    if (!payload || ocrBusy) return;
-    clearTimers();
-    setOcrBusy(true);
-    setStatusMsg('正在本地 OCR 识别...');
     try {
-      const updated = await runItemOcr(payload.itemId);
-      if (updated.ocrText && updated.ocrText.trim()) {
-        await copyTextOnly(updated.ocrText);
-        setStatusMsg(`已复制 ${updated.ocrText.length} 字`);
-      } else {
-        setStatusMsg('未识别到文字');
-      }
+      await openPinImageWindow(payload.itemId);
     } catch {
-      setStatusMsg('OCR 识别失败');
-    } finally {
-      setOcrBusy(false);
-      startCountdown(2200);
+      // ignore
+    }
+  };
+
+  const handleEdit = async () => {
+    if (!payload) return;
+    dismiss();
+    try {
+      await openImageStudio(payload.itemId);
+    } catch {
+      // ignore
     }
   };
 
@@ -148,7 +131,7 @@ export const ImageQuickAccessWindow: React.FC = () => {
     } catch {
       setStatusMsg('保存失败');
     } finally {
-      startCountdown(1800);
+      startCountdown(1600);
     }
   };
 
@@ -159,102 +142,98 @@ export const ImageQuickAccessWindow: React.FC = () => {
       <div
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
+        style={{
+          transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        }}
         className={[
-          'relative flex h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white/92 shadow-2xl backdrop-blur-2xl transition-all duration-200 dark:border-white/14 dark:bg-zinc-900/92',
-          visible ? 'translate-y-0 scale-100 opacity-100' : 'translate-y-2 scale-95 opacity-0',
+          'group relative flex h-full w-full overflow-hidden rounded-2xl border border-white/18 bg-zinc-950/88 shadow-2xl backdrop-blur-2xl transition-all duration-250',
+          visible ? 'translate-x-0 scale-100 opacity-100' : 'translate-x-4 scale-95 opacity-0',
         ].join(' ')}
       >
-        {/* Top Thumbnail Preview Area */}
-        <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-slate-900/[0.05] px-2.5 pt-2 pb-1.5 dark:bg-black/45">
+        {/* Clean full-bleed thumbnail preview */}
+        <div
+          onClick={() => void handleEdit()}
+          title="点击直接编辑图片"
+          className="relative flex h-full w-full cursor-pointer items-center justify-center overflow-hidden p-2 pb-10"
+        >
           <img
             src={resolveImageSrc(payload.imagePath)}
             alt="剪贴板图片"
             draggable={false}
-            onClick={() => void handleStudio()}
-            title="点击打开美化与标注编辑器"
-            className="max-h-full max-w-full cursor-pointer rounded-lg object-contain shadow-sm transition-transform hover:scale-[1.02]"
+            className="max-h-full max-w-full rounded-lg object-contain shadow-md transition-transform duration-200 group-hover:scale-[1.02]"
           />
+        </div>
 
-          {/* Top-left source badge */}
-          <div className="pointer-events-none absolute top-2 left-2 flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-md">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            <span className="max-w-[110px] truncate">{payload.sourceApp}</span>
-            {payload.width > 0 && payload.height > 0 && (
-              <span className="font-mono text-[9.5px] text-white/75">
-                {payload.width}×{payload.height}
-              </span>
-            )}
+        {/* Minimal size pill (top-left, subtle) */}
+        {payload.width > 0 && payload.height > 0 && (
+          <div className="pointer-events-none absolute top-2 left-2 rounded-full bg-black/50 px-2 py-0.5 font-mono text-[9.5px] font-medium text-white/85 backdrop-blur-md">
+            {payload.width}×{payload.height}
           </div>
+        )}
 
-          {/* Top-right close */}
-          <button
-            type="button"
-            onClick={dismiss}
-            title="关闭"
-            className="absolute top-1.5 right-1.5 rounded-full bg-black/45 p-1 text-white/85 transition-colors hover:bg-black/75 hover:text-white"
-          >
-            <X className="h-3 w-3" />
-          </button>
+        {/* Close button (top-right, fades in on hover) */}
+        <button
+          type="button"
+          onClick={dismiss}
+          title="关闭"
+          className={[
+            'absolute top-1.5 right-1.5 rounded-full bg-black/55 p-1 text-white/85 backdrop-blur-md transition-all duration-150 hover:bg-black/80 hover:text-white',
+            hovered ? 'scale-100 opacity-100' : 'scale-90 opacity-60',
+          ].join(' ')}
+        >
+          <X className="h-3 w-3" />
+        </button>
 
-          {/* Status overlay pill */}
-          {statusMsg && (
-            <div className="absolute right-2 bottom-1.5 flex items-center gap-1 rounded-full bg-blue-500/95 px-2 py-0.5 text-[10px] font-semibold text-white shadow">
-              <Check className="h-3 w-3" />
-              {statusMsg}
-            </div>
-          )}
+        {/* Status Toast */}
+        {statusMsg && (
+          <div className="pointer-events-none absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full bg-black/80 px-3 py-1 text-[11px] font-semibold text-white shadow-lg backdrop-blur-md">
+            <Check className="h-3.5 w-3.5 text-emerald-400" />
+            {statusMsg}
+          </div>
+        )}
+
+        {/* CleanShot-style 3-button floating bottom pill: 贴图 / 编辑 / 保存 */}
+        <div className="absolute right-2 bottom-2 left-2 flex items-center justify-center gap-1.5">
+          <div className="grid w-full grid-cols-3 gap-1 rounded-xl border border-white/12 bg-zinc-900/82 p-1 shadow-lg backdrop-blur-xl">
+            <button
+              type="button"
+              onClick={() => void handlePin()}
+              title="悬浮贴图置顶到屏幕"
+              className="flex items-center justify-center gap-1 rounded-lg py-1 text-[11px] font-medium text-white/90 transition-colors hover:bg-white/15 hover:text-white"
+            >
+              <Pin className="h-3.5 w-3.5 text-blue-400" />
+              贴图
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleEdit()}
+              title="标注、打码与背景编辑"
+              className="flex items-center justify-center gap-1 rounded-lg py-1 text-[11px] font-medium text-white/90 transition-colors hover:bg-white/15 hover:text-white"
+            >
+              <Pencil className="h-3.5 w-3.5 text-fuchsia-400" />
+              编辑
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSave()}
+              title="另存为 PNG 到桌面"
+              className="flex items-center justify-center gap-1 rounded-lg py-1 text-[11px] font-medium text-white/90 transition-colors hover:bg-white/15 hover:text-white"
+            >
+              <Download className="h-3.5 w-3.5 text-emerald-400" />
+              保存
+            </button>
+          </div>
         </div>
 
-        {/* Bottom CleanShot-style Quick Action Strip */}
-        <div className="grid shrink-0 grid-cols-4 gap-1 border-t border-slate-900/8 bg-white/75 px-2 py-1.5 dark:border-white/10 dark:bg-zinc-900/80">
-          <button
-            type="button"
-            onClick={() => void handlePin()}
-            title="悬浮贴图置顶到屏幕"
-            className="flex items-center justify-center gap-1 rounded-lg bg-blue-500/10 py-1.5 text-[11px] font-semibold text-blue-600 transition-colors hover:bg-blue-500 hover:text-white dark:text-blue-400"
-          >
-            <Pin className="h-3.5 w-3.5" />
-            贴图
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleStudio()}
-            title="美化套壳与标注打码"
-            className="flex items-center justify-center gap-1 rounded-lg bg-fuchsia-500/10 py-1.5 text-[11px] font-semibold text-fuchsia-600 transition-colors hover:bg-fuchsia-500 hover:text-white dark:text-fuchsia-400"
-          >
-            <Wand2 className="h-3.5 w-3.5" />
-            美化
-          </button>
-          <button
-            type="button"
-            disabled={ocrBusy}
-            onClick={() => void handleOcr()}
-            title="本地离线 OCR 提取图片文字并复制"
-            className="flex items-center justify-center gap-1 rounded-lg bg-violet-500/10 py-1.5 text-[11px] font-semibold text-violet-600 transition-colors hover:bg-violet-500 hover:text-white disabled:opacity-50 dark:text-violet-400"
-          >
-            <ScanText className="h-3.5 w-3.5" />
-            取字
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleSave()}
-            title="另存为 PNG 到桌面"
-            className="flex items-center justify-center gap-1 rounded-lg bg-slate-900/6 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-900/15 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/20"
-          >
-            <Download className="h-3.5 w-3.5" />
-            保存
-          </button>
-        </div>
-
-        {/* Subtle countdown bar at bottom */}
-        {!hovered && !ocrBusy && (
-          <div className="h-[2px] w-full bg-slate-900/5 dark:bg-white/5">
+        {/* Subtle countdown bar at very bottom edge */}
+        {!hovered && (
+          <div className="pointer-events-none absolute right-0 bottom-0 left-0 h-[2px] bg-white/5">
             <div
               key={payload.itemId}
               style={{
                 animation: `qa-shrink ${payload.durationMs || 5000}ms linear forwards`,
               }}
-              className="h-full bg-gradient-to-r from-blue-500 via-fuchsia-500 to-violet-500"
+              className="h-full bg-white/45"
             />
           </div>
         )}

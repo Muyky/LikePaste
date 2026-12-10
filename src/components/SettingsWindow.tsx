@@ -631,7 +631,7 @@ export const SettingsWindow: React.FC = () => {
                     图片快捷悬浮窗（复制/截图后）
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    复制或截图进入剪贴板时，在角落弹出无焦点缩略图卡片，一键贴图置顶、美化标注、OCR 取字或另存为
+                    复制或截图进入剪贴板时，在角落弹出无焦点缩略图卡片，一键贴图、编辑或保存 PNG
                   </div>
                 </div>
                 <button

@@ -372,7 +372,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               className="flex items-center justify-center gap-1 rounded-lg bg-fuchsia-500/10 px-2 py-1 text-[11px] font-medium text-fuchsia-600 transition-colors hover:bg-fuchsia-500 hover:text-white dark:text-fuchsia-400"
             >
               <Wand2 className="h-3 w-3" />
-              美化/标注
+              编辑图片
             </button>
           )}
         </div>
