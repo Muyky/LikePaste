@@ -823,20 +823,21 @@ fn update_item_content(
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
     let trimmed = url.trim();
-    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
-        return Err("仅支持打开 http/https 链接".to_string());
-    }
-    #[cfg(windows)]
+    if trimmed.is_empty()
+        || trimmed.len() > 4096
+        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", trimmed])
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        return Err("链接包含非法空白或控制字符".to_string());
     }
-    Ok(())
+    let rest = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .ok_or_else(|| "仅支持打开 http/https 链接".to_string())?;
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if host.is_empty() || !host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']')) {
+        return Err("无效的链接主机名".to_string());
+    }
+    platform::open_url_safe(trimmed)
 }
 
 #[tauri::command]
@@ -1351,7 +1352,10 @@ fn paste_item(
         }
     }
     if mode == "plain" {
-        platform::write_clipboard_text(&text)?;
+        if let Err(e) = platform::write_clipboard_text(&text) {
+            clipboard::clear_suppress_event();
+            return Err(e);
+        }
     }
 
     if state.keep_open.load(Ordering::SeqCst) {

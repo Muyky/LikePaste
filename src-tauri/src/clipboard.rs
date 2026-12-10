@@ -16,6 +16,10 @@ pub fn suppress_next_event() {
     SUPPRESS_NEXT_CLIPBOARD_EVENT.store(true, Ordering::SeqCst);
 }
 
+pub fn clear_suppress_event() {
+    SUPPRESS_NEXT_CLIPBOARD_EVENT.store(false, Ordering::SeqCst);
+}
+
 pub fn classify_text(text: &str) -> (ContentType, Option<String>, Option<String>) {
     let trimmed = text.trim();
 
@@ -698,7 +702,29 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
 }
 
 /// Starts a background clipboard monitor thread using Win32 AddClipboardFormatListener.
+/// `wnd_proc` only sends a lightweight signal over a bounded channel (never blocks message pump or
+/// causes Office delayed-rendering deadlocks); actual capture runs on a dedicated worker thread
+/// with debounce + `catch_unwind` isolation.
 pub fn spawn_clipboard_monitor(app: AppHandle, db: Arc<Database>) {
+    let (tx, rx) = std::sync::mpsc::sync_channel::<u32>(32);
+
+    // Worker thread: debounces bursts and isolates panics so listener never aborts
+    let worker_app = app.clone();
+    let worker_db = db.clone();
+    std::thread::spawn(move || {
+        while let Ok(_seq) = rx.recv() {
+            // Brief coalesce window to absorb multi-event delayed-rendering bursts
+            std::thread::sleep(std::time::Duration::from_millis(45));
+            while rx.try_recv().is_ok() {}
+            let app_ref = worker_app.clone();
+            let db_ref = worker_db.clone();
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                handle_clipboard_change(&app_ref, &db_ref);
+            }));
+        }
+    });
+
+    // Win32 message-pump thread: ultra-thin wnd_proc, zero I/O or clipboard locks
     std::thread::spawn(move || {
         #[cfg(windows)]
         {
@@ -713,8 +739,7 @@ pub fn spawn_clipboard_monitor(app: AppHandle, db: Arc<Database>) {
             };
 
             struct ListenerCtx {
-                app: AppHandle,
-                db: Arc<Database>,
+                tx: std::sync::mpsc::SyncSender<u32>,
             }
 
             static mut CTX_PTR: *const ListenerCtx = std::ptr::null();
@@ -727,14 +752,15 @@ pub fn spawn_clipboard_monitor(app: AppHandle, db: Arc<Database>) {
             ) -> LRESULT {
                 if msg == WM_CLIPBOARDUPDATE && !CTX_PTR.is_null() {
                     let ctx = &*CTX_PTR;
-                    handle_clipboard_change(&ctx.app, &ctx.db);
+                    let seq = platform::get_clipboard_sequence_number();
+                    let _ = ctx.tx.try_send(seq);
                     return LRESULT(0);
                 }
                 DefWindowProcW(hwnd, msg, wparam, lparam)
             }
 
             unsafe {
-                let ctx = Box::new(ListenerCtx { app, db });
+                let ctx = Box::new(ListenerCtx { tx });
                 CTX_PTR = Box::into_raw(ctx);
 
                 let class_name: Vec<u16> = "LikePasteClipboardSink\0".encode_utf16().collect();

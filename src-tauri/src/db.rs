@@ -455,17 +455,47 @@ impl Database {
             if t.is_empty() { None } else { Some(t) }
         });
 
+        let now = Utc::now().timestamp_millis();
         if let Some(new_text) = text_content {
             let char_count = new_text.chars().count() as i64;
-            conn.execute(
-                "UPDATE items SET alias = ?1, text_content = ?2, char_count = ?3 WHERE id = ?4",
-                params![clean_alias, new_text, char_count, id],
-            )
-            .map_err(|e| e.to_string())?;
+            let content_type: String = conn
+                .query_row(
+                    "SELECT content_type FROM items WHERE id = ?1",
+                    params![id],
+                    |r| r.get(0),
+                )
+                .unwrap_or_else(|_| "text".to_string());
+            let mut hasher = Sha256::new();
+            hasher.update(content_type.as_bytes());
+            hasher.update(b"::");
+            hasher.update(new_text.as_bytes());
+            let new_hash = hex::encode(hasher.finalize());
+            let hash_conflict: bool = conn
+                .query_row(
+                    "SELECT 1 FROM items WHERE content_hash = ?1 AND id != ?2",
+                    params![new_hash, id],
+                    |_| Ok(true),
+                )
+                .optional()
+                .unwrap_or(None)
+                .unwrap_or(false);
+            if hash_conflict {
+                conn.execute(
+                    "UPDATE items SET alias = ?1, text_content = ?2, char_count = ?3, updated_at = ?4 WHERE id = ?5",
+                    params![clean_alias, new_text, char_count, now, id],
+                )
+                .map_err(|e| e.to_string())?;
+            } else {
+                conn.execute(
+                    "UPDATE items SET alias = ?1, text_content = ?2, char_count = ?3, content_hash = ?4, updated_at = ?5 WHERE id = ?6",
+                    params![clean_alias, new_text, char_count, new_hash, now, id],
+                )
+                .map_err(|e| e.to_string())?;
+            }
         } else {
             conn.execute(
-                "UPDATE items SET alias = ?1 WHERE id = ?2",
-                params![clean_alias, id],
+                "UPDATE items SET alias = ?1, updated_at = ?2 WHERE id = ?3",
+                params![clean_alias, now, id],
             )
             .map_err(|e| e.to_string())?;
         }
@@ -1813,24 +1843,49 @@ impl Database {
         let mut skipped_items = 0usize;
         let mut restored_images = 0usize;
 
+        let canon_images_dir = self
+            .images_dir
+            .canonicalize()
+            .unwrap_or_else(|_| self.images_dir.clone());
+
         for mut it in archive.items {
             if it.content_type == "image" {
                 if let Some(ref b64) = it.image_base64 {
                     if let Ok(bytes) = b64_decode(b64) {
-                        if !bytes.is_empty() {
-                            let ext = it.image_ext.as_deref().unwrap_or("png");
-                            let prefix: String = it.content_hash.chars().take(24).collect();
-                            let fname = if prefix.is_empty() {
-                                format!("restored_{}.{}", it.created_at, ext)
-                            } else {
-                                format!("{}.{}", prefix, ext)
+                        if !bytes.is_empty() && bytes.len() <= 15 * 1024 * 1024 {
+                            // Strictly whitelist image extension to prevent path traversal
+                            let raw_ext = it
+                                .image_ext
+                                .as_deref()
+                                .unwrap_or("png")
+                                .to_ascii_lowercase();
+                            let safe_ext = match raw_ext.as_str() {
+                                "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "ico" | "tif"
+                                | "tiff" => raw_ext.as_str(),
+                                _ => "png",
                             };
-                            let target = self.images_dir.join(fname);
-                            if !target.exists() {
-                                let _ = std::fs::write(&target, &bytes);
+                            // Derive filename strictly from SHA-256 of decoded bytes (never trust JSON path/hash)
+                            let mut hasher = Sha256::new();
+                            hasher.update(&bytes);
+                            let digest_hex = hex::encode(hasher.finalize());
+                            let fname = format!("{}.{}", &digest_hex[..24], safe_ext);
+                            let target = self.images_dir.join(&fname);
+                            let target_parent_ok = target
+                                .parent()
+                                .and_then(|p| p.canonicalize().ok())
+                                .map(|p| p == canon_images_dir)
+                                .unwrap_or(false);
+                            if target_parent_ok {
+                                let write_ok = if target.exists() {
+                                    true
+                                } else {
+                                    std::fs::write(&target, &bytes).is_ok()
+                                };
+                                if write_ok {
+                                    it.text_content = target.to_string_lossy().to_string();
+                                    restored_images += 1;
+                                }
                             }
-                            it.text_content = target.to_string_lossy().to_string();
-                            restored_images += 1;
                         }
                     }
                 }

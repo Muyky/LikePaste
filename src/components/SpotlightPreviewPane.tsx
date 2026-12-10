@@ -83,12 +83,16 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const saveTimerRef = useRef<number | null>(null);
   const badgeTimerRef = useRef<number | null>(null);
+  const pendingInlineRef = useRef<{ id: number; orig: string; next: string } | null>(null);
 
   const flushInlineSave = useCallback(
     async (targetId: number, originalText: string, nextText: string) => {
       if (saveTimerRef.current) {
         window.clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
+      }
+      if (pendingInlineRef.current?.id === targetId) {
+        pendingInlineRef.current = null;
       }
       if (!onInlineSave || nextText === originalText) {
         setSaveState('idle');
@@ -108,6 +112,13 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
   );
 
   useEffect(() => {
+    if (pendingInlineRef.current && pendingInlineRef.current.id !== item?.id) {
+      const p = pendingInlineRef.current;
+      pendingInlineRef.current = null;
+      if (p.next !== p.orig) {
+        void flushInlineSave(p.id, p.orig, p.next);
+      }
+    }
     if (!item) return;
     if (saveTimerRef.current) {
       window.clearTimeout(saveTimerRef.current);
@@ -120,7 +131,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
       (item.contentType === 'text' || item.contentType === 'code') &&
         looksLikeMarkdown(item.textContent)
     );
-  }, [item?.id]);
+  }, [item?.id, flushInlineSave]);
 
   useEffect(() => {
     return () => {
@@ -155,6 +166,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     const id = item.id;
     const orig = item.textContent;
+    pendingInlineRef.current = { id, orig, next: nextText };
     saveTimerRef.current = window.setTimeout(() => {
       void flushInlineSave(id, orig, nextText);
     }, 450);

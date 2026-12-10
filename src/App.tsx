@@ -465,6 +465,7 @@ export function App() {
 
   // Subscribe to real-time clipboard updates, settings sync, stack sync, and clipboard clear from Rust backend
   useEffect(() => {
+    let cancelled = false;
     let unClip: (() => void) | undefined;
     let unSettings: (() => void) | undefined;
     let unClear: (() => void) | undefined;
@@ -484,35 +485,41 @@ export function App() {
       }
       void refreshData();
     }).then((fn) => {
-      unClip = fn;
+      if (cancelled) fn();
+      else unClip = fn;
     });
 
     void subscribeSettingsUpdated((next) => {
       setSettings(next);
     }).then((fn) => {
-      unSettings = fn;
+      if (cancelled) fn();
+      else unSettings = fn;
     });
 
     void subscribeClipboardCleared(() => {
       void refreshData();
     }).then((fn) => {
-      unClear = fn;
+      if (cancelled) fn();
+      else unClear = fn;
     });
 
     void subscribeStackUpdated((st) => {
       setStackItems(st.items);
       setStackAutoCollect(st.autoCollect);
     }).then((fn) => {
-      unStack = fn;
+      if (cancelled) fn();
+      else unStack = fn;
     });
 
     void subscribeScratchpadUpdated((st) => {
       setScratchpadAutoCollect(st.autoCollect);
     }).then((fn) => {
-      unScratch = fn;
+      if (cancelled) fn();
+      else unScratch = fn;
     });
 
     return () => {
+      cancelled = true;
       unClip?.();
       unSettings?.();
       unClear?.();
@@ -862,23 +869,31 @@ export function App() {
   const handleSaveEditItem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingItem) return;
-    const updated = await updateItemContent(
-      editingItem.id,
-      editingItem.alias.trim() || null,
-      editingItem.isImage ? undefined : editingItem.textContent
-    );
-    setStackItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
-    setEditingItem(null);
-    await refreshData();
-    showToast('已更新卡片信息');
+    try {
+      const updated = await updateItemContent(
+        editingItem.id,
+        editingItem.alias.trim() || null,
+        editingItem.isImage ? undefined : editingItem.textContent
+      );
+      setStackItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
+      setEditingItem(null);
+      await refreshData();
+      showToast('已更新卡片信息');
+    } catch (err) {
+      showToast(`保存失败：${String(err)}`);
+    }
   };
 
   const handleDelete = useCallback(
     async (id: number) => {
-      await deleteItem(id);
-      setStackItems((prev) => prev.filter((it) => it.id !== id));
-      await refreshData();
-      showToast('已删除记录');
+      try {
+        await deleteItem(id);
+        setStackItems((prev) => prev.filter((it) => it.id !== id));
+        await refreshData();
+        showToast('已删除记录');
+      } catch (err) {
+        showToast(`删除失败：${String(err)}`);
+      }
     },
     [refreshData, showToast]
   );

@@ -75,10 +75,19 @@ fn extract_doi(text: &str) -> Option<String> {
     None
 }
 
+fn find_ascii_case_insensitive(haystack: &str, needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || haystack.len() < needle.len() {
+        return None;
+    }
+    haystack
+        .as_bytes()
+        .windows(needle.len())
+        .position(|w| w.eq_ignore_ascii_case(needle))
+}
+
 fn extract_arxiv_id(text: &str) -> Option<String> {
-    let lower = text.to_lowercase();
-    // Case 1: explicit "arxiv:YYMM.NNNNN(vN)"
-    if let Some(pos) = lower.find("arxiv:") {
+    // Case 1: explicit "arxiv:YYMM.NNNNN(vN)" (byte-safe ASCII case-insensitive search)
+    if let Some(pos) = find_ascii_case_insensitive(text, b"arxiv:") {
         let rest = text[pos + 6..].trim_start();
         let token: String = rest
             .chars()
@@ -108,8 +117,7 @@ fn extract_arxiv_id(text: &str) -> Option<String> {
 }
 
 fn extract_pmid(text: &str) -> Option<String> {
-    let lower = text.to_lowercase();
-    if let Some(pos) = lower.find("pmid") {
+    if let Some(pos) = find_ascii_case_insensitive(text, b"pmid") {
         let rest = &text[pos + 4..];
         let trimmed = rest.trim_start_matches(|c: char| c == ':' || c == ' ' || c == '\t');
         let digits: String = trimmed.chars().take_while(|c| c.is_ascii_digit()).collect();

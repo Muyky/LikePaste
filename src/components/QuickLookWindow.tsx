@@ -142,6 +142,7 @@ export const QuickLookWindow: React.FC = () => {
   const savedBadgeTimerRef = useRef<number | null>(null);
   const itemRef = useRef<ClipboardItem | null>(null);
   itemRef.current = item;
+  const pendingEditRef = useRef<{ item: ClipboardItem; text: string } | null>(null);
 
   const isEditableText =
     !!item &&
@@ -175,15 +176,24 @@ export const QuickLookWindow: React.FC = () => {
   const handleDraftChange = (nextText: string) => {
     setDraftText(nextText);
     if (!item) return;
+    pendingEditRef.current = { item, text: nextText };
     setSaveState('saving');
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     const snapshot = item;
     saveTimerRef.current = window.setTimeout(() => {
+      pendingEditRef.current = null;
       void flushSave(snapshot, nextText);
     }, 450);
   };
 
   useEffect(() => {
+    if (pendingEditRef.current && pendingEditRef.current.item.id !== item?.id) {
+      const pending = pendingEditRef.current;
+      pendingEditRef.current = null;
+      if (pending.text !== pending.item.textContent) {
+        void flushSave(pending.item, pending.text);
+      }
+    }
     if (!item) return;
     if (saveTimerRef.current) {
       window.clearTimeout(saveTimerRef.current);
@@ -203,7 +213,7 @@ export const QuickLookWindow: React.FC = () => {
       (item.contentType === 'text' || item.contentType === 'code') &&
         looksLikeMarkdown(item.textContent)
     );
-  }, [item?.id]);
+  }, [item?.id, flushSave]);
 
   // Recompute extracted text when switching between "还原排版" and "智能合并"
   const computeExtracted = useCallback(
