@@ -176,6 +176,8 @@ export interface AppSettings {
   shelfHeight: number;
   shelfWidthPercent: number;
   sideDrawerWidth: number;
+  popoverWidth: number;
+  popoverHeight: number;
   cardWidth: number;
   quickLookWidth: number;
   quickLookHeight: number;

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import pkg from '../../package.json';
 import {
   AppWindow,
   BarChart3,
@@ -120,6 +121,8 @@ export const SettingsWindow: React.FC = () => {
     shelfHeight: 340,
     shelfWidthPercent: 100,
     sideDrawerWidth: 396,
+    popoverWidth: 340,
+    popoverHeight: 420,
     cardWidth: 252,
     quickLookWidth: 760,
     quickLookHeight: 520,
@@ -284,7 +287,7 @@ export const SettingsWindow: React.FC = () => {
           <Sliders className="h-4 w-4 text-blue-500" />
           <span className="text-sm font-semibold">LikePaste · 偏好设置</span>
           <span className="rounded-md bg-blue-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-600 dark:text-blue-400">
-            v1.6.0
+            v{pkg.version}
           </span>
         </div>
         <button
@@ -957,6 +960,22 @@ export const SettingsWindow: React.FC = () => {
                   min: 320,
                   max: 520,
                   step: 8,
+                  unit: 'px',
+                },
+                {
+                  key: 'popoverWidth' as const,
+                  label: '鼠标就近窗口宽度（支持右下角直接拖拽）',
+                  min: 280,
+                  max: 620,
+                  step: 10,
+                  unit: 'px',
+                },
+                {
+                  key: 'popoverHeight' as const,
+                  label: '鼠标就近窗口高度（支持右下角直接拖拽）',
+                  min: 300,
+                  max: 780,
+                  step: 10,
                   unit: 'px',
                 },
                 {

@@ -248,8 +248,6 @@ const SCRATCHPAD_LOGICAL_WIDTH: f64 = 440.0;
 const SCRATCHPAD_LOGICAL_HEIGHT: f64 = 540.0;
 const SPOTLIGHT_LOGICAL_WIDTH: f64 = 780.0;
 const SPOTLIGHT_LOGICAL_HEIGHT: f64 = 500.0;
-const POPOVER_LOGICAL_WIDTH: f64 = 340.0;
-const POPOVER_LOGICAL_HEIGHT: f64 = 420.0;
 
 fn apply_frameless_polish(window: &tauri::WebviewWindow, round_corners: bool, alpha: u8) {
     #[cfg(target_os = "windows")]
@@ -318,10 +316,12 @@ fn compute_main_geometry(work: &win32_helper::MonitorRect, settings: &AppSetting
             let margin = (12.0 * scale).round() as i32;
             let max_w = (work.width - margin * 2).max(260);
             let max_h = (work.height - margin * 2).max(260);
-            let w = ((POPOVER_LOGICAL_WIDTH * scale).round() as i32)
+            let logical_w = (settings.popover_width.clamp(280, 620)) as f64;
+            let logical_h = (settings.popover_height.clamp(300, 780)) as f64;
+            let w = ((logical_w * scale).round() as i32)
                 .max((280.0 * scale).round() as i32)
                 .min(max_w);
-            let h = ((POPOVER_LOGICAL_HEIGHT * scale).round() as i32)
+            let h = ((logical_h * scale).round() as i32)
                 .max((300.0 * scale).round() as i32)
                 .min(max_h);
             let offset = (12.0 * scale).round() as i32;
@@ -400,7 +400,7 @@ fn show_shelf_on_active_monitor(app: &AppHandle) {
         // Re-apply after show() so cross-DPI WM_DPICHANGED never leaves stale first-open dimensions
         apply_shelf_geometry(app, &settings);
         let _ = window.set_focus();
-        let _ = app.emit("shelf-shown", ());
+        let _ = app.emit("shelf-shown", &settings);
     }
 }
 
@@ -938,8 +938,12 @@ fn save_settings(
             let size_changed = prev.shelf_height != settings.shelf_height
                 || prev.shelf_width_percent != settings.shelf_width_percent
                 || prev.side_drawer_width != settings.side_drawer_width;
+            let popover_size_changed = prev.popover_width != settings.popover_width
+                || prev.popover_height != settings.popover_height;
             if layout_changed || (size_changed && settings.layout_mode != "cursor-popover") {
                 apply_shelf_geometry(&app, &settings);
+            } else if popover_size_changed && settings.layout_mode == "cursor-popover" {
+                apply_popover_size_in_place(&app, settings.popover_width, settings.popover_height);
             }
         }
     }
@@ -991,6 +995,44 @@ fn resize_side_width(
     settings.side_drawer_width = clamped;
     apply_shelf_geometry(&app, &settings);
     if persist {
+        state.db.save_settings(&settings)?;
+        let _ = app.emit("settings-updated", settings);
+    }
+    Ok(())
+}
+
+fn apply_popover_size_in_place(app: &AppHandle, logical_w: u32, logical_h: u32) {
+    if let Some(window) = app.get_webview_window("main") {
+        let scale = window.scale_factor().unwrap_or(1.0).max(0.75);
+        let w = ((logical_w.clamp(280, 620) as f64) * scale).round() as i32;
+        let h = ((logical_h.clamp(300, 780) as f64) * scale).round() as i32;
+        let pos = window.outer_position().unwrap_or(PhysicalPosition::new(100, 100));
+        #[cfg(target_os = "windows")]
+        {
+            if let Ok(hwnd) = window.hwnd() {
+                platform::set_window_bounds_atomic(hwnd.0 as isize, pos.x, pos.y, w, h);
+                return;
+            }
+        }
+        let _ = window.set_size(PhysicalSize::new(w as u32, h as u32));
+    }
+}
+
+#[tauri::command]
+fn resize_popover_size(
+    app: AppHandle,
+    state: State<AppState>,
+    width: u32,
+    height: u32,
+    persist: bool,
+) -> Result<(), String> {
+    let clamped_w = width.clamp(280, 620);
+    let clamped_h = height.clamp(300, 780);
+    apply_popover_size_in_place(&app, clamped_w, clamped_h);
+    if persist {
+        let mut settings = state.db.get_settings();
+        settings.popover_width = clamped_w;
+        settings.popover_height = clamped_h;
         state.db.save_settings(&settings)?;
         let _ = app.emit("settings-updated", settings);
     }
@@ -2377,7 +2419,7 @@ pub fn run() {
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("LikePaste v1.7.0")
+                .tooltip(format!("LikePaste v{}", env!("CARGO_PKG_VERSION")))
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => show_shelf_on_active_monitor(app),
                     "stack" => show_stack_window(app),
@@ -2468,6 +2510,7 @@ pub fn run() {
             set_keep_open,
             resize_shelf_height,
             resize_side_width,
+            resize_popover_size,
             open_settings,
             close_settings,
             open_quicklook,

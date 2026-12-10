@@ -105,12 +105,12 @@ export const INITIAL_MOCK_ITEMS: ClipboardItem[] = [
   {
     id: 105,
     contentType: 'files',
-    textContent: 'D:\\Design\\PasteMate_Dark_UI.fig\nD:\\Design\\Icons_Export_2x.zip\nD:\\Docs\\Architecture_v2.md',
+    textContent: 'D:\\Design\\LikePaste_Dark_UI.fig\nD:\\Design\\Icons_Export_2x.zip\nD:\\Docs\\Architecture_v2.md',
     previewTitle: '3 个文件',
     metadataJson: JSON.stringify({
       count: 3,
       files: [
-        'D:\\Design\\PasteMate_Dark_UI.fig',
+        'D:\\Design\\LikePaste_Dark_UI.fig',
         'D:\\Design\\Icons_Export_2x.zip',
         'D:\\Docs\\Architecture_v2.md',
       ],
@@ -188,6 +188,8 @@ export const INITIAL_MOCK_SETTINGS: AppSettings = {
   shelfHeight: 340,
   shelfWidthPercent: 100,
   sideDrawerWidth: 396,
+  popoverWidth: 340,
+  popoverHeight: 420,
   cardWidth: 252,
   quickLookWidth: 760,
   quickLookHeight: 520,

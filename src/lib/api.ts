@@ -471,6 +471,25 @@ export async function resizeSideWidth(width: number, persist: boolean): Promise<
   mockSettings = { ...mockSettings, sideDrawerWidth: Math.round(width) };
 }
 
+export async function resizePopoverSize(
+  width: number,
+  height: number,
+  persist: boolean
+): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('resize_popover_size', {
+      width: Math.round(width),
+      height: Math.round(height),
+      persist,
+    });
+  }
+  mockSettings = {
+    ...mockSettings,
+    popoverWidth: Math.round(width),
+    popoverHeight: Math.round(height),
+  };
+}
+
 export async function pasteItem(
   item: ClipboardItem,
   plainText: boolean,
@@ -860,14 +879,17 @@ export async function subscribeClipboardUpdates(
 
 export async function subscribeShelfVisibility(handlers: {
   onHidden: () => void;
-  onShown: () => void;
+  onShown: (settings?: AppSettings) => void;
 }): Promise<() => void> {
   if (!isTauriRuntime()) {
     return () => {};
   }
   const [unHidden, unShown] = await Promise.all([
     listen('shelf-hidden', () => handlers.onHidden()),
-    listen('shelf-shown', () => handlers.onShown()),
+    listen<AppSettings | null>('shelf-shown', (event) => {
+      const payload = event.payload && typeof event.payload === 'object' ? event.payload : undefined;
+      handlers.onShown(payload);
+    }),
   ]);
   return () => {
     unHidden();

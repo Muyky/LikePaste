@@ -49,6 +49,7 @@ import {
   reorderPinboards,
   resizeShelfHeight,
   resizeSideWidth,
+  resizePopoverSize,
   revealInExplorer,
   runItemOcr,
   saveSettings,
@@ -188,6 +189,8 @@ export function App() {
     shelfHeight: 340,
     shelfWidthPercent: 100,
     sideDrawerWidth: 396,
+    popoverWidth: 340,
+    popoverHeight: 420,
     cardWidth: 252,
     quickLookWidth: 760,
     quickLookHeight: 520,
@@ -419,12 +422,29 @@ export function App() {
   }, [loadingMore, hasMore, similarSourceItem, query, activePinboardId, activeType, imageColor, imageAspect, items.length]);
 
   useEffect(() => {
-    void getSettings().then(setSettings);
+    let active = true;
+    const loadInitialSettings = async (attempt = 0) => {
+      try {
+        const s = await getSettings();
+        if (active) setSettings(s);
+      } catch {
+        if (active && attempt < 3) {
+          window.setTimeout(() => void loadInitialSettings(attempt + 1), 250);
+        }
+      }
+    };
+    void loadInitialSettings();
     void getStackState().then((st) => {
+      if (!active) return;
       setStackItems(st.items);
       setStackAutoCollect(st.autoCollect);
     });
-    void getScratchpadState().then((st) => setScratchpadAutoCollect(st.autoCollect));
+    void getScratchpadState().then((st) => {
+      if (active) setScratchpadAutoCollect(st.autoCollect);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -529,7 +549,12 @@ export function App() {
         }
         cleanupOnHide();
       },
-      onShown: () => {
+      onShown: (incomingSettings) => {
+        if (incomingSettings) {
+          setSettings(incomingSettings);
+        } else {
+          void getSettings().then(setSettings).catch(() => {});
+        }
         setPanelVisible(true);
         setAnimNonce((n) => n + 1);
         // Defer DB refresh until after the 200ms GPU entrance animation finishes so frames stay 60/120fps
@@ -625,6 +650,44 @@ export function App() {
       window.addEventListener('mouseup', onMouseUp);
     },
     [settings.sideDrawerWidth, showToast]
+  );
+
+  const handleStartPopoverResize = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const startScreenX = e.screenX;
+      const startScreenY = e.screenY;
+      const startW = settings.popoverWidth || 340;
+      const startH = settings.popoverHeight || 420;
+      let latestW = startW;
+      let latestH = startH;
+      let rafId = 0;
+
+      const onMouseMove = (ev: MouseEvent) => {
+        latestW = Math.max(280, Math.min(620, Math.round(startW + (ev.screenX - startScreenX))));
+        latestH = Math.max(300, Math.min(780, Math.round(startH + (ev.screenY - startScreenY))));
+        if (!rafId) {
+          rafId = window.requestAnimationFrame(() => {
+            rafId = 0;
+            setSettings((prev) => ({ ...prev, popoverWidth: latestW, popoverHeight: latestH }));
+            void resizePopoverSize(latestW, latestH, false);
+          });
+        }
+      };
+
+      const onMouseUp = () => {
+        window.removeEventListener('mousemove', onMouseMove);
+        window.removeEventListener('mouseup', onMouseUp);
+        if (rafId) window.cancelAnimationFrame(rafId);
+        void resizePopoverSize(latestW, latestH, true);
+        showToast(`就近浮窗尺寸已调整为 ${latestW} × ${latestH}`);
+      };
+
+      window.addEventListener('mousemove', onMouseMove);
+      window.addEventListener('mouseup', onMouseUp);
+    },
+    [settings.popoverWidth, settings.popoverHeight, showToast]
   );
 
   // Compute virtualized horizontal window (bottom / top)
@@ -2349,9 +2412,22 @@ export function App() {
 
           {renderVerticalCardList('row')}
 
-          <footer className="flex h-[24px] shrink-0 items-center justify-between border-t border-slate-900/8 px-2.5 text-[10px] text-slate-400 dark:border-white/10 dark:text-slate-500">
+          <footer className="relative flex h-[24px] shrink-0 items-center justify-between border-t border-slate-900/8 px-2.5 pr-5 text-[10px] text-slate-400 dark:border-white/10 dark:text-slate-500">
             <span>↑ ↓ 选择 · Enter 粘贴 · Ctrl+L 切换</span>
             <span>{items.length} 条</span>
+            <div
+              onMouseDown={handleStartPopoverResize}
+              title="按住拖动调整就近浮窗尺寸"
+              className="group absolute right-0 bottom-0 flex h-5 w-5 cursor-nwse-resize items-end justify-end p-1"
+            >
+              <svg
+                className="h-2.5 w-2.5 text-slate-400/70 transition-colors group-hover:text-blue-500 dark:text-slate-500 dark:group-hover:text-blue-400"
+                viewBox="0 0 10 10"
+                fill="none"
+              >
+                <path d="M9 1L1 9M9 5L5 9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              </svg>
+            </div>
           </footer>
         </>
       )}
