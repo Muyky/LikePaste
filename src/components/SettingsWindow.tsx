@@ -937,42 +937,6 @@ export const SettingsWindow: React.FC = () => {
               </button>
             </div>
 
-            {/* Novice Mode Toggle (v1.8.1) */}
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
-              <div>
-                <div className="font-semibold text-slate-800 dark:text-slate-100">
-                  新手提示模式
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  默认开启：显示底部快捷键与操作引导文字；关闭后仅保留极简图标按钮（鼠标悬停时提示）
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={draft.noviceMode !== false}
-                onClick={() =>
-                  void persist(
-                    { ...draft, noviceMode: !(draft.noviceMode !== false) },
-                    draft.noviceMode !== false
-                      ? '已关闭新手提示模式（极简图标模式）'
-                      : '已开启新手提示模式'
-                  )
-                }
-                className={[
-                  'relative h-6 w-11 shrink-0 rounded-full transition-colors',
-                  draft.noviceMode !== false ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
-                ].join(' ')}
-              >
-                <span
-                  className={[
-                    'block h-5 w-5 rounded-full bg-white shadow transition-transform',
-                    draft.noviceMode !== false ? 'translate-x-5.5' : 'translate-x-0.5',
-                  ].join(' ')}
-                />
-              </button>
-            </div>
-
             {/* Default Plain Text */}
             <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
               <div>
@@ -2085,7 +2049,19 @@ export const SettingsWindow: React.FC = () => {
           </div>
         )}
 
-        {tab === 'guide' && <UserGuidePanel />}
+        {tab === 'guide' && (
+          <UserGuidePanel
+            noviceMode={draft.noviceMode !== false}
+            onToggleNoviceMode={() =>
+              void persist(
+                { ...draft, noviceMode: !(draft.noviceMode !== false) },
+                draft.noviceMode !== false
+                  ? '已关闭新手提示模式（极简图标模式）'
+                  : '已开启新手提示模式'
+              )
+            }
+          />
+        )}
         </main>
       </div>
 

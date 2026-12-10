@@ -693,12 +693,12 @@ pub mod platform {
         set_window_bounds_atomic_z(hwnd_raw, x, y, w, h, true);
     }
 
-    /// Ultra-lightweight pure-geometry resize/move without Z-order churn or monitor probing.
+    /// Ultra-lightweight pure-geometry resize/move without Z-order churn, monitor probing, or old-bits copy.
     /// Used for 60fps smooth wheel zooming of pinned image windows.
     pub fn set_window_bounds_fast(hwnd_raw: isize, x: i32, y: i32, w: i32, h: i32) {
         unsafe {
             use windows::Win32::UI::WindowsAndMessaging::{
-                SetWindowPos, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER,
+                SetWindowPos, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOOWNERZORDER, SWP_NOZORDER,
             };
             let hwnd = HWND(hwnd_raw as *mut std::ffi::c_void);
             let _ = SetWindowPos(
@@ -708,7 +708,7 @@ pub mod platform {
                 y,
                 w,
                 h,
-                SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOCOPYBITS,
             );
         }
     }

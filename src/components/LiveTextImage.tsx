@@ -193,7 +193,10 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
   const imageBoxRef = useRef<HTMLDivElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
-  const fetchedIdRef = useRef<number | null>(null);
+  const onItemUpdatedRef = useRef(onItemUpdated);
+  const onLayoutLoadedRef = useRef(onLayoutLoaded);
+  onItemUpdatedRef.current = onItemUpdated;
+  onLayoutLoadedRef.current = onLayoutLoaded;
 
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [boxSize, setBoxSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
@@ -205,15 +208,12 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
   const [pillPos, setPillPos] = useState<{ x: number; y: number; below: boolean } | null>(null);
   const [copiedFlash, setCopiedFlash] = useState(false);
 
-  // Sync layout and reset natural size when item changes
+  // Sync layout and reset natural size when item changes.
+  // IMPORTANT: callbacks are stored in refs so parent re-renders never cancel an in-flight OCR request.
   useEffect(() => {
     let cancelled = false;
     const cached = getCachedOcrLayout(item.id) ?? parseOcrLayout(item.metadataJson);
     setLocalLayout(cached);
-    if (cached) {
-      setCachedOcrLayout(item.id, cached);
-      onLayoutLoaded?.(cached);
-    }
     setSelectedText('');
     setPillPos(null);
     setCopiedFlash(false);
@@ -227,32 +227,41 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
       setNaturalSize({ w: 0, h: 0 });
     }
 
-    if (!cached && autoFetchLayout && item.id > 0 && fetchedIdRef.current !== item.id) {
-      fetchedIdRef.current = item.id;
-      setLoadingLayout(true);
-      ensureItemOcrLayout(item.id)
-        .then((res) => {
-          if (cancelled) return;
-          const nextLayout = res.layout ?? parseOcrLayout(res.item.metadataJson);
-          if (nextLayout) {
-            setCachedOcrLayout(item.id, nextLayout);
-            setLocalLayout(nextLayout);
-          }
-          onLayoutLoaded?.(nextLayout);
-          onItemUpdated?.(res.item);
-        })
-        .catch(() => {
-          // ignore silent OCR failure
-        })
-        .finally(() => {
-          if (!cancelled) setLoadingLayout(false);
-        });
+    if (cached) {
+      setCachedOcrLayout(item.id, cached);
+      setLoadingLayout(false);
+      onLayoutLoadedRef.current?.(cached);
+      return;
     }
+
+    if (!autoFetchLayout || item.id <= 0) {
+      setLoadingLayout(false);
+      return;
+    }
+
+    setLoadingLayout(true);
+    ensureItemOcrLayout(item.id)
+      .then((res) => {
+        const nextLayout = res.layout ?? parseOcrLayout(res.item.metadataJson);
+        if (nextLayout) {
+          setCachedOcrLayout(item.id, nextLayout);
+        }
+        if (cancelled) return;
+        setLocalLayout(nextLayout);
+        onLayoutLoadedRef.current?.(nextLayout);
+        onItemUpdatedRef.current?.(res.item);
+      })
+      .catch(() => {
+        // ignore silent OCR failure
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingLayout(false);
+      });
 
     return () => {
       cancelled = true;
     };
-  }, [item.id, item.metadataJson, autoFetchLayout, onItemUpdated, onLayoutLoaded]);
+  }, [item.id, autoFetchLayout]);
 
   // Track available container box so image fits strictly with zero scrollbars at any aspect ratio
   useEffect(() => {

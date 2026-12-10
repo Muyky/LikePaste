@@ -1920,28 +1920,34 @@ async fn open_pin_image_window(
     let ratio = (img_w / img_h.max(1.0)).clamp(0.25, 4.0);
     let work_opt = platform::get_cursor_monitor_work_area();
 
-    // Compute DPI-aware physical size strictly bounded by current monitor work area
+    // Compute DPI-aware physical size: prefer exact 1:1 physical pixel sharpness when image fits within 62% of screen
     let (scale, max_log_w, max_log_h) = if let Some(ref work) = work_opt {
         let sf = work.scale_factor.max(1.0);
         let lw = (work.width as f64) / sf;
         let lh = (work.height as f64) / sf;
-        (sf, (lw * 0.42).min(520.0).max(220.0), (lh * 0.55).min(460.0).max(160.0))
+        (sf, (lw * 0.62).min(760.0).max(260.0), (lh * 0.68).min(620.0).max(180.0))
     } else {
-        (1.0, 480.0, 400.0)
+        (1.0, 680.0, 560.0)
     };
 
-    let mut logical_w = (img_w / scale).clamp(200.0, max_log_w);
+    let mut logical_w = (img_w / scale).clamp(180.0, max_log_w);
     let mut logical_h = logical_w / ratio;
     if logical_h > max_log_h {
         logical_h = max_log_h;
         logical_w = (logical_h * ratio).clamp(160.0, max_log_w);
-    } else if logical_h < 120.0 {
-        logical_h = 120.0;
+    } else if logical_h < 100.0 {
+        logical_h = 100.0;
         logical_w = (logical_h * ratio).clamp(160.0, max_log_w);
     }
 
     let label = format!("pin_{}_{}", item_id, chrono::Utc::now().timestamp_millis() % 100000);
-    let url = format!("index.html?view=pin&id={}&ratio={:.4}", item_id, ratio);
+    let url = format!(
+        "index.html?view=pin&id={}&ratio={:.6}&nw={}&nh={}",
+        item_id,
+        ratio,
+        img_w.round() as u32,
+        img_h.round() as u32
+    );
 
     // IMPORTANT: `async fn` runs off the Windows UI thread, preventing WebView2 creation deadlock!
     let win = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(url.into()))

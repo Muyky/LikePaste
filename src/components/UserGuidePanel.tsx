@@ -83,9 +83,46 @@ const FEATURE_CARDS = [
   },
 ];
 
-export const UserGuidePanel: React.FC = () => {
+interface UserGuidePanelProps {
+  noviceMode: boolean;
+  onToggleNoviceMode: () => void;
+}
+
+export const UserGuidePanel: React.FC<UserGuidePanelProps> = ({
+  noviceMode,
+  onToggleNoviceMode,
+}) => {
   return (
     <div className="space-y-4">
+      {/* Novice Mode Toggle (placed right inside Help / Guide) */}
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-blue-500/20 bg-blue-500/[0.04] p-3.5 dark:border-blue-400/20 dark:bg-blue-500/[0.06]">
+        <div>
+          <div className="font-semibold text-slate-800 dark:text-slate-100">
+            新手提示模式
+          </div>
+          <div className="mt-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+            开启时显示底部快捷键与引导文字；熟悉后关闭可切换为极简图标模式（鼠标悬停时再提示）
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={noviceMode}
+          onClick={onToggleNoviceMode}
+          className={[
+            'relative h-6 w-11 shrink-0 rounded-full transition-colors',
+            noviceMode ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+          ].join(' ')}
+        >
+          <span
+            className={[
+              'block h-5 w-5 rounded-full bg-white shadow transition-transform',
+              noviceMode ? 'translate-x-5.5' : 'translate-x-0.5',
+            ].join(' ')}
+          />
+        </button>
+      </div>
+
       {/* Hero Banner */}
       <div className="rounded-2xl border border-blue-500/20 bg-gradient-to-br from-blue-500/[0.08] via-violet-500/[0.05] to-transparent p-4 dark:border-blue-400/20">
         <div className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-white">
