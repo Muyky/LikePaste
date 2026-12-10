@@ -31,50 +31,30 @@ const TOAST_LOGICAL_WIDTH: f64 = 240.0;
 const TOAST_LOGICAL_HEIGHT: f64 = 38.0;
 const SMART_ACTION_LOGICAL_WIDTH: f64 = 360.0;
 const SMART_ACTION_LOGICAL_HEIGHT: f64 = 88.0;
-const IMAGE_QA_LOGICAL_WIDTH: f64 = 284.0;
-const IMAGE_QA_LOGICAL_HEIGHT: f64 = 168.0;
+const IMAGE_QA_LOGICAL_WIDTH: f64 = 292.0;
+const IMAGE_QA_CARD_HEIGHT: f64 = 158.0;
+const IMAGE_QA_CARD_GAP: f64 = 10.0;
+const IMAGE_QA_PAD_Y: f64 = 14.0;
 const IMAGE_STUDIO_LOGICAL_WIDTH: f64 = 900.0;
 const IMAGE_STUDIO_LOGICAL_HEIGHT: f64 = 620.0;
 
-pub fn show_image_quick_access(app: &AppHandle, payload: ImageQuickAccessPayload, position: &str) {
-    if let Some(smart) = app.get_webview_window("smart_action") {
-        let _ = smart.hide();
-    }
-    let Some(win) = app.get_webview_window("image_quick_access") else {
-        return;
-    };
+fn position_image_qa_window(win: &tauri::WebviewWindow, card_count: usize, position: &str) {
+    let count = card_count.clamp(1, 3);
+    let logical_h = IMAGE_QA_PAD_Y
+        + (count as f64) * IMAGE_QA_CARD_HEIGHT
+        + ((count.saturating_sub(1)) as f64) * IMAGE_QA_CARD_GAP;
 
     if let Some(work) = platform::get_cursor_monitor_work_area() {
+        let sf = work.scale_factor.max(1.0);
         let max_w = ((work.width as f64) * 0.30).round() as i32;
-        let max_h = ((work.height as f64) * 0.30).round() as i32;
-        let w = ((IMAGE_QA_LOGICAL_WIDTH * work.scale_factor).round() as i32).min(max_w.max(220));
-        let h = ((IMAGE_QA_LOGICAL_HEIGHT * work.scale_factor).round() as i32).min(max_h.max(136));
-        let margin = (20.0 * work.scale_factor).round() as i32;
+        let max_h = ((work.height as f64) * 0.82).round() as i32;
+        let w = ((IMAGE_QA_LOGICAL_WIDTH * sf).round() as i32).min(max_w.max(220));
+        let h = ((logical_h * sf).round() as i32).min(max_h.max(140));
+        let margin = (18.0 * sf).round() as i32;
 
         let (x, y) = match position {
             "top-center" => (work.x + (work.width - w) / 2, work.y + margin),
             "bottom-center" => (work.x + (work.width - w) / 2, work.y + work.height - h - margin),
-            "near-cursor" => {
-                if let Some((cx, cy)) = platform::get_cursor_position() {
-                    let offset = (16.0 * work.scale_factor).round() as i32;
-                    let raw_x = if cx + offset + w > work.x + work.width - margin {
-                        cx - w - offset
-                    } else {
-                        cx + offset
-                    };
-                    let raw_y = if cy + offset + h > work.y + work.height - margin {
-                        cy - h - offset
-                    } else {
-                        cy + offset
-                    };
-                    (
-                        raw_x.clamp(work.x + 8, (work.x + work.width - w - 8).max(work.x + 8)),
-                        raw_y.clamp(work.y + 8, (work.y + work.height - h - 8).max(work.y + 8)),
-                    )
-                } else {
-                    (work.x + work.width - w - margin, work.y + work.height - h - margin)
-                }
-            }
             _ => (work.x + work.width - w - margin, work.y + work.height - h - margin),
         };
 
@@ -89,6 +69,19 @@ pub fn show_image_quick_access(app: &AppHandle, payload: ImageQuickAccessPayload
             let _ = win.set_position(PhysicalPosition::new(x, y));
             let _ = win.set_size(PhysicalSize::new(w as u32, h as u32));
         }
+    }
+}
+
+pub fn show_image_quick_access(app: &AppHandle, payload: ImageQuickAccessPayload, position: &str) {
+    if let Some(smart) = app.get_webview_window("smart_action") {
+        let _ = smart.hide();
+    }
+    let Some(win) = app.get_webview_window("image_quick_access") else {
+        return;
+    };
+
+    if !win.is_visible().unwrap_or(false) {
+        position_image_qa_window(&win, 1, position);
     }
 
     let _ = win.emit("image-quick-access-show", payload);
@@ -406,6 +399,8 @@ fn show_shelf_on_active_monitor(app: &AppHandle) {
     apply_shelf_geometry(app, &settings);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
+        // Re-apply after show() so cross-DPI WM_DPICHANGED never leaves stale first-open dimensions
+        apply_shelf_geometry(app, &settings);
         let _ = window.set_focus();
         let _ = app.emit("shelf-shown", ());
     }
@@ -430,6 +425,7 @@ fn show_settings_window(app: &AppHandle) {
                 if let Ok(hwnd) = win.hwnd() {
                     platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, w, h);
                     let _ = win.show();
+                    platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, w, h);
                     let _ = win.set_focus();
                     return;
                 }
@@ -1426,6 +1422,32 @@ fn hide_image_quick_access(app: AppHandle) {
 }
 
 #[tauri::command]
+fn resize_image_quick_access_stack(app: AppHandle, state: State<AppState>, count: usize) {
+    let Some(win) = app.get_webview_window("image_quick_access") else {
+        return;
+    };
+    if count == 0 {
+        let _ = win.hide();
+        return;
+    }
+    let pos = state.db.get_settings().smart_action_position;
+    position_image_qa_window(&win, count, &pos);
+}
+
+#[tauri::command]
+async fn start_native_file_drag(app: AppHandle, file_path: String) -> Result<(), String> {
+    // Run Shell OLE drag-and-drop on main UI thread so Windows mouse capture cooperates cleanly
+    let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
+    let path_buf = PathBuf::from(file_path);
+    app.run_on_main_thread(move || {
+        let res = platform::start_native_file_drag(&path_buf);
+        let _ = tx.send(res);
+    })
+    .map_err(|e| format!("调度拖拽失败: {e}"))?;
+    rx.recv().map_err(|e| format!("拖拽中断: {e}"))?
+}
+
+#[tauri::command]
 async fn open_pin_image_window(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -2416,6 +2438,8 @@ pub fn run() {
             get_item_by_id,
             copy_text_only,
             hide_image_quick_access,
+            resize_image_quick_access_stack,
+            start_native_file_drag,
             open_pin_image_window,
             resize_pin_window,
             open_image_studio,

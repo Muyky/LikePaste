@@ -629,10 +629,19 @@ pub mod platform {
 
     pub fn set_window_bounds_atomic(hwnd_raw: isize, x: i32, y: i32, w: i32, h: i32) {
         unsafe {
+            use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONEAREST};
             use windows::Win32::UI::WindowsAndMessaging::{
-                SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOOWNERZORDER,
+                SetWindowPos, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOOWNERZORDER,
             };
             let hwnd = HWND(hwnd_raw as *mut std::ffi::c_void);
+            let cur_mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            let dst_mon = MonitorFromPoint(
+                POINT {
+                    x: x + w / 2,
+                    y: y + h / 2,
+                },
+                MONITOR_DEFAULTTONEAREST,
+            );
             let _ = SetWindowPos(
                 hwnd,
                 HWND_TOPMOST,
@@ -642,6 +651,85 @@ pub mod platform {
                 h,
                 SWP_NOACTIVATE | SWP_NOOWNERZORDER,
             );
+            // Cross-monitor DPI switch: WM_DPICHANGED may overwrite size on the first move,
+            // so re-apply exact physical bounds once the window has entered the target monitor.
+            if cur_mon != dst_mon {
+                let _ = SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    x,
+                    y,
+                    w,
+                    h,
+                    SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED,
+                );
+            }
+        }
+    }
+
+    /// Starts a native Windows OLE/Shell file drag-and-drop (CF_HDROP) so the user can drag
+    /// a clipboard image directly into WeChat, Word, PowerPoint, browsers, or Explorer.
+    pub fn start_native_file_drag(file_path: &Path) -> Result<(), String> {
+        use windows::core::PCWSTR;
+        use windows::Win32::System::Com::IDataObject;
+        use windows::Win32::System::Ole::{OleInitialize, OleUninitialize, DROPEFFECT_COPY};
+        use windows::Win32::UI::Shell::{
+            ILFree, IShellFolder, SHBindToParent, SHDoDragDrop, SHParseDisplayName,
+        };
+
+        if !file_path.exists() {
+            return Err("图片文件不存在".to_string());
+        }
+        let abs = std::fs::canonicalize(file_path).unwrap_or_else(|_| file_path.to_path_buf());
+        let raw = abs.to_string_lossy();
+        let clean = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+        let wide: Vec<u16> = clean.encode_utf16().chain(std::iter::once(0)).collect();
+
+        unsafe {
+            let ole_ok = OleInitialize(None).is_ok();
+            let mut pidl = std::ptr::null_mut();
+            let parse_res = SHParseDisplayName(
+                PCWSTR(wide.as_ptr()),
+                None,
+                &mut pidl,
+                0,
+                None,
+            );
+            if let Err(e) = parse_res {
+                if ole_ok {
+                    OleUninitialize();
+                }
+                return Err(format!("无法解析文件路径: {e}"));
+            }
+
+            let mut child_pidl: *mut windows::Win32::UI::Shell::Common::ITEMIDLIST =
+                std::ptr::null_mut();
+            let folder_res: Result<IShellFolder, _> =
+                SHBindToParent(pidl, Some(&mut child_pidl));
+            let drag_res = match folder_res {
+                Ok(folder) => {
+                    let children = [child_pidl as *const windows::Win32::UI::Shell::Common::ITEMIDLIST];
+                    match folder.GetUIObjectOf::<_, IDataObject>(HWND::default(), &children, None) {
+                        Ok(data_obj) => {
+                            let _ = SHDoDragDrop(
+                                HWND::default(),
+                                &data_obj,
+                                None,
+                                DROPEFFECT_COPY,
+                            );
+                            Ok(())
+                        }
+                        Err(e) => Err(format!("创建拖拽对象失败: {e}")),
+                    }
+                }
+                Err(e) => Err(format!("绑定父目录失败: {e}")),
+            };
+
+            ILFree(Some(pidl));
+            if ole_ok {
+                OleUninitialize();
+            }
+            drag_res
         }
     }
 
@@ -1102,6 +1190,7 @@ pub mod platform {
         }
     }
     pub fn set_window_bounds_atomic(_hwnd_raw: isize, _x: i32, _y: i32, _w: i32, _h: i32) {}
+    pub fn start_native_file_drag(_file_path: &Path) -> Result<(), String> { Ok(()) }
     pub fn get_cursor_monitor_work_area() -> Option<MonitorRect> { None }
     pub fn is_clipboard_private() -> bool { false }
     pub fn read_clipboard_files() -> Option<Vec<String>> { None }

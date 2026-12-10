@@ -158,9 +158,37 @@ export const SmartActionWindow: React.FC = () => {
             type="button"
             title="关闭"
             onClick={dismissSmooth}
-            className="shrink-0 rounded-md p-0.5 text-slate-400 transition-colors hover:bg-slate-900/8 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+            className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-900/8 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
           >
-            <X className="h-3.5 w-3.5" />
+            <svg className="pointer-events-none absolute inset-0 h-6 w-6 -rotate-90" viewBox="0 0 24 24">
+              <circle
+                cx="12"
+                cy="12"
+                r="9"
+                fill="none"
+                stroke="currentColor"
+                strokeOpacity="0.16"
+                strokeWidth="1.8"
+              />
+              <circle
+                cx="12"
+                cy="12"
+                r="9"
+                fill="none"
+                stroke={payload.accent}
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeDasharray={56.55}
+                strokeDashoffset={hovered || !barDraining ? 0 : 56.55}
+                style={{
+                  transition:
+                    hovered || !barDraining
+                      ? 'none'
+                      : `stroke-dashoffset ${payload.durationMs || 4000}ms linear`,
+                }}
+              />
+            </svg>
+            <X className="relative h-3 w-3" />
           </button>
         </div>
 
@@ -202,21 +230,6 @@ export const SmartActionWindow: React.FC = () => {
               })}
             </div>
           )}
-        </div>
-
-        {/* Subtle Auto-Dismiss Progress Bar */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-slate-900/5 dark:bg-white/6">
-          <div
-            style={{
-              backgroundColor: payload.accent,
-              width: hovered ? '100%' : barDraining ? '0%' : '100%',
-              transition:
-                hovered || !barDraining
-                  ? 'none'
-                  : `width ${payload.durationMs || 4000}ms linear`,
-            }}
-            className="h-full opacity-75"
-          />
         </div>
       </div>
     </div>

@@ -161,12 +161,80 @@ function computeCompositionMetrics(imgW: number, imgH: number, style: StudioStyl
   };
 }
 
+function getAnnotationBoundsPx(
+  ann: Annotation,
+  m: ReturnType<typeof computeCompositionMetrics>
+): { x: number; y: number; w: number; h: number } {
+  const scaleRef = Math.max(m.imgW, m.imgH) / 900;
+  const ax1 = m.imgX + ann.x1 * m.imgW;
+  const ay1 = m.imgY + ann.y1 * m.imgH;
+  const ax2 = m.imgX + ann.x2 * m.imgW;
+  const ay2 = m.imgY + ann.y2 * m.imgH;
+
+  if (ann.type === 'step') {
+    const r = Math.max(14, (11 + ann.strokeWidth * 1.4) * scaleRef) + 4;
+    return { x: ax1 - r, y: ay1 - r, w: r * 2, h: r * 2 };
+  }
+  if (ann.type === 'text') {
+    const fz = Math.max(16, (14 + ann.strokeWidth * 2.5) * scaleRef);
+    const estW = Math.max(fz * 1.5, (ann.text?.length || 1) * fz * 0.72);
+    return { x: ax1 - 4, y: ay1 - 4, w: estW + 8, h: fz * 1.3 + 8 };
+  }
+  const pad = Math.max(6, ann.strokeWidth * scaleRef + 4);
+  return {
+    x: Math.min(ax1, ax2) - pad,
+    y: Math.min(ay1, ay2) - pad,
+    w: Math.abs(ax2 - ax1) + pad * 2,
+    h: Math.abs(ay2 - ay1) + pad * 2,
+  };
+}
+
+function pointToSegmentDist(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-6) return Math.hypot(px - x1, py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+function hitTestAnnotations(
+  pt: { x: number; y: number },
+  annotations: Annotation[],
+  m: ReturnType<typeof computeCompositionMetrics>
+): Annotation | null {
+  const px = m.imgX + pt.x * m.imgW;
+  const py = m.imgY + pt.y * m.imgH;
+  const scaleRef = Math.max(m.imgW, m.imgH) / 900;
+
+  for (let i = annotations.length - 1; i >= 0; i--) {
+    const ann = annotations[i];
+    if (ann.type === 'arrow') {
+      const ax1 = m.imgX + ann.x1 * m.imgW;
+      const ay1 = m.imgY + ann.y1 * m.imgH;
+      const ax2 = m.imgX + ann.x2 * m.imgW;
+      const ay2 = m.imgY + ann.y2 * m.imgH;
+      const tol = Math.max(12, ann.strokeWidth * scaleRef * 3.0);
+      if (pointToSegmentDist(px, py, ax1, ay1, ax2, ay2) <= tol) {
+        return ann;
+      }
+    } else {
+      const b = getAnnotationBoundsPx(ann, m);
+      if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) {
+        return ann;
+      }
+    }
+  }
+  return null;
+}
+
 function renderComposition(
   canvas: HTMLCanvasElement,
   img: HTMLImageElement,
   style: StudioStyle,
   annotations: Annotation[],
-  draftAnn: Annotation | null
+  draftAnn: Annotation | null,
+  selectedId: string | null = null
 ) {
   const imgW = img.naturalWidth || 800;
   const imgH = img.naturalHeight || 600;
@@ -344,6 +412,33 @@ function renderComposition(
       ctx.fillText(ann.text, ax1, ay1);
       ctx.restore();
     }
+
+    // Draw selection box if this annotation is selected (hidden automatically on export)
+    if (selectedId && ann.id === selectedId) {
+      const b = getAnnotationBoundsPx(ann, m);
+      ctx.save();
+      ctx.strokeStyle = '#3B82F6';
+      ctx.lineWidth = Math.max(2, 2 * scaleRef);
+      ctx.setLineDash([Math.max(5, 6 * scaleRef), Math.max(4, 4 * scaleRef)]);
+      ctx.strokeRect(b.x, b.y, b.w, b.h);
+      ctx.setLineDash([]);
+      const handleR = Math.max(4, 4.5 * scaleRef);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = '#3B82F6';
+      ctx.lineWidth = Math.max(1.5, 1.8 * scaleRef);
+      for (const [hx, hy] of [
+        [b.x, b.y],
+        [b.x + b.w, b.y],
+        [b.x, b.y + b.h],
+        [b.x + b.w, b.y + b.h],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(hx, hy, handleR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 
   ctx.restore();
@@ -367,12 +462,30 @@ export const ImageStudioWindow: React.FC = () => {
   const [inspectorTab, setInspectorTab] = useState<'annotate' | 'background'>('annotate');
 
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
-  const [redoStack, setRedoStack] = useState<Annotation[]>([]);
+  const [undoStack, setUndoStack] = useState<Annotation[][]>([]);
+  const [redoStack, setRedoStack] = useState<Annotation[][]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draftAnn, setDraftAnn] = useState<Annotation | null>(null);
   const [pendingTextPos, setPendingTextPos] = useState<{ x: number; y: number } | null>(null);
   const [textInputVal, setTextInputVal] = useState('');
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+
+  const dragMoveRef = useRef<{
+    id: string;
+    startPt: { x: number; y: number };
+    orig: Annotation;
+    snapshot: Annotation[];
+    moved: boolean;
+  } | null>(null);
+
+  const commitAnnotations = useCallback((next: Annotation[]) => {
+    setAnnotations((prev) => {
+      setUndoStack((u) => [...u.slice(-39), prev]);
+      setRedoStack([]);
+      return next;
+    });
+  }, []);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
@@ -401,7 +514,9 @@ export const ImageStudioWindow: React.FC = () => {
     subscribeImageStudioLoad((next) => {
       setItem(next);
       setAnnotations([]);
+      setUndoStack([]);
       setRedoStack([]);
+      setSelectedId(null);
       setDraftAnn(null);
       setPendingTextPos(null);
     }).then((fn) => {
@@ -432,13 +547,13 @@ export const ImageStudioWindow: React.FC = () => {
     img.src = resolveImageSrc(item.textContent);
   }, [item]);
 
-  // Re-render canvas whenever image, style, or annotations change
+  // Re-render canvas whenever image, style, selection, or annotations change
   useEffect(() => {
     const canvas = canvasRef.current;
     const img = imgRef.current;
     if (!canvas || !img) return;
-    metricsRef.current = renderComposition(canvas, img, style, annotations, draftAnn);
-  }, [imgLoadedTick, style, annotations, draftAnn]);
+    metricsRef.current = renderComposition(canvas, img, style, annotations, draftAnn, selectedId);
+  }, [imgLoadedTick, style, annotations, draftAnn, selectedId]);
 
   const toNormalizedImgCoords = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -455,9 +570,61 @@ export const ImageStudioWindow: React.FC = () => {
   };
 
   const handleCanvasMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (e.button !== 0 || tool === 'none') return;
     const pt = toNormalizedImgCoords(e);
-    if (!pt) return;
+    const m = metricsRef.current;
+    if (!pt || !m) return;
+
+    // Right-click on any annotation selects it immediately for quick move/delete
+    if (e.button === 2) {
+      e.preventDefault();
+      const hit = hitTestAnnotations(pt, annotations, m);
+      if (hit) {
+        setSelectedId(hit.id);
+        setTool('none');
+      } else {
+        setSelectedId(null);
+      }
+      return;
+    }
+
+    if (e.button !== 0) return;
+
+    // Select / Move mode (tool === 'none')
+    if (tool === 'none') {
+      const hit = hitTestAnnotations(pt, annotations, m);
+      if (hit) {
+        setSelectedId(hit.id);
+        setColor(hit.color);
+        setStrokeWidth(hit.strokeWidth);
+        dragMoveRef.current = {
+          id: hit.id,
+          startPt: pt,
+          orig: { ...hit },
+          snapshot: annotations,
+          moved: false,
+        };
+      } else {
+        setSelectedId(null);
+      }
+      return;
+    }
+
+    // Even in drawing tools, clicking an already-selected annotation lets you drag it!
+    if (selectedId) {
+      const hit = hitTestAnnotations(pt, annotations, m);
+      if (hit && hit.id === selectedId) {
+        dragMoveRef.current = {
+          id: hit.id,
+          startPt: pt,
+          orig: { ...hit },
+          snapshot: annotations,
+          moved: false,
+        };
+        return;
+      }
+    }
+
+    setSelectedId(null);
 
     if (tool === 'step') {
       const nextStep =
@@ -473,8 +640,8 @@ export const ImageStudioWindow: React.FC = () => {
         strokeWidth,
         stepNum: nextStep,
       };
-      setAnnotations((prev) => [...prev, ann]);
-      setRedoStack([]);
+      commitAnnotations([...annotations, ann]);
+      setSelectedId(ann.id);
       return;
     }
 
@@ -497,61 +664,103 @@ export const ImageStudioWindow: React.FC = () => {
   };
 
   const handleCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!draftAnn) return;
     const pt = toNormalizedImgCoords(e);
     if (!pt) return;
+
+    if (dragMoveRef.current) {
+      const d = dragMoveRef.current;
+      const dx = pt.x - d.startPt.x;
+      const dy = pt.y - d.startPt.y;
+      if (Math.hypot(dx, dy) > 0.002) {
+        d.moved = true;
+      }
+      setAnnotations((prev) =>
+        prev.map((a) =>
+          a.id === d.id
+            ? {
+                ...a,
+                x1: Math.max(0, Math.min(1, d.orig.x1 + dx)),
+                y1: Math.max(0, Math.min(1, d.orig.y1 + dy)),
+                x2: Math.max(0, Math.min(1, d.orig.x2 + dx)),
+                y2: Math.max(0, Math.min(1, d.orig.y2 + dy)),
+              }
+            : a
+        )
+      );
+      return;
+    }
+
+    if (!draftAnn) return;
     setDraftAnn((prev) => (prev ? { ...prev, x2: pt.x, y2: pt.y } : null));
   };
 
   const handleCanvasMouseUp = () => {
+    if (dragMoveRef.current) {
+      const d = dragMoveRef.current;
+      dragMoveRef.current = null;
+      if (d.moved) {
+        setUndoStack((u) => [...u.slice(-39), d.snapshot]);
+        setRedoStack([]);
+      }
+      return;
+    }
+
     if (!draftAnn) return;
     const moved = Math.hypot(draftAnn.x2 - draftAnn.x1, draftAnn.y2 - draftAnn.y1) > 0.008;
     if (moved) {
-      setAnnotations((prev) => [...prev, draftAnn]);
-      setRedoStack([]);
+      commitAnnotations([...annotations, draftAnn]);
+      setSelectedId(draftAnn.id);
     }
     setDraftAnn(null);
   };
 
   const commitTextAnnotation = () => {
     if (pendingTextPos && textInputVal.trim()) {
-      setAnnotations((prev) => [
-        ...prev,
-        {
-          id: `ann-${Date.now()}`,
-          type: 'text',
-          x1: pendingTextPos.x,
-          y1: pendingTextPos.y,
-          x2: pendingTextPos.x,
-          y2: pendingTextPos.y,
-          color,
-          strokeWidth,
-          text: textInputVal.trim(),
-        },
-      ]);
-      setRedoStack([]);
+      const ann: Annotation = {
+        id: `ann-${Date.now()}`,
+        type: 'text',
+        x1: pendingTextPos.x,
+        y1: pendingTextPos.y,
+        x2: pendingTextPos.x,
+        y2: pendingTextPos.y,
+        color,
+        strokeWidth,
+        text: textInputVal.trim(),
+      };
+      commitAnnotations([...annotations, ann]);
+      setSelectedId(ann.id);
     }
     setPendingTextPos(null);
     setTextInputVal('');
   };
 
+  const handleDeleteSelected = useCallback(() => {
+    if (!selectedId) return;
+    commitAnnotations(annotations.filter((a) => a.id !== selectedId));
+    setSelectedId(null);
+  }, [selectedId, annotations, commitAnnotations]);
+
   const handleUndo = useCallback(() => {
-    setAnnotations((prev) => {
-      if (prev.length === 0) return prev;
-      const last = prev[prev.length - 1];
-      setRedoStack((r) => [...r, last]);
-      return prev.slice(0, -1);
+    setUndoStack((u) => {
+      if (u.length === 0) return u;
+      const prevSnap = u[u.length - 1];
+      setRedoStack((r) => [...r, annotations]);
+      setAnnotations(prevSnap);
+      setSelectedId(null);
+      return u.slice(0, -1);
     });
-  }, []);
+  }, [annotations]);
 
   const handleRedo = useCallback(() => {
-    setRedoStack((prev) => {
-      if (prev.length === 0) return prev;
-      const last = prev[prev.length - 1];
-      setAnnotations((a) => [...a, last]);
-      return prev.slice(0, -1);
+    setRedoStack((r) => {
+      if (r.length === 0) return r;
+      const nextSnap = r[r.length - 1];
+      setUndoStack((u) => [...u, annotations]);
+      setAnnotations(nextSnap);
+      setSelectedId(null);
+      return r.slice(0, -1);
     });
-  }, []);
+  }, [annotations]);
 
   const handleAutoRedactSensitive = async () => {
     if (!item) return;
@@ -604,9 +813,8 @@ export const ImageStudioWindow: React.FC = () => {
       if (added.length === 0) {
         showToast('未检测到手机号、邮箱、链接或密钥');
       } else {
-        setAnnotations((prev) => [...prev, ...added]);
-        setRedoStack([]);
-        showToast(`已自动打码 ${added.length} 处敏感信息（可撤销）`);
+        commitAnnotations([...annotations, ...added]);
+        showToast(`已自动打码 ${added.length} 处敏感信息（可撤销或点选删除）`);
       }
     } catch {
       showToast('敏感信息识别失败');
@@ -618,10 +826,15 @@ export const ImageStudioWindow: React.FC = () => {
   const handleExport = useCallback(
     async (mode: 'copy' | 'save_file') => {
       const canvas = canvasRef.current;
-      if (!canvas) return;
+      const img = imgRef.current;
+      if (!canvas || !img) return;
       setBusyMsg(mode === 'copy' ? '正在写入剪贴板...' : '正在保存 PNG...');
       try {
+        // Render cleanly WITHOUT selection box before exporting PNG
+        renderComposition(canvas, img, style, annotations, null, null);
         const dataUrl = canvas.toDataURL('image/png');
+        // Restore visual selection box immediately after capture
+        renderComposition(canvas, img, style, annotations, null, selectedId);
         await saveEditedImage(dataUrl, mode);
         showToast(mode === 'copy' ? '已复制成品图到剪贴板并入库！' : '已保存到桌面并定位文件！');
         if (mode === 'copy') {
@@ -633,7 +846,7 @@ export const ImageStudioWindow: React.FC = () => {
         setBusyMsg(null);
       }
     },
-    [showToast]
+    [showToast, style, annotations, selectedId]
   );
 
   // Global keyboard shortcuts
@@ -642,7 +855,16 @@ export const ImageStudioWindow: React.FC = () => {
       if (pendingTextPos) return;
       if (e.key === 'Escape') {
         e.preventDefault();
-        void closeImageStudio();
+        if (selectedId) {
+          setSelectedId(null);
+        } else {
+          void closeImageStudio();
+        }
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
+        e.preventDefault();
+        handleDeleteSelected();
+      } else if (e.key.toLowerCase() === 'v' && !e.ctrlKey && !e.metaKey) {
+        setTool('none');
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) handleRedo();
@@ -657,7 +879,7 @@ export const ImageStudioWindow: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [pendingTextPos, handleUndo, handleRedo, handleExport]);
+  }, [pendingTextPos, selectedId, handleDeleteSelected, handleUndo, handleRedo, handleExport]);
 
   const startDrag = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
@@ -683,7 +905,7 @@ export const ImageStudioWindow: React.FC = () => {
         <div className="flex items-center gap-0.5 rounded-xl border border-slate-900/8 bg-slate-900/[0.04] p-0.5 dark:border-white/10 dark:bg-white/[0.05]">
           {(
             [
-              { id: 'none', icon: MousePointer2, label: '仅查看' },
+              { id: 'none', icon: MousePointer2, label: '选择 / 移动标注 (V)' },
               { id: 'arrow', icon: ArrowUpRight, label: '箭头' },
               { id: 'rect', icon: Square, label: '方框' },
               { id: 'step', icon: Hash, label: '序号圆点 ①②③' },
@@ -727,7 +949,7 @@ export const ImageStudioWindow: React.FC = () => {
           <button
             type="button"
             title="撤销 (Ctrl+Z)"
-            disabled={annotations.length === 0}
+            disabled={undoStack.length === 0}
             onClick={handleUndo}
             className="rounded-lg p-1 text-slate-500 transition-colors hover:bg-slate-900/8 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-white/10"
           >
@@ -744,13 +966,21 @@ export const ImageStudioWindow: React.FC = () => {
           </button>
           <button
             type="button"
-            title="清空全部标注"
+            title={selectedId ? '删除选中的标注 (Del)' : '清空全部标注'}
             disabled={annotations.length === 0}
             onClick={() => {
-              setAnnotations([]);
-              setRedoStack([]);
+              if (selectedId) {
+                handleDeleteSelected();
+              } else {
+                commitAnnotations([]);
+              }
             }}
-            className="rounded-lg p-1 text-slate-500 transition-colors hover:bg-red-500/15 hover:text-red-500 disabled:opacity-35 dark:text-slate-300"
+            className={[
+              'rounded-lg p-1 transition-colors disabled:opacity-35',
+              selectedId
+                ? 'bg-red-500/15 text-red-500 hover:bg-red-500 hover:text-white'
+                : 'text-slate-500 hover:bg-red-500/15 hover:text-red-500 dark:text-slate-300',
+            ].join(' ')}
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
@@ -799,6 +1029,7 @@ export const ImageStudioWindow: React.FC = () => {
               onMouseMove={handleCanvasMouseMove}
               onMouseUp={handleCanvasMouseUp}
               onMouseLeave={handleCanvasMouseUp}
+              onContextMenu={(e) => e.preventDefault()}
               className={[
                 'max-h-full max-w-full rounded-lg shadow-2xl',
                 tool === 'none' ? 'cursor-default' : 'cursor-crosshair',
@@ -894,7 +1125,14 @@ export const ImageStudioWindow: React.FC = () => {
                     <button
                       key={c}
                       type="button"
-                      onClick={() => setColor(c)}
+                      onClick={() => {
+                        setColor(c);
+                        if (selectedId) {
+                          commitAnnotations(
+                            annotations.map((a) => (a.id === selectedId ? { ...a, color: c } : a))
+                          );
+                        }
+                      }}
                       style={{ backgroundColor: c }}
                       className={[
                         'h-7 w-full rounded-lg border transition-transform hover:scale-105',
@@ -917,15 +1155,23 @@ export const ImageStudioWindow: React.FC = () => {
                   min={2}
                   max={10}
                   value={strokeWidth}
-                  onChange={(e) => setStrokeWidth(Number(e.target.value))}
+                  onChange={(e) => {
+                    const nextW = Number(e.target.value);
+                    setStrokeWidth(nextW);
+                    if (selectedId) {
+                      setAnnotations((prev) =>
+                        prev.map((a) => (a.id === selectedId ? { ...a, strokeWidth: nextW } : a))
+                      );
+                    }
+                  }}
                   className="w-full accent-blue-500"
                 />
               </section>
 
               <div className="rounded-xl bg-blue-500/8 p-2.5 text-[10.5px] leading-relaxed text-blue-600 dark:text-blue-300">
-                <kbd className="font-mono font-semibold">Ctrl+Z</kbd> 撤销 ·{' '}
-                <kbd className="font-mono font-semibold">Ctrl+Enter</kbd> 复制成品 ·{' '}
-                <kbd className="font-mono font-semibold">Esc</kbd> 关闭
+                <kbd className="font-mono font-semibold">V</kbd> 选择/拖动标注 ·{' '}
+                <kbd className="font-mono font-semibold">Del</kbd> 删除选中 ·{' '}
+                <kbd className="font-mono font-semibold">右键</kbd> 快速选中标注
               </div>
             </div>
           ) : (

@@ -908,6 +908,18 @@ export async function hideImageQuickAccess(): Promise<void> {
   }
 }
 
+export async function resizeImageQuickAccessStack(count: number): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('resize_image_quick_access_stack', { count });
+  }
+}
+
+export async function startNativeFileDrag(filePath: string): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('start_native_file_drag', { filePath });
+  }
+}
+
 export async function subscribeImageQuickAccessShow(
   onShow: (payload: ImageQuickAccessPayload) => void
 ): Promise<() => void> {

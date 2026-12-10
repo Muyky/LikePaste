@@ -181,13 +181,13 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
           className={`block max-h-full max-w-full select-none object-contain ${imgClassName}`}
         />
 
-        {/* Transparent macOS Live-Text style selectable OCR overlay */}
+        {/* Transparent macOS Live-Text style selectable OCR overlay:
+            wrapper is pointer-events-none so empty image areas stay draggable in Pin windows,
+            while individual OCR text spans are pointer-events-auto & stopPropagation for instant selection */}
         {renderedSize.w > 10 && renderedSize.h > 10 && lines.length > 0 && (
           <div
             ref={overlayRef}
-            className={`absolute inset-0 overflow-hidden ${
-              interactive ? 'pointer-events-auto' : 'pointer-events-none'
-            }`}
+            className="pointer-events-none absolute inset-0 overflow-hidden"
           >
             {lines.map((line, idx) => {
               const targetW = line.w * renderedSize.w;
@@ -220,6 +220,8 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
                 >
                   {interactive && (
                     <span
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onDoubleClick={(e) => e.stopPropagation()}
                       style={{
                         display: 'inline-block',
                         fontSize: `${fontSize}px`,
@@ -230,7 +232,7 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
                         color: 'transparent',
                         fontFamily: '"Microsoft YaHei", "Segoe UI", system-ui, sans-serif',
                       }}
-                      className="cursor-text select-text selection:bg-blue-500/38 selection:text-transparent"
+                      className="pointer-events-auto cursor-text select-text selection:bg-blue-500/38 selection:text-transparent"
                     >
                       {line.text}
                     </span>
@@ -241,11 +243,11 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
           </div>
         )}
 
-        {/* Live Text status badge */}
-        {interactive && (loadingLayout || lines.length > 0) && !selectedText && (
-          <div className="pointer-events-none absolute right-2 bottom-2 flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white/90 backdrop-blur-md">
-            <ScanText className="h-3 w-3 text-blue-300" />
-            {loadingLayout ? '正在解析图内文字...' : `实况文本 · 可直接划选 (${lines.length}行)`}
+        {/* Only show subtle loading indicator while lazily parsing old images */}
+        {interactive && loadingLayout && !selectedText && (
+          <div className="pointer-events-none absolute right-2 bottom-2 flex items-center gap-1 rounded-full bg-black/50 px-2 py-0.5 text-[10px] font-medium text-white/85 backdrop-blur-md">
+            <ScanText className="h-3 w-3 animate-pulse text-blue-300" />
+            识别文字中...
           </div>
         )}
 

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Copy, Maximize2, Pencil, ScanText, X } from 'lucide-react';
+import { Check, Copy, Maximize2, Pencil, X } from 'lucide-react';
 import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
 import {
   getItemById,
@@ -14,7 +14,6 @@ export const PinImageWindow: React.FC = () => {
   const [item, setItem] = useState<ClipboardItem | null>(null);
   const [ratio, setRatio] = useState<number>(1.33);
   const [opacity, setOpacity] = useState(1);
-  const [liveTextMode, setLiveTextMode] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
@@ -52,22 +51,17 @@ export const PinImageWindow: React.FC = () => {
     void getCurrentWindow().close();
   }, []);
 
-  // Keyboard shortcuts: Esc to close, T to toggle Live Text
+  // Keyboard shortcuts: Esc to close
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         closeWindow();
-      } else if (e.key.toLowerCase() === 't' && !e.ctrlKey && !e.metaKey) {
-        setLiveTextMode((v) => {
-          flashHint(!v ? '实况选字模式（按 T 恢复拖动）' : '拖动贴图模式');
-          return !v;
-        });
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [closeWindow, flashHint]);
+  }, [closeWindow]);
 
   // Wheel: smooth center-anchored atomic resize in Rust; Ctrl+Wheel: opacity
   const handleWheel = useCallback(
@@ -170,24 +164,19 @@ export const PinImageWindow: React.FC = () => {
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onWheel={(e) => void handleWheel(e)}
-      onMouseDown={(e) => {
-        if (!liveTextMode) startDrag(e);
-      }}
+      onMouseDown={(e) => startDrag(e)}
       onDoubleClick={(e) => {
-        if (!liveTextMode && !(e.target as HTMLElement).closest('button')) {
+        if (!(e.target as HTMLElement).closest('button')) {
           void toggleCollapse();
         }
       }}
-      className={[
-        'relative flex h-screen w-screen items-center justify-center overflow-hidden rounded-xl border border-white/20 bg-zinc-950/90 shadow-2xl transition-opacity duration-150 select-none',
-        liveTextMode ? 'cursor-text' : 'cursor-move',
-      ].join(' ')}
+      className="relative flex h-screen w-screen cursor-move items-center justify-center overflow-hidden rounded-xl border border-white/20 bg-zinc-950/90 shadow-2xl transition-opacity duration-150 select-none"
     >
-      {/* Pure full-bleed image with optional Live Text overlay */}
+      {/* Pure full-bleed image with always-on Live Text OCR selection */}
       <LiveTextImage
         item={item}
-        interactive={liveTextMode}
-        autoFetchLayout={liveTextMode}
+        interactive={true}
+        autoFetchLayout={true}
         className="h-full w-full"
         imgClassName="h-full w-full object-contain"
         onItemUpdated={(updated) => setItem(updated)}
@@ -199,27 +188,11 @@ export const PinImageWindow: React.FC = () => {
         onMouseDown={startDrag}
         className={[
           'absolute top-2 left-1/2 z-30 flex -translate-x-1/2 cursor-move items-center gap-0.5 rounded-full border border-white/15 bg-zinc-900/82 px-1.5 py-1 text-white shadow-xl backdrop-blur-xl transition-all duration-200',
-          hovered || liveTextMode
+          hovered
             ? 'translate-y-0 opacity-100'
             : 'pointer-events-none -translate-y-1.5 opacity-0',
         ].join(' ')}
       >
-        <button
-          type="button"
-          title={liveTextMode ? '退出图内选字 (T)' : '图内实况选字 (T)'}
-          onClick={() => {
-            setLiveTextMode((v) => {
-              flashHint(!v ? '实况选字已开启' : '拖动贴图模式');
-              return !v;
-            });
-          }}
-          className={[
-            'rounded-full p-1.5 transition-colors',
-            liveTextMode ? 'bg-blue-500 text-white' : 'text-white/80 hover:bg-white/15 hover:text-white',
-          ].join(' ')}
-        >
-          <ScanText className="h-3.5 w-3.5" />
-        </button>
         <button
           type="button"
           title="复制图片"
