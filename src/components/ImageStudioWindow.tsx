@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowUpRight,
   Check,
   ClipboardCopy,
@@ -14,21 +15,14 @@ import {
   Trash2,
   Type,
   Undo2,
-  Wand2,
-  X,
 } from 'lucide-react';
-import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
-  closeImageStudio,
   ensureItemOcrLayout,
-  getImageStudioItem,
-  getSettings,
   resolveImageSrc,
   saveEditedImage,
-  subscribeImageStudioLoad,
 } from '../lib/api';
 import { parseOcrLayout } from './LiveTextImage';
-import type { ClipboardItem, ThemeMode } from '../types';
+import type { ClipboardItem } from '../types';
 
 type ToolType = 'none' | 'rect' | 'arrow' | 'step' | 'text' | 'mosaic';
 type AspectPreset = 'auto' | '16:9' | '4:3' | '1:1';
@@ -445,9 +439,19 @@ function renderComposition(
   return m;
 }
 
-export const ImageStudioWindow: React.FC = () => {
-  const [item, setItem] = useState<ClipboardItem | null>(null);
-  const [theme, setTheme] = useState<ThemeMode>('dark');
+interface ImageEditorPaneProps {
+  item: ClipboardItem;
+  onItemUpdated?: (updated: ClipboardItem) => void;
+  onExitEdit: () => void;
+  onCopiedDone?: () => void;
+}
+
+export const ImageEditorPane: React.FC<ImageEditorPaneProps> = ({
+  item,
+  onItemUpdated,
+  onExitEdit,
+  onCopiedDone,
+}) => {
   const [tool, setTool] = useState<ToolType>('arrow');
   const [color, setColor] = useState('#EF4444');
   const [strokeWidth, setStrokeWidth] = useState(4);
@@ -497,43 +501,15 @@ export const ImageStudioWindow: React.FC = () => {
     window.setTimeout(() => setToast(null), 1800);
   }, []);
 
+  // Reset annotations whenever the previewed image item changes
   useEffect(() => {
-    document.documentElement.style.background = 'transparent';
-    document.body.style.background = 'transparent';
-    getSettings()
-      .then((s) => setTheme(s.theme))
-      .catch(() => {});
-
-    getImageStudioItem()
-      .then((initial) => {
-        if (initial) setItem(initial);
-      })
-      .catch(() => {});
-
-    let unlisten: (() => void) | null = null;
-    subscribeImageStudioLoad((next) => {
-      setItem(next);
-      setAnnotations([]);
-      setUndoStack([]);
-      setRedoStack([]);
-      setSelectedId(null);
-      setDraftAnn(null);
-      setPendingTextPos(null);
-    }).then((fn) => {
-      unlisten = fn;
-    });
-
-    return () => {
-      unlisten?.();
-    };
-  }, []);
-
-  useEffect(() => {
-    const isDark =
-      theme === 'dark' ||
-      (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    document.documentElement.classList.toggle('dark', isDark);
-  }, [theme]);
+    setAnnotations([]);
+    setUndoStack([]);
+    setRedoStack([]);
+    setSelectedId(null);
+    setDraftAnn(null);
+    setPendingTextPos(null);
+  }, [item.id]);
 
   // Load source image into HTMLImageElement
   useEffect(() => {
@@ -769,7 +745,7 @@ export const ImageStudioWindow: React.FC = () => {
       let layout = parseOcrLayout(item.metadataJson);
       if (!layout) {
         const updated = await ensureItemOcrLayout(item.id);
-        setItem(updated);
+        onItemUpdated?.(updated);
         layout = parseOcrLayout(updated.metadataJson);
       }
       if (!layout || layout.lines.length === 0) {
@@ -838,7 +814,7 @@ export const ImageStudioWindow: React.FC = () => {
         await saveEditedImage(dataUrl, mode);
         showToast(mode === 'copy' ? '已复制成品图到剪贴板并入库！' : '已保存到桌面并定位文件！');
         if (mode === 'copy') {
-          window.setTimeout(() => void closeImageStudio(), 650);
+          window.setTimeout(() => onCopiedDone?.(), 550);
         }
       } catch (err) {
         showToast(`导出失败：${String(err)}`);
@@ -846,19 +822,20 @@ export const ImageStudioWindow: React.FC = () => {
         setBusyMsg(null);
       }
     },
-    [showToast, style, annotations, selectedId]
+    [showToast, style, annotations, selectedId, onCopiedDone]
   );
 
-  // Global keyboard shortcuts
+  // Keyboard shortcuts scoped to editor pane
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (pendingTextPos) return;
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         if (selectedId) {
           setSelectedId(null);
         } else {
-          void closeImageStudio();
+          onExitEdit();
         }
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
         e.preventDefault();
@@ -877,29 +854,22 @@ export const ImageStudioWindow: React.FC = () => {
         void handleExport('copy');
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [pendingTextPos, selectedId, handleDeleteSelected, handleUndo, handleRedo, handleExport]);
-
-  const startDrag = (e: React.MouseEvent) => {
-    if (e.button !== 0) return;
-    if ((e.target as HTMLElement).closest('button, input')) return;
-    void getCurrentWindow().startDragging();
-  };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [pendingTextPos, selectedId, handleDeleteSelected, handleUndo, handleRedo, handleExport, onExitEdit]);
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white/94 text-slate-800 shadow-2xl select-none dark:border-white/14 dark:bg-zinc-950/94 dark:text-slate-100">
-      {/* Top Toolbar (Compact, CleanShot-style, never overflows on small DPI screens) */}
-      <div
-        onMouseDown={startDrag}
-        className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-slate-900/8 px-3 dark:border-white/10"
-      >
-        <div className="flex shrink-0 items-center gap-1.5">
-          <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-gradient-to-br from-fuchsia-500 to-blue-500 text-white shadow-sm">
-            <Wand2 className="h-3.5 w-3.5" />
-          </div>
-          <span className="text-xs font-bold tracking-tight">图片编辑</span>
-        </div>
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden select-none">
+      {/* Compact Embedded Editor Toolbar */}
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-slate-900/8 bg-slate-900/[0.02] px-3 dark:border-white/10 dark:bg-white/[0.02]">
+        <button
+          type="button"
+          onClick={onExitEdit}
+          className="flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-600 transition-colors hover:bg-slate-900/8 dark:text-slate-300 dark:hover:bg-white/10"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          返回预览
+        </button>
 
         {/* Compact Icon-First Annotation Tool Strip */}
         <div className="flex items-center gap-0.5 rounded-xl border border-slate-900/8 bg-slate-900/[0.04] p-0.5 dark:border-white/10 dark:bg-white/[0.05]">
@@ -986,11 +956,11 @@ export const ImageStudioWindow: React.FC = () => {
           </button>
         </div>
 
-        {/* Export & Close */}
+        {/* Export Actions */}
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
-            disabled={!item || Boolean(busyMsg)}
+            disabled={Boolean(busyMsg)}
             onClick={() => void handleExport('save_file')}
             className="flex items-center gap-1 rounded-lg border border-slate-900/10 bg-slate-900/[0.04] px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-900/10 disabled:opacity-50 dark:border-white/12 dark:bg-white/8 dark:text-slate-200 dark:hover:bg-white/15"
           >
@@ -999,19 +969,12 @@ export const ImageStudioWindow: React.FC = () => {
           </button>
           <button
             type="button"
-            disabled={!item || Boolean(busyMsg)}
+            disabled={Boolean(busyMsg)}
             onClick={() => void handleExport('copy')}
             className="flex items-center gap-1 rounded-lg bg-blue-500 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-blue-600 disabled:opacity-50"
           >
             <ClipboardCopy className="h-3.5 w-3.5" />
-            复制
-          </button>
-          <button
-            type="button"
-            onClick={() => void closeImageStudio()}
-            className="rounded-lg p-1 text-slate-400 transition-colors hover:bg-slate-900/8 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
-          >
-            <X className="h-4 w-4" />
+            复制成品
           </button>
         </div>
       </div>

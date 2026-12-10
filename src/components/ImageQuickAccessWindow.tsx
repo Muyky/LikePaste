@@ -3,8 +3,8 @@ import { Check, Download, GripHorizontal, Pin, X } from 'lucide-react';
 import {
   getSettings,
   hideImageQuickAccess,
-  openImageStudio,
   openPinImageWindow,
+  openQuickLookById,
   resizeImageQuickAccessStack,
   resolveImageSrc,
   saveItemImageToDesktop,
@@ -26,7 +26,7 @@ interface QuickAccessCardProps {
   card: StackCard;
   onDismiss: (uid: string) => void;
   onPin: (card: StackCard) => void;
-  onEdit: (card: StackCard) => void;
+  onPreview: (card: StackCard) => void;
   onSave: (card: StackCard) => void;
 }
 
@@ -34,7 +34,7 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
   card,
   onDismiss,
   onPin,
-  onEdit,
+  onPreview,
   onSave,
 }) => {
   const [hovered, setHovered] = useState(false);
@@ -121,7 +121,7 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
     const wasClick = Boolean(pointerDownRef.current) && !draggedRef.current;
     pointerDownRef.current = null;
     if (wasClick) {
-      onEdit(card);
+      onPreview(card);
     }
   };
 
@@ -149,7 +149,7 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
         onPointerCancel={() => {
           pointerDownRef.current = null;
         }}
-        title="拖出直接发送/粘贴到外部软件 · 单击进入编辑"
+        title="拖出直接发送/粘贴到外部软件 · 单击预览"
         className="relative flex min-h-0 flex-1 cursor-grab items-center justify-center overflow-hidden px-2.5 pt-2 pb-10 active:cursor-grabbing"
       >
         <img
@@ -163,7 +163,7 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
         <div className="pointer-events-none absolute top-2 left-2 flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[9.5px] font-medium text-white/85 backdrop-blur-md">
           <GripHorizontal className="h-2.5 w-2.5 text-white/70" />
           {hovered
-            ? '可拖出粘贴 · 单击编辑'
+            ? '可拖出粘贴 · 单击预览'
             : card.width > 0 && card.height > 0
               ? `${card.width}×${card.height}`
               : card.sourceApp}
@@ -297,28 +297,62 @@ export const ImageQuickAccessWindow: React.FC = () => {
     };
   }, []);
 
-  const handleDismiss = useCallback((uid: string) => {
+  const handleDismiss = useCallback((uid: string, immediate = false) => {
+    if (immediate) {
+      setCards((prev) => {
+        const next = prev.filter((c) => c.uid !== uid);
+        if (next.length === 0) {
+          void hideImageQuickAccess();
+        }
+        return next;
+      });
+      return;
+    }
     setCards((prev) => prev.map((c) => (c.uid === uid ? { ...c, closing: true } : c)));
     window.setTimeout(() => {
-      setCards((prev) => prev.filter((c) => c.uid !== uid));
-    }, 200);
+      setCards((prev) => {
+        const next = prev.filter((c) => c.uid !== uid);
+        if (next.length === 0) {
+          void hideImageQuickAccess();
+        }
+        return next;
+      });
+    }, 180);
   }, []);
 
   const handlePin = useCallback(
     (card: StackCard) => {
-      handleDismiss(card.uid);
+      handleDismiss(card.uid, true);
       void openPinImageWindow(card.itemId);
     },
     [handleDismiss]
   );
 
-  const handleEdit = useCallback(
+  const handlePreview = useCallback(
     (card: StackCard) => {
-      handleDismiss(card.uid);
-      void openImageStudio(card.itemId);
+      handleDismiss(card.uid, true);
+      void openQuickLookById(card.itemId, 'preview');
     },
     [handleDismiss]
   );
+
+  // Support Space key to QuickLook preview the latest stacked image while overlay is active
+  useEffect(() => {
+    if (cards.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        const latest = cards[cards.length - 1];
+        if (latest) handlePreview(latest);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        const latest = cards[cards.length - 1];
+        if (latest) handleDismiss(latest.uid, true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [cards, handlePreview, handleDismiss]);
 
   const handleSave = useCallback((card: StackCard) => {
     void saveItemImageToDesktop(card.itemId)
@@ -345,7 +379,7 @@ export const ImageQuickAccessWindow: React.FC = () => {
           card={card}
           onDismiss={handleDismiss}
           onPin={handlePin}
-          onEdit={handleEdit}
+          onPreview={handlePreview}
           onSave={handleSave}
         />
       ))}

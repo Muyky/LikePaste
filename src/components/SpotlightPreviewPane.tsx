@@ -74,7 +74,6 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
   onShowQr,
   onRunOcr,
   onFindSimilarImages,
-  onPasteOcrText,
   onDelete,
 }) => {
   const [pinMenuOpen, setPinMenuOpen] = useState(false);
@@ -408,34 +407,12 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
             </span>
           </div>
         ) : isImage ? (
-          <div className="flex h-full flex-col gap-2.5">
-            <div className="relative flex min-h-[160px] flex-1 items-center justify-center overflow-hidden rounded-xl bg-slate-900/[0.04] p-2.5 dark:bg-black/35">
-              <LiveTextImage
-                item={item}
-                highlightQuery={searchQuery}
-                imgClassName="rounded-lg shadow-md"
-              />
-            </div>
-            {item.ocrText && (
-              <div className="shrink-0 rounded-xl border border-slate-900/8 bg-slate-900/[0.03] p-2.5 dark:border-white/10 dark:bg-white/[0.04]">
-                <div className="mb-1 flex items-center justify-between text-[10.5px]">
-                  <span className="flex items-center gap-1 font-semibold text-violet-600 dark:text-violet-400">
-                    <ScanText className="h-3 w-3" />
-                    OCR 识别文字
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onPasteOcrText(item.ocrText!)}
-                    className="rounded-md bg-violet-500 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-violet-600"
-                  >
-                    粘贴文字
-                  </button>
-                </div>
-                <pre className="max-h-20 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[11px] text-slate-700 select-text dark:text-slate-200">
-                  {item.ocrText}
-                </pre>
-              </div>
-            )}
+          <div className="flex h-full items-center justify-center overflow-hidden rounded-xl bg-slate-900/[0.04] p-2.5 dark:bg-black/35">
+            <LiveTextImage
+              item={item}
+              highlightQuery={searchQuery}
+              imgClassName="rounded-lg shadow-md"
+            />
           </div>
         ) : isLink ? (
           <div className="flex flex-col gap-3">

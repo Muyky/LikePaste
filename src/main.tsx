@@ -3,7 +3,6 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import { CopyToastView } from './components/CopyToastView';
 import { ImageQuickAccessWindow } from './components/ImageQuickAccessWindow';
-import { ImageStudioWindow } from './components/ImageStudioWindow';
 import { PasteStackWindow } from './components/PasteStackWindow';
 import { PinImageWindow } from './components/PinImageWindow';
 import { QuickLookWindow } from './components/QuickLookWindow';
@@ -24,7 +23,6 @@ function RootView() {
   if (view === 'smart-action') return <SmartActionWindow />;
   if (view === 'image-quick-access') return <ImageQuickAccessWindow />;
   if (view === 'pin') return <PinImageWindow />;
-  if (view === 'image-studio') return <ImageStudioWindow />;
   if (view === 'toast') return <CopyToastView />;
   return <App />;
 }

@@ -35,8 +35,6 @@ const IMAGE_QA_LOGICAL_WIDTH: f64 = 292.0;
 const IMAGE_QA_CARD_HEIGHT: f64 = 158.0;
 const IMAGE_QA_CARD_GAP: f64 = 10.0;
 const IMAGE_QA_PAD_Y: f64 = 14.0;
-const IMAGE_STUDIO_LOGICAL_WIDTH: f64 = 900.0;
-const IMAGE_STUDIO_LOGICAL_HEIGHT: f64 = 620.0;
 
 fn position_image_qa_window(win: &tauri::WebviewWindow, card_count: usize, position: &str) {
     let count = card_count.clamp(1, 3);
@@ -89,7 +87,8 @@ pub fn show_image_quick_access(app: &AppHandle, payload: ImageQuickAccessPayload
     #[cfg(target_os = "windows")]
     {
         if let Ok(hwnd) = win.hwnd() {
-            platform::remove_window_border_artifacts(hwnd.0 as isize, true);
+            // Keep DWM rounding/shadow OFF for transparent multi-card container so no ghost frame ever shows
+            platform::remove_window_border_artifacts(hwnd.0 as isize, false);
             platform::make_window_no_activate_clickable(hwnd.0 as isize);
             platform::show_window_no_activate(hwnd.0 as isize);
         }
@@ -234,7 +233,6 @@ struct AppState {
     db: Arc<Database>,
     db_path: PathBuf,
     quicklook_item: Mutex<Option<ClipboardItem>>,
-    image_studio_item: Mutex<Option<ClipboardItem>>,
     keep_open: AtomicBool,
     stack_items: Mutex<Vec<ClipboardItem>>,
     stack_auto_collect: AtomicBool,
@@ -1012,49 +1010,104 @@ fn close_settings(app: AppHandle) {
     platform::trim_working_set();
 }
 
-#[tauri::command]
-fn open_quicklook(app: AppHandle, state: State<AppState>, item: ClipboardItem) -> Result<(), String> {
+fn show_quicklook_for_item(
+    app: &AppHandle,
+    state: &State<AppState>,
+    item: ClipboardItem,
+    mode: Option<String>,
+) -> Result<(), String> {
     if let Ok(mut slot) = state.quicklook_item.lock() {
         *slot = Some(item.clone());
     }
     if let Some(ql) = app.get_webview_window("quicklook") {
         let settings = state.db.get_settings();
+        let is_edit = mode.as_deref() == Some("edit");
         if let Some(work) = platform::get_cursor_monitor_work_area() {
-            let logical_shelf_h = if settings.layout_mode == "bottom" {
+            let sf = work.scale_factor.max(1.0);
+            let main_visible = app
+                .get_webview_window("main")
+                .and_then(|m| m.is_visible().ok())
+                .unwrap_or(false);
+            let logical_shelf_h = if main_visible && settings.layout_mode == "bottom" {
                 (settings.shelf_height.clamp(240, 560)) as f64
             } else {
                 0.0
             };
             let shelf_h = if logical_shelf_h > 0.0 {
-                ((logical_shelf_h * work.scale_factor).round() as i32)
-                    .min((work.height as f64 * 0.72) as i32)
+                ((logical_shelf_h * sf).round() as i32)
+                    .min((work.height as f64 * 0.65) as i32)
                     .max(220)
             } else {
                 0
             };
-            let margin = (32.0 * work.scale_factor).round() as i32;
-            let desired_w = (settings.quick_look_width.clamp(480, 1400) as f64 * work.scale_factor).round() as i32;
-            let desired_h = (settings.quick_look_height.clamp(340, 960) as f64 * work.scale_factor).round() as i32;
+            let margin = (24.0 * sf).round() as i32;
+            let base_w = if is_edit {
+                settings.quick_look_width.max(900)
+            } else {
+                settings.quick_look_width
+            };
+            let base_h = if is_edit {
+                settings.quick_look_height.max(600)
+            } else {
+                settings.quick_look_height
+            };
+            let desired_w = (base_w.clamp(480, 1400) as f64 * sf).round() as i32;
+            let desired_h = (base_h.clamp(340, 960) as f64 * sf).round() as i32;
 
-            let w = desired_w.min(work.width - margin * 2).max((420.0 * work.scale_factor) as i32);
-            let avail_top_h = (work.height - shelf_h - margin).max(280);
-            let h = desired_h.min(avail_top_h).max((260.0 * work.scale_factor) as i32);
+            let max_w = (work.width - margin * 2).max(400);
+            let avail_top_h = (work.height - shelf_h - margin * 2).max(300);
+            let w = desired_w.min(max_w);
+            let h = desired_h.min(avail_top_h);
 
             let x = work.x + (work.width - w) / 2;
             let y = work.y + ((work.height - shelf_h - h) / 2).max(margin / 2);
 
-            let target_pos = PhysicalPosition::new(x, y);
-            let target_size = PhysicalSize::new(w as u32, h as u32);
+            #[cfg(target_os = "windows")]
+            if let Ok(hwnd) = ql.hwnd() {
+                platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, w, h);
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = ql.set_position(PhysicalPosition::new(x, y));
+                let _ = ql.set_size(PhysicalSize::new(w as u32, h as u32));
+            }
 
-            let _ = ql.set_position(target_pos);
-            let _ = ql.set_size(target_size);
-            let _ = ql.set_position(target_pos);
+            let _ = ql.emit("quicklook-item", item);
+            let _ = ql.emit("quicklook-mode", mode.unwrap_or_else(|| "preview".to_string()));
+            let _ = ql.show();
+
+            #[cfg(target_os = "windows")]
+            if let Ok(hwnd) = ql.hwnd() {
+                platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, w, h);
+            }
+            let _ = ql.set_focus();
+            return Ok(());
         }
         let _ = ql.emit("quicklook-item", item);
+        let _ = ql.emit("quicklook-mode", mode.unwrap_or_else(|| "preview".to_string()));
         let _ = ql.show();
         let _ = ql.set_focus();
     }
     Ok(())
+}
+
+#[tauri::command]
+fn open_quicklook(app: AppHandle, state: State<AppState>, item: ClipboardItem) -> Result<(), String> {
+    show_quicklook_for_item(&app, &state, item, Some("preview".to_string()))
+}
+
+#[tauri::command]
+fn open_quicklook_by_id(
+    app: AppHandle,
+    state: State<AppState>,
+    item_id: i64,
+    mode: Option<String>,
+) -> Result<(), String> {
+    let item = state
+        .db
+        .get_item_by_id(item_id)?
+        .ok_or_else(|| "未找到该记录".to_string())?;
+    show_quicklook_for_item(&app, &state, item, mode)
 }
 
 #[tauri::command]
@@ -1591,59 +1644,6 @@ fn resize_pin_window(window: tauri::WebviewWindow, factor: f64, ratio: f64) -> R
     Ok((next_w as u32, next_h as u32))
 }
 
-#[tauri::command]
-fn open_image_studio(app: AppHandle, state: State<AppState>, item_id: i64) -> Result<(), String> {
-    let item = state
-        .db
-        .get_item_by_id(item_id)?
-        .ok_or_else(|| "未找到该图片记录".to_string())?;
-    if item.content_type != ContentType::Image {
-        return Err("仅支持编辑图片条目".to_string());
-    }
-    if let Ok(mut guard) = state.image_studio_item.lock() {
-        *guard = Some(item.clone());
-    }
-
-    if let Some(win) = app.get_webview_window("image_studio") {
-        if let Some(work) = platform::get_cursor_monitor_work_area() {
-            let sf = work.scale_factor.max(1.0);
-            let max_w = ((work.width as f64) * 0.86).round() as i32;
-            let max_h = ((work.height as f64) * 0.86).round() as i32;
-            let desired_w = (IMAGE_STUDIO_LOGICAL_WIDTH * sf).round() as i32;
-            let desired_h = (IMAGE_STUDIO_LOGICAL_HEIGHT * sf).round() as i32;
-            let w = desired_w.min(max_w).max((560.0 * sf).round().min(max_w as f64) as i32);
-            let h = desired_h.min(max_h).max((420.0 * sf).round().min(max_h as f64) as i32);
-            let x = work.x + (work.width - w) / 2;
-            let y = work.y + (work.height - h) / 2;
-            #[cfg(target_os = "windows")]
-            if let Ok(hwnd) = win.hwnd() {
-                platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, w, h);
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                let _ = win.set_position(PhysicalPosition::new(x, y));
-                let _ = win.set_size(PhysicalSize::new(w as u32, h as u32));
-            }
-        }
-        let _ = win.emit("image-studio-load", item);
-        let _ = win.show();
-        let _ = win.set_focus();
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn close_image_studio(app: AppHandle) {
-    if let Some(win) = app.get_webview_window("image_studio") {
-        let _ = win.hide();
-    }
-}
-
-#[tauri::command]
-fn get_image_studio_item(state: State<AppState>) -> Option<ClipboardItem> {
-    state.image_studio_item.lock().ok().and_then(|g| g.clone())
-}
-
 fn decode_base64_standard(input: &str) -> Result<Vec<u8>, String> {
     let clean = input
         .split_once(",")
@@ -2158,7 +2158,6 @@ pub fn run() {
                 db: db.clone(),
                 db_path: db_path.clone(),
                 quicklook_item: Mutex::new(None),
-                image_studio_item: Mutex::new(None),
                 keep_open: AtomicBool::new(initial_keep_open),
                 stack_items: Mutex::new(Vec::new()),
                 stack_auto_collect: AtomicBool::new(false),
@@ -2272,23 +2271,10 @@ pub fn run() {
                 #[cfg(target_os = "windows")]
                 {
                     if let Ok(hwnd) = qa_win.hwnd() {
-                        platform::remove_window_border_artifacts(hwnd.0 as isize, true);
+                        platform::remove_window_border_artifacts(hwnd.0 as isize, false);
                         platform::make_window_no_activate_clickable(hwnd.0 as isize);
                     }
                 }
-            }
-
-            if let Some(studio_win) = app.get_webview_window("image_studio") {
-                apply_frameless_polish(&studio_win, true, 232);
-                let app_handle = app.handle().clone();
-                studio_win.on_window_event(move |event| {
-                    if let WindowEvent::CloseRequested { api, .. } = event {
-                        api.prevent_close();
-                        if let Some(w) = app_handle.get_webview_window("image_studio") {
-                            let _ = w.hide();
-                        }
-                    }
-                });
             }
 
             if let Some(toast_win) = app.get_webview_window("toast") {
@@ -2411,6 +2397,7 @@ pub fn run() {
             open_settings,
             close_settings,
             open_quicklook,
+            open_quicklook_by_id,
             get_quicklook_item,
             update_quicklook_item,
             navigate_quicklook,
@@ -2442,9 +2429,6 @@ pub fn run() {
             start_native_file_drag,
             open_pin_image_window,
             resize_pin_window,
-            open_image_studio,
-            close_image_studio,
-            get_image_studio_item,
             save_edited_image,
             save_item_image_to_desktop,
             toggle_item_favorite,

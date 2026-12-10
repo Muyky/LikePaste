@@ -943,30 +943,17 @@ export async function resizePinWindow(
   return null;
 }
 
+export async function openQuickLookById(
+  itemId: number,
+  mode: 'preview' | 'edit' = 'preview'
+): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('open_quicklook_by_id', { itemId, mode });
+  }
+}
+
 export async function openImageStudio(itemId: number): Promise<void> {
-  if (isTauriRuntime()) {
-    return invoke('open_image_studio', { itemId });
-  }
-}
-
-export async function closeImageStudio(): Promise<void> {
-  if (isTauriRuntime()) {
-    return invoke('close_image_studio');
-  }
-}
-
-export async function getImageStudioItem(): Promise<ClipboardItem | null> {
-  if (isTauriRuntime()) {
-    return invoke<ClipboardItem | null>('get_image_studio_item');
-  }
-  return mockItems.find((it) => it.contentType === 'image') ?? null;
-}
-
-export async function subscribeImageStudioLoad(
-  onLoad: (item: ClipboardItem) => void
-): Promise<() => void> {
-  if (!isTauriRuntime()) return () => {};
-  return listen<ClipboardItem>('image-studio-load', (e) => onLoad(e.payload));
+  return openQuickLookById(itemId, 'edit');
 }
 
 export async function saveEditedImage(

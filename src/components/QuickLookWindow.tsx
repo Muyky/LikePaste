@@ -5,38 +5,132 @@ import {
   ChevronRight,
   ClipboardCopy,
   Code2,
+  Copy,
   Eye,
   EyeOff,
   FileText,
+  Pencil,
   Pin,
   QrCode,
   ScanText,
-  Wand2,
   X,
 } from 'lucide-react';
 import { listen } from '@tauri-apps/api/event';
 import {
   closeQuickLook,
+  copyTextOnly,
+  ensureItemOcrLayout,
   getQuickLookItem,
   getSettings,
   navigateQuickLook,
-  openImageStudio,
   openPinImageWindow,
   pasteItem,
   resolveImageSrc,
   runItemOcr,
   updateItemContent,
 } from '../lib/api';
-import { LiveTextImage } from './LiveTextImage';
+import { ImageEditorPane } from './ImageStudioWindow';
+import { LiveTextImage, parseOcrLayout } from './LiveTextImage';
 import { looksLikeMarkdown, MarkdownView } from './MarkdownView';
 import { QrCodeModal } from './QrCodeModal';
-import type { AppSettings, ClipboardItem, ThemeMode } from '../types';
+import type { AppSettings, ClipboardItem, OcrLayout, ThemeMode } from '../types';
+
+function isCjkEnd(ch: string): boolean {
+  if (!ch) return false;
+  const code = ch.charCodeAt(0);
+  return (
+    (code >= 0x4e00 && code <= 0x9fff) ||
+    (code >= 0x3000 && code <= 0x303f) ||
+    (code >= 0xff00 && code <= 0xffef)
+  );
+}
+
+/** Mode 1: Preserve original visual layout (same-row columns + paragraph gaps) */
+function formatOcrPreserved(layout: OcrLayout | null, fallback: string): string {
+  if (!layout || layout.lines.length === 0) return fallback.trim();
+  const sorted = [...layout.lines].sort((a, b) => a.y - b.y || a.x - b.x);
+  const rows: { y: number; h: number; items: typeof sorted }[] = [];
+
+  for (const line of sorted) {
+    const midY = line.y + line.h * 0.5;
+    const match = rows.find((r) => midY >= r.y - r.h * 0.2 && midY <= r.y + r.h * 1.2);
+    if (match) {
+      match.items.push(line);
+      match.y = Math.min(match.y, line.y);
+      match.h = Math.max(match.h, line.h);
+    } else {
+      rows.push({ y: line.y, h: line.h, items: [line] });
+    }
+  }
+
+  rows.sort((a, b) => a.y - b.y);
+  const out: string[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    row.items.sort((a, b) => a.x - b.x);
+    const rowText = row.items.map((it) => it.text.trim()).filter(Boolean).join('   ');
+    if (!rowText) continue;
+    if (i > 0) {
+      const prev = rows[i - 1];
+      const gap = row.y - (prev.y + prev.h);
+      const avgH = (row.h + prev.h) * 0.5;
+      if (gap > avgH * 0.72) {
+        out.push('');
+      }
+    }
+    out.push(rowText);
+  }
+  return out.join('\n').trim();
+}
+
+/** Mode 2: Smart-merged prose (removes OCR hard line wraps while keeping real paragraphs & lists) */
+function formatOcrSmartMerged(layout: OcrLayout | null, fallback: string): string {
+  const raw = formatOcrPreserved(layout, fallback);
+  if (!raw) return '';
+  const paragraphs = raw.split(/\n{2,}/);
+  const listRe = /^([•·\-*▪▸]|\d+[.)、]|[（(]\d+[)）])/;
+  const endPunctRe = /[。！？.!?:：]$/;
+
+  return paragraphs
+    .map((para) => {
+      const lines = para
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (lines.length <= 1) return lines.join('');
+
+      const avgLen = lines.reduce((s, l) => s + l.length, 0) / lines.length;
+      let acc = lines[0];
+      for (let i = 1; i < lines.length; i++) {
+        const prev = lines[i - 1];
+        const cur = lines[i];
+        const keepBreak =
+          listRe.test(cur) || (endPunctRe.test(prev) && prev.length < avgLen * 0.78);
+        if (keepBreak) {
+          acc += '\n' + cur;
+        } else {
+          const prevLast = acc.slice(-1);
+          const curFirst = cur.slice(0, 1);
+          const needSpace = !(isCjkEnd(prevLast) || isCjkEnd(curFirst));
+          acc += (needSpace ? ' ' : '') + cur;
+        }
+      }
+      return acc;
+    })
+    .join('\n\n')
+    .trim();
+}
 
 export const QuickLookWindow: React.FC = () => {
   const [item, setItem] = useState<ClipboardItem | null>(null);
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const [mdMode, setMdMode] = useState(false);
   const [revealSensitive, setRevealSensitive] = useState(false);
+  const [imageEditMode, setImageEditMode] = useState(false);
+  const [extractOpen, setExtractOpen] = useState(false);
+  const [extractMode, setExtractMode] = useState<'layout' | 'merged'>('layout');
+  const [extractedText, setExtractedText] = useState('');
+  const [extractCopied, setExtractCopied] = useState(false);
   const [ocrLoading, setOcrLoading] = useState(false);
   const [ocrError, setOcrError] = useState<string | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
@@ -97,11 +191,63 @@ export const QuickLookWindow: React.FC = () => {
     setSaveState('idle');
     setRevealSensitive(false);
     setOcrError(null);
+    setExtractOpen(false);
+    setExtractedText('');
+    setExtractCopied(false);
+    if (item.contentType !== 'image') {
+      setImageEditMode(false);
+    }
     setMdMode(
       (item.contentType === 'text' || item.contentType === 'code') &&
         looksLikeMarkdown(item.textContent)
     );
   }, [item?.id]);
+
+  // Recompute extracted text when switching between "还原排版" and "智能合并"
+  const computeExtracted = useCallback(
+    (target: ClipboardItem, mode: 'layout' | 'merged') => {
+      const layout = parseOcrLayout(target.metadataJson);
+      const fallback = target.ocrText || '';
+      return mode === 'layout'
+        ? formatOcrPreserved(layout, fallback)
+        : formatOcrSmartMerged(layout, fallback);
+    },
+    []
+  );
+
+  const handleTriggerExtractText = useCallback(async () => {
+    if (!item || item.contentType !== 'image') return;
+    if (extractOpen) {
+      setExtractOpen(false);
+      return;
+    }
+    setImageEditMode(false);
+    setExtractOpen(true);
+    setOcrError(null);
+
+    const existingLayout = parseOcrLayout(item.metadataJson);
+    if (existingLayout || item.ocrText) {
+      const txt = computeExtracted(item, extractMode);
+      setExtractedText(txt);
+      if (txt) return;
+    }
+
+    setOcrLoading(true);
+    try {
+      let updated = await ensureItemOcrLayout(item.id);
+      if (!updated.ocrText && !parseOcrLayout(updated.metadataJson)?.lines.length) {
+        updated = await runItemOcr(item.id);
+      }
+      setItem(updated);
+      const txt = computeExtracted(updated, extractMode);
+      setExtractedText(txt);
+      if (!txt) setOcrError('未在图片中识别到文字');
+    } catch (e) {
+      setOcrError(String(e));
+    } finally {
+      setOcrLoading(false);
+    }
+  }, [item, extractOpen, extractMode, computeExtracted]);
 
   useEffect(() => {
     return () => {
@@ -124,12 +270,22 @@ export const QuickLookWindow: React.FC = () => {
     void getQuickLookItem().then(setItem);
 
     let unItem: (() => void) | undefined;
+    let unMode: (() => void) | undefined;
     let unSettings: (() => void) | undefined;
 
     void listen<ClipboardItem>('quicklook-item', (e) => {
       setItem(e.payload);
     }).then((fn) => {
       unItem = fn;
+    });
+
+    void listen<string>('quicklook-mode', (e) => {
+      setImageEditMode(e.payload === 'edit');
+      if (e.payload === 'edit') {
+        setExtractOpen(false);
+      }
+    }).then((fn) => {
+      unMode = fn;
     });
 
     void listen<AppSettings>('settings-updated', (e) => {
@@ -140,6 +296,7 @@ export const QuickLookWindow: React.FC = () => {
 
     return () => {
       unItem?.();
+      unMode?.();
       unSettings?.();
     };
   }, []);
@@ -290,34 +447,37 @@ export const QuickLookWindow: React.FC = () => {
               </button>
               <button
                 type="button"
-                title="编辑图片（标注、打码、背景）"
-                onClick={() => void openImageStudio(item.id)}
-                className="flex items-center gap-1 rounded-lg bg-fuchsia-500/12 px-2 py-1 text-[11px] font-medium text-fuchsia-600 transition-colors hover:bg-fuchsia-500/20 dark:text-fuchsia-400"
+                title={imageEditMode ? '返回图片预览' : '在预览窗内直接标注、打码或套壳编辑'}
+                onClick={() => {
+                  setImageEditMode((v) => {
+                    if (!v) setExtractOpen(false);
+                    return !v;
+                  });
+                }}
+                className={[
+                  'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
+                  imageEditMode
+                    ? 'bg-fuchsia-500 text-white shadow-xs'
+                    : 'bg-fuchsia-500/12 text-fuchsia-600 hover:bg-fuchsia-500/20 dark:text-fuchsia-400',
+                ].join(' ')}
               >
-                <Wand2 className="h-3.5 w-3.5" />
-                编辑
+                <Pencil className="h-3.5 w-3.5" />
+                {imageEditMode ? '退出编辑' : '编辑'}
               </button>
               <button
                 type="button"
                 disabled={ocrLoading}
-                title="重新运行 Windows 本地离线 OCR 提取图片文字"
-                onClick={async () => {
-                  setOcrLoading(true);
-                  setOcrError(null);
-                  try {
-                    const updated = await runItemOcr(item.id);
-                    setItem(updated);
-                    if (!updated.ocrText) setOcrError('未在图片中识别到文字');
-                  } catch (e) {
-                    setOcrError(String(e));
-                  } finally {
-                    setOcrLoading(false);
-                  }
-                }}
-                className="flex items-center gap-1 rounded-lg bg-violet-500/12 px-2 py-1 text-[11px] font-medium text-violet-600 transition-colors hover:bg-violet-500/20 disabled:opacity-50 dark:text-violet-400"
+                title="在右侧生成提取文字（支持还原图片排版 / 智能合并断行）"
+                onClick={() => void handleTriggerExtractText()}
+                className={[
+                  'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50',
+                  extractOpen
+                    ? 'bg-violet-500 text-white shadow-xs'
+                    : 'bg-violet-500/12 text-violet-600 hover:bg-violet-500/20 dark:text-violet-400',
+                ].join(' ')}
               >
                 <ScanText className="h-3.5 w-3.5" />
-                {ocrLoading ? '识别中...' : 'OCR'}
+                {ocrLoading ? '提取中...' : '文字提取'}
               </button>
             </>
           )}
@@ -341,8 +501,17 @@ export const QuickLookWindow: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Preview Area (unconstrained height) */}
-      <div className="flex-1 overflow-auto p-5">
+      {/* Main Preview / Integrated Image Editor Area */}
+      {isImage && imageEditMode ? (
+        <ImageEditorPane
+          item={item}
+          onItemUpdated={(updated) => setItem(updated)}
+          onExitEdit={() => setImageEditMode(false)}
+          onCopiedDone={() => setImageEditMode(false)}
+        />
+      ) : (
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="flex-1 overflow-auto p-5">
         {item.isSensitive && !revealSensitive ? (
           <div className="flex h-full min-h-[200px] flex-col items-center justify-center gap-3 rounded-2xl border border-amber-500/25 bg-amber-500/[0.05] p-6 text-center">
             <EyeOff className="h-8 w-8 text-amber-500" />
@@ -365,46 +534,12 @@ export const QuickLookWindow: React.FC = () => {
             <span>{item.textContent.trim().toUpperCase()}</span>
           </div>
         ) : isImage ? (
-          <div className="flex h-full flex-col gap-3">
-            <div className="flex min-h-0 flex-1 items-center justify-center rounded-xl bg-slate-900/[0.04] p-3 dark:bg-black/40">
-              <LiveTextImage
-                item={item}
-                imgClassName="rounded-lg shadow-lg"
-                onItemUpdated={(updated) => setItem(updated)}
-              />
-            </div>
-            {(item.ocrText || ocrError) && (
-              <div className="shrink-0 rounded-xl border border-slate-900/8 bg-slate-900/[0.03] p-3 dark:border-white/10 dark:bg-white/[0.04]">
-                <div className="mb-1.5 flex items-center justify-between text-[11px]">
-                  <span className="flex items-center gap-1 font-semibold text-violet-600 dark:text-violet-400">
-                    <ScanText className="h-3.5 w-3.5" />
-                    OCR 识别文字
-                  </span>
-                  {item.ocrText && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void pasteItem(
-                          { ...item, contentType: 'text', textContent: item.ocrText! },
-                          true,
-                          true
-                        )
-                      }
-                      className="rounded-lg bg-violet-500 px-2 py-0.5 text-[10.5px] font-semibold text-white hover:bg-violet-600"
-                    >
-                      粘贴识别文字
-                    </button>
-                  )}
-                </div>
-                {ocrError ? (
-                  <p className="text-xs text-red-500">{ocrError}</p>
-                ) : (
-                  <pre className="max-h-28 overflow-y-auto whitespace-pre-wrap break-words font-mono text-xs text-slate-700 select-text dark:text-slate-200">
-                    {item.ocrText}
-                  </pre>
-                )}
-              </div>
-            )}
+          <div className="flex h-full items-center justify-center rounded-xl bg-slate-900/[0.04] p-3 dark:bg-black/40">
+            <LiveTextImage
+              item={item}
+              imgClassName="rounded-lg shadow-lg"
+              onItemUpdated={(updated) => setItem(updated)}
+            />
           </div>
         ) : mdMode ? (
           <div className="min-h-full rounded-xl bg-slate-900/[0.03] p-4 dark:bg-black/30">
@@ -428,7 +563,115 @@ export const QuickLookWindow: React.FC = () => {
             {item.textContent}
           </pre>
         )}
+        </div>
+
+        {/* On-Demand Side Text Extraction Drawer (Layout-Preserved vs Smart-Merged) */}
+        {isImage && extractOpen && (
+          <aside className="flex w-72 shrink-0 flex-col border-l border-slate-900/8 bg-slate-900/[0.025] p-3 dark:border-white/10 dark:bg-white/[0.025]">
+            <div className="mb-2 flex items-center justify-between gap-1">
+              <span className="flex items-center gap-1 text-xs font-semibold text-violet-600 dark:text-violet-400">
+                <ScanText className="h-3.5 w-3.5" />
+                文字提取
+              </span>
+              <button
+                type="button"
+                onClick={() => setExtractOpen(false)}
+                className="rounded-md p-1 text-slate-400 hover:bg-slate-900/8 hover:text-slate-700 dark:hover:bg-white/10"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            {/* Layout Mode Switcher: 1. 还原图片排版  2. 智能合并断行 */}
+            <div className="mb-2.5 grid grid-cols-2 gap-1 rounded-xl bg-slate-900/[0.06] p-0.5 text-[11px] dark:bg-white/[0.07]">
+              <button
+                type="button"
+                onClick={() => {
+                  setExtractMode('layout');
+                  setExtractedText(computeExtracted(item, 'layout'));
+                }}
+                className={[
+                  'rounded-lg py-1 font-medium transition-colors',
+                  extractMode === 'layout'
+                    ? 'bg-white text-slate-800 shadow-xs dark:bg-zinc-800 dark:text-white'
+                    : 'text-slate-500 hover:text-slate-700 dark:text-slate-400',
+                ].join(' ')}
+              >
+                还原图片排版
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setExtractMode('merged');
+                  setExtractedText(computeExtracted(item, 'merged'));
+                }}
+                className={[
+                  'rounded-lg py-1 font-medium transition-colors',
+                  extractMode === 'merged'
+                    ? 'bg-white text-slate-800 shadow-xs dark:bg-zinc-800 dark:text-white'
+                    : 'text-slate-500 hover:text-slate-700 dark:text-slate-400',
+                ].join(' ')}
+              >
+                智能合并断行
+              </button>
+            </div>
+
+            {ocrLoading ? (
+              <div className="flex flex-1 items-center justify-center text-xs text-slate-400">
+                正在本地离线提取文字...
+              </div>
+            ) : ocrError ? (
+              <div className="flex flex-1 items-center justify-center text-center text-xs text-red-500">
+                {ocrError}
+              </div>
+            ) : (
+              <textarea
+                value={extractedText}
+                onChange={(e) => setExtractedText(e.target.value)}
+                spellCheck={false}
+                placeholder="未提取到文字"
+                className="shelf-scroll-y min-h-0 flex-1 resize-none rounded-xl border border-slate-900/8 bg-white/80 p-2.5 font-mono text-xs leading-relaxed text-slate-700 outline-none focus:border-violet-500/50 dark:border-white/10 dark:bg-black/35 dark:text-slate-200"
+              />
+            )}
+
+            <div className="mt-2.5 flex items-center justify-between gap-1.5">
+              <span className="text-[10.5px] text-slate-400">
+                {extractedText.length} 字
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={!extractedText.trim()}
+                  onClick={async () => {
+                    await copyTextOnly(extractedText);
+                    setExtractCopied(true);
+                    window.setTimeout(() => setExtractCopied(false), 1400);
+                  }}
+                  className="flex items-center gap-1 rounded-lg border border-slate-900/10 bg-white/80 px-2.5 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-900/8 disabled:opacity-40 dark:border-white/12 dark:bg-white/8 dark:text-slate-200"
+                >
+                  {extractCopied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                  {extractCopied ? '已复制' : '复制'}
+                </button>
+                <button
+                  type="button"
+                  disabled={!extractedText.trim()}
+                  onClick={() =>
+                    void pasteItem(
+                      { ...item, contentType: 'text', textContent: extractedText },
+                      true,
+                      true
+                    )
+                  }
+                  className="flex items-center gap-1 rounded-lg bg-violet-500 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-violet-600 disabled:opacity-40"
+                >
+                  粘贴
+                </button>
+              </div>
+            </div>
+          </aside>
+        )}
       </div>
+      )}
 
       <QrCodeModal
         text={qrOpen ? item.textContent : null}
