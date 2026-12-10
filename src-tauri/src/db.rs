@@ -159,6 +159,20 @@ impl Database {
                 ",
             );
         }
+        if user_ver < 3 {
+            let _ = conn.execute_batch(
+                "
+                CREATE TABLE IF NOT EXISTS item_ocr_layouts (
+                    item_id INTEGER PRIMARY KEY,
+                    layout_json TEXT NOT NULL,
+                    ocr_version INTEGER NOT NULL DEFAULT 2,
+                    updated_at INTEGER NOT NULL,
+                    FOREIGN KEY(item_id) REFERENCES items(id) ON DELETE CASCADE
+                );
+                PRAGMA user_version = 3;
+                ",
+            );
+        }
 
         // One-time migration: switch legacy Ctrl+Shift+V default to Alt+Shift+V to avoid app conflicts
         let migrated_paste_next: bool = conn
@@ -1027,6 +1041,15 @@ impl Database {
         let val = if clean.is_empty() { None } else { Some(clean) };
 
         if let Some(l) = layout {
+            let layout_json = serde_json::to_string(l).map_err(|e| e.to_string())?;
+            let now = chrono::Utc::now().timestamp_millis();
+            conn.execute(
+                "INSERT OR REPLACE INTO item_ocr_layouts (item_id, layout_json, ocr_version, updated_at) VALUES (?1, ?2, ?3, ?4)",
+                params![id, layout_json, l.version as i64, now],
+            )
+            .map_err(|e| e.to_string())?;
+
+            // Strip any legacy embedded `ocrLayout` out of metadata_json so list queries stay tiny
             let existing_meta: Option<String> = conn
                 .query_row(
                     "SELECT metadata_json FROM items WHERE id = ?1",
@@ -1036,12 +1059,24 @@ impl Database {
                 .optional()
                 .map_err(|e| e.to_string())?
                 .flatten();
-            let merged = crate::ocr::merge_ocr_layout_into_metadata(existing_meta.as_deref(), l);
-            conn.execute(
-                "UPDATE items SET ocr_text = ?1, metadata_json = ?2 WHERE id = ?3",
-                params![val, merged, id],
-            )
-            .map_err(|e| e.to_string())?;
+            if existing_meta
+                .as_deref()
+                .map(|s| s.contains("ocrLayout"))
+                .unwrap_or(false)
+            {
+                let stripped = crate::ocr::strip_ocr_layout_from_metadata(existing_meta.as_deref());
+                conn.execute(
+                    "UPDATE items SET ocr_text = ?1, metadata_json = ?2 WHERE id = ?3",
+                    params![val, stripped, id],
+                )
+                .map_err(|e| e.to_string())?;
+            } else {
+                conn.execute(
+                    "UPDATE items SET ocr_text = ?1 WHERE id = ?2",
+                    params![val, id],
+                )
+                .map_err(|e| e.to_string())?;
+            }
         } else {
             conn.execute(
                 "UPDATE items SET ocr_text = ?1 WHERE id = ?2",
@@ -1050,6 +1085,55 @@ impl Database {
             .map_err(|e| e.to_string())?;
         }
         Self::get_item_by_id_locked(&conn, id)?.ok_or_else(|| "Item not found".to_string())
+    }
+
+    pub fn get_item_ocr_layout(&self, id: i64) -> Result<Option<crate::ocr::OcrLayout>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let row: Option<(String, i64)> = conn
+            .query_row(
+                "SELECT layout_json, ocr_version FROM item_ocr_layouts WHERE item_id = ?1",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        if let Some((json_str, ver)) = row {
+            if let Ok(mut layout) = serde_json::from_str::<crate::ocr::OcrLayout>(&json_str) {
+                if layout.version == 0 && ver > 0 {
+                    layout.version = ver as u32;
+                }
+                return Ok(Some(layout));
+            }
+        }
+
+        // Transparent lazy migration from legacy metadata_json.ocrLayout
+        let existing_meta: Option<String> = conn
+            .query_row(
+                "SELECT metadata_json FROM items WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .flatten();
+        if let Some(legacy_layout) = crate::ocr::extract_legacy_ocr_layout(existing_meta.as_deref())
+        {
+            if let Ok(layout_json) = serde_json::to_string(&legacy_layout) {
+                let now = chrono::Utc::now().timestamp_millis();
+                let _ = conn.execute(
+                    "INSERT OR REPLACE INTO item_ocr_layouts (item_id, layout_json, ocr_version, updated_at) VALUES (?1, ?2, ?3, ?4)",
+                    params![id, layout_json, legacy_layout.version as i64, now],
+                );
+            }
+            let stripped = crate::ocr::strip_ocr_layout_from_metadata(existing_meta.as_deref());
+            let _ = conn.execute(
+                "UPDATE items SET metadata_json = ?1 WHERE id = ?2",
+                params![stripped, id],
+            );
+            return Ok(Some(legacy_layout));
+        }
+
+        Ok(None)
     }
 
     pub fn toggle_item_favorite(&self, id: i64) -> Result<ClipboardItem, String> {

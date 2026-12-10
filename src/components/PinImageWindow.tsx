@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Copy, Maximize2, Pencil, X } from 'lucide-react';
+import { Check, Copy, Maximize2, Minimize2, Pencil, ScanText, X } from 'lucide-react';
 import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
 import {
   getItemById,
@@ -9,6 +9,7 @@ import {
   resolveImageSrc,
 } from '../lib/api';
 import type { ClipboardItem } from '../types';
+import { LiveTextImage } from './LiveTextImage';
 
 export const PinImageWindow: React.FC = () => {
   const [item, setItem] = useState<ClipboardItem | null>(null);
@@ -16,6 +17,8 @@ export const PinImageWindow: React.FC = () => {
   const [opacity, setOpacity] = useState(1);
   const [collapsed, setCollapsed] = useState(false);
   const [hovered, setHovered] = useState(false);
+  const [liveTextEnabled, setLiveTextEnabled] = useState(false);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
   const [hint, setHint] = useState<string | null>(null);
 
   const savedSizeRef = useRef<{ w: number; h: number }>({ w: 420, h: 300 });
@@ -51,17 +54,38 @@ export const PinImageWindow: React.FC = () => {
     void getCurrentWindow().close();
   }, []);
 
-  // Keyboard shortcuts: Esc to close
+  // Dismiss context menu on outside click or blur
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const dismiss = () => setCtxMenu(null);
+    window.addEventListener('mousedown', dismiss);
+    window.addEventListener('blur', dismiss);
+    return () => {
+      window.removeEventListener('mousedown', dismiss);
+      window.removeEventListener('blur', dismiss);
+    };
+  }, [ctxMenu]);
+
+  // Keyboard shortcuts: Esc closes context menu first, then exits live text, then closes window
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        if (ctxMenu) {
+          setCtxMenu(null);
+          return;
+        }
+        if (liveTextEnabled) {
+          setLiveTextEnabled(false);
+          flashHint('已退出选字模式');
+          return;
+        }
         closeWindow();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [closeWindow]);
+  }, [closeWindow, ctxMenu, liveTextEnabled, flashHint]);
 
   // Wheel: smooth center-anchored atomic resize in Rust; Ctrl+Wheel: opacity
   const handleWheel = useCallback(
@@ -94,6 +118,7 @@ export const PinImageWindow: React.FC = () => {
   );
 
   const toggleCollapse = async () => {
+    setCtxMenu(null);
     try {
       if (!collapsed) {
         savedSizeRef.current = { w: window.innerWidth, h: window.innerHeight };
@@ -110,10 +135,29 @@ export const PinImageWindow: React.FC = () => {
     }
   };
 
-  const startDrag = (e: React.MouseEvent) => {
+  const toggleLiveText = useCallback(() => {
+    setCtxMenu(null);
+    setLiveTextEnabled((prev) => {
+      const next = !prev;
+      flashHint(next ? '已开启选字模式（可划选图内文字）' : '已切回贴图拖动模式');
+      return next;
+    });
+  }, [flashHint]);
+
+  const startDrag = (e: React.MouseEvent, forceAllow = false) => {
     if (e.button !== 0) return;
-    if ((e.target as HTMLElement).closest('button')) return;
+    if ((e.target as HTMLElement).closest('button, [data-pin-menu]')) return;
+    if (liveTextEnabled && !forceAllow) return;
     void getCurrentWindow().startDragging();
+  };
+
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const menuW = 168;
+    const menuH = 196;
+    const x = Math.max(6, Math.min(window.innerWidth - menuW - 6, e.clientX));
+    const y = Math.max(6, Math.min(window.innerHeight - menuH - 6, e.clientY));
+    setCtxMenu({ x, y });
   };
 
   if (!item) {
@@ -128,7 +172,7 @@ export const PinImageWindow: React.FC = () => {
   if (collapsed) {
     return (
       <div
-        onMouseDown={startDrag}
+        onMouseDown={(e) => startDrag(e, true)}
         onDoubleClick={() => void toggleCollapse()}
         className="flex h-screen w-screen cursor-move items-center justify-between gap-2 rounded-full border border-white/20 bg-zinc-900/92 px-3 text-[11px] font-medium text-white shadow-xl backdrop-blur-xl select-none"
       >
@@ -165,31 +209,62 @@ export const PinImageWindow: React.FC = () => {
       onMouseLeave={() => setHovered(false)}
       onWheel={(e) => void handleWheel(e)}
       onMouseDown={(e) => startDrag(e)}
+      onContextMenu={handleContextMenu}
       onDoubleClick={(e) => {
-        if (!(e.target as HTMLElement).closest('button')) {
+        if (liveTextEnabled) return;
+        if (!(e.target as HTMLElement).closest('button, [data-pin-menu]')) {
           void toggleCollapse();
         }
       }}
-      className="relative flex h-screen w-screen cursor-move items-center justify-center overflow-hidden rounded-xl border border-white/20 bg-zinc-950/90 shadow-2xl transition-opacity duration-150 select-none"
+      className={[
+        'relative flex h-screen w-screen items-center justify-center overflow-hidden rounded-xl border bg-zinc-950/90 shadow-2xl transition-opacity duration-150 select-none',
+        liveTextEnabled
+          ? 'cursor-text border-blue-400/55 ring-1 ring-blue-400/35'
+          : 'cursor-move border-white/20',
+      ].join(' ')}
     >
-      {/* Pure full-bleed image (no OCR text selection in Pin mode so dragging is 100% smooth) */}
-      <img
-        src={resolveImageSrc(item.textContent)}
-        alt={item.previewTitle || '悬浮贴图'}
-        draggable={false}
-        className="h-full w-full select-none object-contain"
-      />
+      {/* Default: pure full-bleed image for 100% smooth dragging.
+          Optional (off by default, toggled via right-click menu or hover pill): Live Text word selection */}
+      {liveTextEnabled ? (
+        <LiveTextImage
+          item={item}
+          interactive={true}
+          autoFetchLayout={true}
+          onItemUpdated={(updated) => setItem(updated)}
+          onCopiedText={(txt) => flashHint(`已复制 ${txt.length} 字`)}
+        />
+      ) : (
+        <img
+          src={resolveImageSrc(item.textContent)}
+          alt={item.previewTitle || '悬浮贴图'}
+          draggable={false}
+          className="h-full w-full select-none object-contain"
+        />
+      )}
 
-      {/* CleanShot-style Floating Hover Pill (invisible when not hovered) */}
+      {/* CleanShot-style Floating Hover Pill (invisible when not hovered; always draggable even in Live Text mode) */}
       <div
-        onMouseDown={startDrag}
+        onMouseDown={(e) => startDrag(e, true)}
         className={[
-          'absolute top-2 left-1/2 z-30 flex -translate-x-1/2 cursor-move items-center gap-0.5 rounded-full border border-white/15 bg-zinc-900/82 px-1.5 py-1 text-white shadow-xl backdrop-blur-xl transition-all duration-200',
-          hovered
+          'absolute top-2 left-1/2 z-30 flex -translate-x-1/2 cursor-move items-center gap-0.5 rounded-full border border-white/15 bg-zinc-900/85 px-1.5 py-1 text-white shadow-xl backdrop-blur-xl transition-all duration-200',
+          hovered || liveTextEnabled
             ? 'translate-y-0 opacity-100'
             : 'pointer-events-none -translate-y-1.5 opacity-0',
         ].join(' ')}
       >
+        <button
+          type="button"
+          title={liveTextEnabled ? '退出选字模式（恢复整窗拖动）' : '开启选字模式 (Live Text)'}
+          onClick={toggleLiveText}
+          className={[
+            'rounded-full p-1.5 transition-colors',
+            liveTextEnabled
+              ? 'bg-blue-500 text-white hover:bg-blue-600'
+              : 'text-white/80 hover:bg-white/15 hover:text-white',
+          ].join(' ')}
+        >
+          <ScanText className="h-3.5 w-3.5" />
+        </button>
         <button
           type="button"
           title="复制图片"
@@ -219,6 +294,75 @@ export const PinImageWindow: React.FC = () => {
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
+
+      {/* Right-click context menu */}
+      {ctxMenu && (
+        <div
+          data-pin-menu="1"
+          onMouseDown={(e) => e.stopPropagation()}
+          style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }}
+          className="fixed z-40 w-42 rounded-xl border border-white/15 bg-zinc-900/95 p-1 text-[11.5px] text-white/90 shadow-2xl backdrop-blur-xl"
+        >
+          <button
+            type="button"
+            onClick={toggleLiveText}
+            className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-white/12"
+          >
+            <span className="flex items-center gap-2">
+              <ScanText className="h-3.5 w-3.5 text-blue-400" />
+              选字模式
+            </span>
+            <span
+              className={[
+                'rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold',
+                liveTextEnabled ? 'bg-blue-500 text-white' : 'bg-white/10 text-white/55',
+              ].join(' ')}
+            >
+              {liveTextEnabled ? '开' : '关'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              setCtxMenu(null);
+              await pasteItem(item, false, false);
+              flashHint('已复制图片');
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-white/12"
+          >
+            <Copy className="h-3.5 w-3.5 text-white/70" />
+            复制图片
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setCtxMenu(null);
+              void openImageStudio(item.id);
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-white/12"
+          >
+            <Pencil className="h-3.5 w-3.5 text-white/70" />
+            编辑图片
+          </button>
+          <button
+            type="button"
+            onClick={() => void toggleCollapse()}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-white/12"
+          >
+            <Minimize2 className="h-3.5 w-3.5 text-white/70" />
+            折叠为胶囊
+          </button>
+          <div className="my-1 h-px bg-white/10" />
+          <button
+            type="button"
+            onClick={closeWindow}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-red-400 transition-colors hover:bg-red-500/20"
+          >
+            <X className="h-3.5 w-3.5" />
+            关闭贴图
+          </button>
+        </div>
+      )}
 
       {/* Transient feedback toast */}
       {hint && (

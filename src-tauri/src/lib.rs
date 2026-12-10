@@ -1702,15 +1702,34 @@ fn stack_paste_merged(app: AppHandle, state: State<AppState>) -> Result<usize, S
     Ok(text_items.len())
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OcrLayoutPayload {
+    item: ClipboardItem,
+    layout: Option<ocr::OcrLayout>,
+}
+
+#[tauri::command]
+async fn get_item_ocr_layout(
+    state: State<'_, AppState>,
+    id: i64,
+) -> Result<Option<ocr::OcrLayout>, String> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || db.get_item_ocr_layout(id))
+        .await
+        .map_err(|e| format!("读取 OCR 布局任务异常: {e}"))?
+}
+
 #[tauri::command]
 async fn run_item_ocr(
     app: AppHandle,
     state: State<'_, AppState>,
     id: i64,
-) -> Result<ClipboardItem, String> {
-    let item = state
-        .db
-        .get_item_by_id(id)?
+) -> Result<OcrLayoutPayload, String> {
+    let db = state.db.clone();
+    let item = tauri::async_runtime::spawn_blocking(move || db.get_item_by_id(id))
+        .await
+        .map_err(|e| format!("查询记录异常: {e}"))??
         .ok_or_else(|| "未找到该图片记录".to_string())?;
     if item.content_type != ContentType::Image {
         return Err("仅支持对图片执行 OCR 文字识别".to_string());
@@ -1721,11 +1740,33 @@ async fn run_item_ocr(
     })
     .await
     .map_err(|e| format!("OCR 后台任务异常: {e}"))??;
-    let updated = state
-        .db
-        .update_item_ocr_result(id, res.text, Some(&res.layout))?;
+
+    // Sensitive images: return in-memory OCR result without persisting to SQLite
+    if item.is_sensitive {
+        let mut ephemeral = item;
+        ephemeral.ocr_text = if res.text.trim().is_empty() {
+            None
+        } else {
+            Some(res.text)
+        };
+        return Ok(OcrLayoutPayload {
+            item: ephemeral,
+            layout: Some(res.layout),
+        });
+    }
+
+    let db2 = state.db.clone();
+    let layout_clone = res.layout.clone();
+    let updated = tauri::async_runtime::spawn_blocking(move || {
+        db2.update_item_ocr_result(id, res.text, Some(&layout_clone))
+    })
+    .await
+    .map_err(|e| format!("保存 OCR 结果异常: {e}"))??;
     let _ = app.emit("clipboard-updated", updated.clone());
-    Ok(updated)
+    Ok(OcrLayoutPayload {
+        item: updated,
+        layout: Some(res.layout),
+    })
 }
 
 #[tauri::command]
@@ -1733,33 +1774,67 @@ async fn ensure_item_ocr_layout(
     app: AppHandle,
     state: State<'_, AppState>,
     id: i64,
-) -> Result<ClipboardItem, String> {
-    let item = state
-        .db
-        .get_item_by_id(id)?
-        .ok_or_else(|| "未找到该图片记录".to_string())?;
+) -> Result<OcrLayoutPayload, String> {
+    let db = state.db.clone();
+    let (item, existing_layout) = tauri::async_runtime::spawn_blocking(move || {
+        let item = db.get_item_by_id(id)?;
+        let layout = if item.is_some() {
+            db.get_item_ocr_layout(id)?
+        } else {
+            None
+        };
+        Ok::<_, String>((item, layout))
+    })
+    .await
+    .map_err(|e| format!("查询 OCR 缓存异常: {e}"))??;
+
+    let item = item.ok_or_else(|| "未找到该图片记录".to_string())?;
     if item.content_type != ContentType::Image {
-        return Ok(item);
+        return Ok(OcrLayoutPayload { item, layout: None });
     }
-    let has_layout = item
-        .metadata_json
-        .as_deref()
-        .map(|s| s.contains("\"ocrLayout\""))
-        .unwrap_or(false);
-    if has_layout {
-        return Ok(item);
+    if let Some(layout) = existing_layout {
+        // Reuse existing layout (v1 legacy layouts still have valid word boxes; only re-run if empty)
+        if !layout.lines.is_empty() || layout.version >= ocr::CURRENT_OCR_VERSION {
+            return Ok(OcrLayoutPayload {
+                item,
+                layout: Some(layout),
+            });
+        }
     }
+
     let path_buf = PathBuf::from(&item.text_content);
     let res = tauri::async_runtime::spawn_blocking(move || {
         ocr::recognize_image_with_layout(&path_buf)
     })
     .await
     .map_err(|e| format!("OCR 后台任务异常: {e}"))??;
-    let updated = state
-        .db
-        .update_item_ocr_result(id, res.text, Some(&res.layout))?;
+
+    // Sensitive images: return in-memory OCR layout without writing to SQLite
+    if item.is_sensitive {
+        let mut ephemeral = item;
+        ephemeral.ocr_text = if res.text.trim().is_empty() {
+            None
+        } else {
+            Some(res.text)
+        };
+        return Ok(OcrLayoutPayload {
+            item: ephemeral,
+            layout: Some(res.layout),
+        });
+    }
+
+    let db2 = state.db.clone();
+    let layout_clone = res.layout.clone();
+    let updated = tauri::async_runtime::spawn_blocking(move || {
+        db2.update_item_ocr_result(id, res.text, Some(&layout_clone))
+    })
+    .await
+    .map_err(|e| format!("保存 OCR 布局异常: {e}"))??;
     let _ = app.emit("clipboard-updated", updated.clone());
-    Ok(updated)
+    Ok(OcrLayoutPayload {
+        item: updated,
+        layout: Some(res.layout),
+    })
 }
 
 #[tauri::command]
@@ -2751,6 +2826,7 @@ pub fn run() {
             stack_paste_next,
             stack_paste_at,
             stack_paste_merged,
+            get_item_ocr_layout,
             run_item_ocr,
             ensure_item_ocr_layout,
             get_item_by_id,

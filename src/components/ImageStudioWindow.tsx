@@ -744,9 +744,9 @@ export const ImageEditorPane: React.FC<ImageEditorPaneProps> = ({
     try {
       let layout = parseOcrLayout(item.metadataJson);
       if (!layout) {
-        const updated = await ensureItemOcrLayout(item.id);
-        onItemUpdated?.(updated);
-        layout = parseOcrLayout(updated.metadataJson);
+        const res = await ensureItemOcrLayout(item.id);
+        onItemUpdated?.(res.item);
+        layout = res.layout ?? parseOcrLayout(res.item.metadataJson);
       }
       if (!layout || layout.lines.length === 0) {
         showToast('未在图片中识别到文字');

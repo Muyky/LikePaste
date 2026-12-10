@@ -924,10 +924,10 @@ export function App() {
     async (item: ClipboardItem) => {
       showToast('正在离线识别图片文字...');
       try {
-        const updated = await runItemOcr(item.id);
+        const res = await runItemOcr(item.id);
         await refreshData();
-        if (updated.ocrText) {
-          showToast(`OCR 识别完成（${updated.ocrText.length} 字），可直接搜索或粘贴`);
+        if (res.item.ocrText) {
+          showToast(`OCR 识别完成（${res.item.ocrText.length} 字），可直接搜索或粘贴`);
         } else {
           showToast('未在图片中识别到文字');
         }

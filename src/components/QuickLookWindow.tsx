@@ -31,7 +31,12 @@ import {
   updateItemContent,
 } from '../lib/api';
 import { ImageEditorPane } from './ImageStudioWindow';
-import { LiveTextImage, parseOcrLayout } from './LiveTextImage';
+import {
+  getCachedOcrLayout,
+  LiveTextImage,
+  parseOcrLayout,
+  setCachedOcrLayout,
+} from './LiveTextImage';
 import { looksLikeMarkdown, MarkdownView } from './MarkdownView';
 import { QrCodeModal } from './QrCodeModal';
 import type { AppSettings, ClipboardItem, OcrLayout, ThemeMode } from '../types';
@@ -131,6 +136,9 @@ export const QuickLookWindow: React.FC = () => {
   const [imageEditMode, setImageEditMode] = useState(false);
   const [extractOpen, setExtractOpen] = useState(false);
   const [extractMode, setExtractMode] = useState<'layout' | 'merged'>('layout');
+  const [extractWidth, setExtractWidth] = useState<number>(288);
+  const [isResizingExtract, setIsResizingExtract] = useState(false);
+  const [ocrLayout, setOcrLayout] = useState<OcrLayout | null>(null);
   const [extractedText, setExtractedText] = useState('');
   const [extractCopied, setExtractCopied] = useState(false);
   const [ocrLoading, setOcrLoading] = useState(false);
@@ -204,6 +212,7 @@ export const QuickLookWindow: React.FC = () => {
     setRevealSensitive(false);
     setOcrError(null);
     setExtractOpen(false);
+    setOcrLayout(getCachedOcrLayout(item.id) ?? parseOcrLayout(item.metadataJson));
     setExtractedText('');
     setExtractCopied(false);
     if (item.contentType !== 'image') {
@@ -215,16 +224,52 @@ export const QuickLookWindow: React.FC = () => {
     );
   }, [item?.id, flushSave]);
 
+  // Drag-resize handler for the side text extraction drawer
+  const handleExtractResizeStart = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const startX = e.clientX;
+      const startW = extractWidth;
+      setIsResizingExtract(true);
+      const prevCursor = document.body.style.cursor;
+      const prevSelect = document.body.style.userSelect;
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+
+      const onMove = (ev: MouseEvent) => {
+        const dx = startX - ev.clientX;
+        const maxW = Math.max(300, Math.min(580, Math.floor(window.innerWidth * 0.65)));
+        const nextW = Math.max(200, Math.min(maxW, Math.round(startW + dx)));
+        setExtractWidth(nextW);
+      };
+      const onUp = () => {
+        setIsResizingExtract(false);
+        document.body.style.cursor = prevCursor;
+        document.body.style.userSelect = prevSelect;
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    },
+    [extractWidth]
+  );
+
   // Recompute extracted text when switching between "还原排版" and "智能合并"
   const computeExtracted = useCallback(
-    (target: ClipboardItem, mode: 'layout' | 'merged') => {
-      const layout = parseOcrLayout(target.metadataJson);
+    (target: ClipboardItem, mode: 'layout' | 'merged', layoutOverride?: OcrLayout | null) => {
+      const layout =
+        layoutOverride ??
+        ocrLayout ??
+        getCachedOcrLayout(target.id) ??
+        parseOcrLayout(target.metadataJson);
       const fallback = target.ocrText || '';
       return mode === 'layout'
         ? formatOcrPreserved(layout, fallback)
         : formatOcrSmartMerged(layout, fallback);
     },
-    []
+    [ocrLayout]
   );
 
   const handleTriggerExtractText = useCallback(async () => {
@@ -239,21 +284,28 @@ export const QuickLookWindow: React.FC = () => {
     void resizeQuickLookForMode('extract');
     setOcrError(null);
 
-    const existingLayout = parseOcrLayout(item.metadataJson);
+    const existingLayout =
+      ocrLayout ?? getCachedOcrLayout(item.id) ?? parseOcrLayout(item.metadataJson);
     if (existingLayout || item.ocrText) {
-      const txt = computeExtracted(item, extractMode);
+      const txt = computeExtracted(item, extractMode, existingLayout);
       setExtractedText(txt);
       if (txt) return;
     }
 
     setOcrLoading(true);
     try {
-      let updated = await ensureItemOcrLayout(item.id);
-      if (!updated.ocrText && !parseOcrLayout(updated.metadataJson)?.lines.length) {
-        updated = await runItemOcr(item.id);
+      let res = await ensureItemOcrLayout(item.id);
+      let nextLayout = res.layout ?? parseOcrLayout(res.item.metadataJson);
+      if (!res.item.ocrText && !nextLayout?.lines.length) {
+        res = await runItemOcr(item.id);
+        nextLayout = res.layout ?? parseOcrLayout(res.item.metadataJson);
       }
-      setItem(updated);
-      const txt = computeExtracted(updated, extractMode);
+      if (nextLayout) {
+        setCachedOcrLayout(res.item.id, nextLayout);
+        setOcrLayout(nextLayout);
+      }
+      setItem(res.item);
+      const txt = computeExtracted(res.item, extractMode, nextLayout);
       setExtractedText(txt);
       if (!txt) setOcrError('未在图片中识别到文字');
     } catch (e) {
@@ -261,7 +313,7 @@ export const QuickLookWindow: React.FC = () => {
     } finally {
       setOcrLoading(false);
     }
-  }, [item, extractOpen, extractMode, computeExtracted]);
+  }, [item, extractOpen, extractMode, ocrLayout, computeExtracted]);
 
   useEffect(() => {
     return () => {
@@ -641,6 +693,7 @@ export const QuickLookWindow: React.FC = () => {
               item={item}
               imgClassName="rounded-lg shadow-lg"
               onItemUpdated={(updated) => setItem(updated)}
+              onLayoutLoaded={(layout) => setOcrLayout(layout)}
             />
           </div>
         ) : mdMode ? (
@@ -667,9 +720,35 @@ export const QuickLookWindow: React.FC = () => {
         )}
         </div>
 
-        {/* On-Demand Side Text Extraction Drawer (Layout-Preserved vs Smart-Merged) */}
+        {/* On-Demand Side Text Extraction Drawer (Resizable, Layout-Preserved vs Smart-Merged) */}
         {isImage && extractOpen && (
-          <aside className="flex w-72 shrink-0 flex-col border-l border-slate-900/8 bg-slate-900/[0.025] p-3 dark:border-white/10 dark:bg-white/[0.025]">
+          <>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              title="左右拖动调整文字提取面板宽度（双击恢复默认）"
+              onMouseDown={handleExtractResizeStart}
+              onDoubleClick={() => setExtractWidth(288)}
+              className={[
+                'group relative w-2 shrink-0 cursor-col-resize select-none transition-colors',
+                isResizingExtract
+                  ? 'bg-violet-500/25'
+                  : 'bg-transparent hover:bg-violet-500/15',
+              ].join(' ')}
+            >
+              <span
+                className={[
+                  'pointer-events-none absolute top-1/2 left-1/2 h-10 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors',
+                  isResizingExtract
+                    ? 'bg-violet-500'
+                    : 'bg-slate-400/35 group-hover:bg-violet-500/80 dark:bg-white/20',
+                ].join(' ')}
+              />
+            </div>
+            <aside
+              style={{ width: `${extractWidth}px` }}
+              className="flex shrink-0 flex-col border-l border-slate-900/8 bg-slate-900/[0.025] p-3 dark:border-white/10 dark:bg-white/[0.025]"
+            >
             <div className="mb-2 flex items-center justify-between gap-1">
               <span className="flex items-center gap-1 text-xs font-semibold text-violet-600 dark:text-violet-400">
                 <ScanText className="h-3.5 w-3.5" />
@@ -774,6 +853,7 @@ export const QuickLookWindow: React.FC = () => {
               </div>
             </div>
           </aside>
+          </>
         )}
       </div>
       )}

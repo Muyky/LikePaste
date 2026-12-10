@@ -22,11 +22,15 @@ pub struct OcrLineBox {
     pub words: Vec<OcrWordBox>,
 }
 
+pub const CURRENT_OCR_VERSION: u32 = 2;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OcrLayout {
     pub width: u32,
     pub height: u32,
+    #[serde(default)]
+    pub version: u32,
     pub lines: Vec<OcrLineBox>,
 }
 
@@ -89,34 +93,71 @@ pub fn normalize_ocr_text(raw: &str) -> String {
             }
         }
         if !cleaned.is_empty() {
+            // Merge hyphenated Latin line wraps (e.g. "exam-\nple" -> "example")
+            if let Some(prev_line) = out_lines.last_mut() {
+                let ends_with_latin_hyphen = prev_line.ends_with('-')
+                    && prev_line
+                        .chars()
+                        .rev()
+                        .nth(1)
+                        .map(|c| c.is_ascii_alphabetic())
+                        .unwrap_or(false);
+                let starts_with_lower_latin = cleaned
+                    .chars()
+                    .next()
+                    .map(|c| c.is_ascii_lowercase())
+                    .unwrap_or(false);
+                if ends_with_latin_hyphen && starts_with_lower_latin {
+                    prev_line.pop();
+                    prev_line.push_str(&cleaned);
+                    continue;
+                }
+            }
             out_lines.push(cleaned);
         }
     }
     out_lines.join("\n")
 }
 
-/// Merges `ocrLayout` into an item's existing `metadata_json` without disturbing image dimensions/colors/dhash.
-pub fn merge_ocr_layout_into_metadata(existing: Option<&str>, layout: &OcrLayout) -> String {
-    let mut obj = existing
-        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default();
-    if let Ok(val) = serde_json::to_value(layout) {
-        obj.insert("ocrLayout".to_string(), val);
+/// Removes legacy embedded `ocrLayout` from `metadata_json` so list queries stay lightweight.
+pub fn strip_ocr_layout_from_metadata(existing: Option<&str>) -> Option<String> {
+    let raw = existing?;
+    if !raw.contains("ocrLayout") {
+        return Some(raw.to_string());
     }
-    serde_json::Value::Object(obj).to_string()
+    let mut obj = serde_json::from_str::<serde_json::Value>(raw)
+        .ok()
+        .and_then(|v| v.as_object().cloned())?;
+    obj.remove("ocrLayout");
+    if obj.is_empty() {
+        None
+    } else {
+        Some(serde_json::Value::Object(obj).to_string())
+    }
 }
 
-/// High-ROI pure-Rust OCR image preprocessing:
+/// Extracts legacy embedded `ocrLayout` from `metadata_json` for transparent lazy migration.
+pub fn extract_legacy_ocr_layout(existing: Option<&str>) -> Option<OcrLayout> {
+    let raw = existing?;
+    if !raw.contains("ocrLayout") {
+        return None;
+    }
+    let val = serde_json::from_str::<serde_json::Value>(raw).ok()?;
+    let layout_val = val.get("ocrLayout")?;
+    serde_json::from_value::<OcrLayout>(layout_val.clone()).ok()
+}
+
+/// High-ROI pure-Rust OCR image preprocessing (zero disk I/O):
 /// 1. Dark-mode auto-inversion (WinRT OCR is trained on dark-text-on-light-bg; dark themes drop accuracy sharply)
 /// 2. Auto-levels contrast stretch (sharpens anti-aliased strokes)
-/// 3. Smart 2x CatmullRom upscaling for small/low-DPI screenshots (<1200w or <700h, capped at 2600px)
+/// 3. Smart scaling (downscale >2600px, upscale small screenshots up to 2x capped at 2600px)
 /// 4. 24px white safety padding around all edges (prevents edge-clipped characters)
-/// Returns (temp_png_path, orig_w, orig_h, scaled_w, scaled_h, pad_px).
+/// Returns in-memory Gray8 buffer + geometry metadata:
+/// (gray_bytes, padded_w, padded_h, orig_w, orig_h, scaled_w, scaled_h, pad_px).
 #[cfg(windows)]
 fn preprocess_image_for_ocr(
     image_path: &Path,
-) -> Option<(std::path::PathBuf, u32, u32, f32, f32, f32)> {
+) -> Option<(Vec<u8>, u32, u32, u32, u32, f32, f32, f32)> {
     use image::{imageops, GrayImage, Luma};
 
     let dyn_img = image::open(image_path).ok()?;
@@ -201,19 +242,23 @@ fn preprocess_image_for_ocr(
         gray
     };
 
-    // 4. Add 24px white safety padding around all edges
+    // 4. Add 24px white safety padding around all edges (in-memory Gray8 buffer, zero temp files)
     let pad: u32 = 24;
-    let mut padded = GrayImage::from_pixel(scaled_w + pad * 2, scaled_h + pad * 2, Luma([255u8]));
+    let padded_w = scaled_w + pad * 2;
+    let padded_h = scaled_h + pad * 2;
+    let mut padded = GrayImage::from_pixel(padded_w, padded_h, Luma([255u8]));
     imageops::overlay(&mut padded, &resized, pad as i64, pad as i64);
 
-    let tmp_name = format!(
-        "likepaste_ocr_{}_{}.png",
-        std::process::id(),
-        chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
-    );
-    let tmp_path = std::env::temp_dir().join(tmp_name);
-    padded.save(&tmp_path).ok()?;
-    Some((tmp_path, orig_w, orig_h, scaled_w as f32, scaled_h as f32, pad as f32))
+    Some((
+        padded.into_raw(),
+        padded_w,
+        padded_h,
+        orig_w,
+        orig_h,
+        scaled_w as f32,
+        scaled_h as f32,
+        pad as f32,
+    ))
 }
 
 static OCR_CONCURRENCY_GUARD: once_cell::sync::Lazy<std::sync::Mutex<()>> =
@@ -227,6 +272,7 @@ pub fn recognize_image_with_layout(image_path: &Path) -> Result<OcrResultData, S
     use windows::core::HSTRING;
     use windows::Graphics::Imaging::{BitmapDecoder, BitmapPixelFormat, SoftwareBitmap};
     use windows::Media::Ocr::OcrEngine;
+    use windows::Storage::Streams::DataWriter;
     use windows::Storage::{FileAccessMode, StorageFile};
     use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
@@ -239,153 +285,175 @@ pub fn recognize_image_with_layout(image_path: &Path) -> Result<OcrResultData, S
     }
 
     let prep = preprocess_image_for_ocr(image_path);
-    let target_path = prep
-        .as_ref()
-        .map(|(p, _, _, _, _, _)| p.as_path())
-        .unwrap_or(image_path);
 
-    let abs = std::fs::canonicalize(target_path).unwrap_or_else(|_| target_path.to_path_buf());
-    let raw_str = abs.to_string_lossy();
-    let clean_path = raw_str.strip_prefix(r"\\?\").unwrap_or(&raw_str);
-
-    let run_winrt = || -> Result<OcrResultData, String> {
-        let hpath = HSTRING::from(clean_path);
-        let file = StorageFile::GetFileFromPathAsync(&hpath)
-            .map_err(|e| format!("无法打开图片文件: {e}"))?
-            .get()
-            .map_err(|e| format!("读取图片文件失败: {e}"))?;
-
-        let stream = file
-            .OpenAsync(FileAccessMode::Read)
-            .map_err(|e| format!("无法打开图片流: {e}"))?
-            .get()
-            .map_err(|e| format!("读取图片流失败: {e}"))?;
-
-        let decoder = BitmapDecoder::CreateAsync(&stream)
-            .map_err(|e| format!("图片解码器创建失败: {e}"))?
-            .get()
-            .map_err(|e| format!("图片解码失败: {e}"))?;
-
-        let bitmap = decoder
-            .GetSoftwareBitmapAsync()
-            .map_err(|e| format!("获取位图失败: {e}"))?
-            .get()
-            .map_err(|e| format!("位图解码失败: {e}"))?;
-
-        let ocr_bitmap = if bitmap.BitmapPixelFormat().ok() == Some(BitmapPixelFormat::Bgra8) {
-            bitmap
+    let (ocr_bitmap, orig_w, orig_h, content_w, content_h, pad) =
+        if let Some((gray_bytes, padded_w, padded_h, ow, oh, sw, sh, p)) = prep {
+            let writer = DataWriter::new().map_err(|e| format!("创建位图缓冲区失败: {e}"))?;
+            writer
+                .WriteBytes(&gray_bytes)
+                .map_err(|e| format!("写入位图字节失败: {e}"))?;
+            let ibuffer = writer
+                .DetachBuffer()
+                .map_err(|e| format!("分离位图缓冲区失败: {e}"))?;
+            let gray_bmp = SoftwareBitmap::CreateCopyFromBuffer(
+                &ibuffer,
+                BitmapPixelFormat::Gray8,
+                padded_w as i32,
+                padded_h as i32,
+            )
+            .map_err(|e| format!("创建内存位图失败: {e}"))?;
+            let bgra_bmp = SoftwareBitmap::Convert(&gray_bmp, BitmapPixelFormat::Bgra8)
+                .map_err(|e| format!("转换 OCR 位图格式失败: {e}"))?;
+            (bgra_bmp, ow, oh, sw.max(1.0), sh.max(1.0), p)
         } else {
-            SoftwareBitmap::Convert(&bitmap, BitmapPixelFormat::Bgra8)
-                .map_err(|e| format!("转换 OCR 位图格式失败: {e}"))?
+            // Fallback path if image crate cannot decode exotic format: decode directly via WinRT
+            let abs = std::fs::canonicalize(image_path).unwrap_or_else(|_| image_path.to_path_buf());
+            let raw_str = abs.to_string_lossy();
+            let clean_path = raw_str.strip_prefix(r"\\?\").unwrap_or(&raw_str);
+            let hpath = HSTRING::from(clean_path);
+            let file = StorageFile::GetFileFromPathAsync(&hpath)
+                .map_err(|e| format!("无法打开图片文件: {e}"))?
+                .get()
+                .map_err(|e| format!("读取图片文件失败: {e}"))?;
+            let stream = file
+                .OpenAsync(FileAccessMode::Read)
+                .map_err(|e| format!("无法打开图片流: {e}"))?
+                .get()
+                .map_err(|e| format!("读取图片流失败: {e}"))?;
+            let decoder = BitmapDecoder::CreateAsync(&stream)
+                .map_err(|e| format!("图片解码器创建失败: {e}"))?
+                .get()
+                .map_err(|e| format!("图片解码失败: {e}"))?;
+            let bitmap = decoder
+                .GetSoftwareBitmapAsync()
+                .map_err(|e| format!("获取位图失败: {e}"))?
+                .get()
+                .map_err(|e| format!("位图解码失败: {e}"))?;
+            let bgra_bmp = if bitmap.BitmapPixelFormat().ok() == Some(BitmapPixelFormat::Bgra8) {
+                bitmap
+            } else {
+                SoftwareBitmap::Convert(&bitmap, BitmapPixelFormat::Bgra8)
+                    .map_err(|e| format!("转换 OCR 位图格式失败: {e}"))?
+            };
+            let bw = bgra_bmp.PixelWidth().unwrap_or(1).max(1) as f32;
+            let bh = bgra_bmp.PixelHeight().unwrap_or(1).max(1) as f32;
+            (bgra_bmp, bw as u32, bh as u32, bw, bh, 0.0)
         };
 
-        let bmp_w = ocr_bitmap.PixelWidth().unwrap_or(1).max(1) as f32;
-        let bmp_h = ocr_bitmap.PixelHeight().unwrap_or(1).max(1) as f32;
-        let (orig_w, orig_h, content_w, content_h, pad) = if let Some((_, ow, oh, sw, sh, p)) = prep {
-            (ow, oh, sw.max(1.0), sh.max(1.0), p)
-        } else {
-            (bmp_w as u32, bmp_h as u32, bmp_w, bmp_h, 0.0)
-        };
+    let engine = OcrEngine::TryCreateFromUserProfileLanguages()
+        .map_err(|e| format!("无法初始化 Windows 离线 OCR 引擎（请确认系统已安装语言包）: {e}"))?;
 
-        let engine = OcrEngine::TryCreateFromUserProfileLanguages()
-            .map_err(|e| format!("无法初始化 Windows 离线 OCR 引擎（请确认系统已安装语言包）: {e}"))?;
+    let result = engine
+        .RecognizeAsync(&ocr_bitmap)
+        .map_err(|e| format!("OCR 识别启动失败: {e}"))?
+        .get()
+        .map_err(|e| format!("OCR 识别失败: {e}"))?;
 
-        let result = engine
-            .RecognizeAsync(&ocr_bitmap)
-            .map_err(|e| format!("OCR 识别启动失败: {e}"))?
-            .get()
-            .map_err(|e| format!("OCR 识别失败: {e}"))?;
+    let mut lines_text = Vec::new();
+    let mut line_boxes = Vec::new();
 
-        let mut lines_text = Vec::new();
-        let mut line_boxes = Vec::new();
+    if let Ok(lines) = result.Lines() {
+        for i in 0..lines.Size().unwrap_or(0) {
+            if let Ok(line) = lines.GetAt(i) {
+                let raw_line = line.Text().map(|t| t.to_string()).unwrap_or_default();
+                let clean_line = normalize_ocr_text(&raw_line);
+                if clean_line.trim().is_empty() {
+                    continue;
+                }
+                lines_text.push(clean_line.clone());
 
-        if let Ok(lines) = result.Lines() {
-            for i in 0..lines.Size().unwrap_or(0) {
-                if let Ok(line) = lines.GetAt(i) {
-                    let raw_line = line.Text().map(|t| t.to_string()).unwrap_or_default();
-                    let clean_line = normalize_ocr_text(&raw_line);
-                    if clean_line.trim().is_empty() {
-                        continue;
-                    }
-                    lines_text.push(clean_line.clone());
+                let mut word_boxes = Vec::new();
+                let mut min_x = f32::MAX;
+                let mut min_y = f32::MAX;
+                let mut max_x = 0.0f32;
+                let mut max_y = 0.0f32;
 
-                    let mut word_boxes = Vec::new();
-                    let mut min_x = f32::MAX;
-                    let mut min_y = f32::MAX;
-                    let mut max_x = 0.0f32;
-                    let mut max_y = 0.0f32;
-
-                    if let Ok(words) = line.Words() {
-                        for j in 0..words.Size().unwrap_or(0) {
-                            if let Ok(word) = words.GetAt(j) {
-                                let wtxt = word.Text().map(|t| t.to_string()).unwrap_or_default();
-                                if wtxt.trim().is_empty() {
+                if let Ok(words) = line.Words() {
+                    for j in 0..words.Size().unwrap_or(0) {
+                        if let Ok(word) = words.GetAt(j) {
+                            let wtxt = word.Text().map(|t| t.to_string()).unwrap_or_default();
+                            if wtxt.trim().is_empty() {
+                                continue;
+                            }
+                            if let Ok(rect) = word.BoundingRect() {
+                                // Map preprocessed padded coords accurately back to original image [0..1]
+                                let nx = ((rect.X - pad) / content_w).clamp(0.0, 1.0);
+                                let ny = ((rect.Y - pad) / content_h).clamp(0.0, 1.0);
+                                let nw = (rect.Width / content_w).clamp(0.0, 1.0 - nx);
+                                let nh = (rect.Height / content_h).clamp(0.0, 1.0 - ny);
+                                if nw <= 0.0 || nh <= 0.0 {
                                     continue;
                                 }
-                                if let Ok(rect) = word.BoundingRect() {
-                                    // Map preprocessed padded coords accurately back to original image [0..1]
-                                    let nx = ((rect.X - pad) / content_w).clamp(0.0, 1.0);
-                                    let ny = ((rect.Y - pad) / content_h).clamp(0.0, 1.0);
-                                    let nw = (rect.Width / content_w).clamp(0.0, 1.0 - nx);
-                                    let nh = (rect.Height / content_h).clamp(0.0, 1.0 - ny);
-                                    if nw <= 0.0 || nh <= 0.0 {
-                                        continue;
-                                    }
-                                    min_x = min_x.min(nx);
-                                    min_y = min_y.min(ny);
-                                    max_x = max_x.max(nx + nw);
-                                    max_y = max_y.max(ny + nh);
-                                    word_boxes.push(OcrWordBox {
-                                        text: wtxt,
-                                        x: nx,
-                                        y: ny,
-                                        w: nw,
-                                        h: nh,
-                                    });
-                                }
+                                min_x = min_x.min(nx);
+                                min_y = min_y.min(ny);
+                                max_x = max_x.max(nx + nw);
+                                max_y = max_y.max(ny + nh);
+                                word_boxes.push(OcrWordBox {
+                                    text: wtxt,
+                                    x: nx,
+                                    y: ny,
+                                    w: nw,
+                                    h: nh,
+                                });
                             }
                         }
                     }
+                }
 
-                    if !word_boxes.is_empty() && min_x < max_x && min_y < max_y {
-                        line_boxes.push(OcrLineBox {
-                            text: clean_line,
-                            x: min_x,
-                            y: min_y,
-                            w: (max_x - min_x).clamp(0.0, 1.0),
-                            h: (max_y - min_y).clamp(0.0, 1.0),
-                            words: word_boxes,
-                        });
-                    }
+                if !word_boxes.is_empty() && min_x < max_x && min_y < max_y {
+                    line_boxes.push(OcrLineBox {
+                        text: clean_line,
+                        x: min_x,
+                        y: min_y,
+                        w: (max_x - min_x).clamp(0.0, 1.0),
+                        h: (max_y - min_y).clamp(0.0, 1.0),
+                        words: word_boxes,
+                    });
                 }
             }
         }
+    }
 
-        let text = if lines_text.is_empty() {
-            let fallback = result.Text().map(|t| t.to_string()).unwrap_or_default();
-            normalize_ocr_text(&fallback)
-        } else {
-            lines_text.join("\n")
-        };
-
-        Ok(OcrResultData {
-            text,
-            layout: OcrLayout {
-                width: orig_w,
-                height: orig_h,
-                lines: line_boxes,
-            },
-        })
+    let text = if lines_text.is_empty() {
+        let fallback = result.Text().map(|t| t.to_string()).unwrap_or_default();
+        normalize_ocr_text(&fallback)
+    } else {
+        normalize_ocr_text(&lines_text.join("\n"))
     };
 
-    let out = run_winrt();
-    if let Some((tmp_path, _, _, _, _, _)) = prep {
-        let _ = std::fs::remove_file(tmp_path);
-    }
-    out
+    Ok(OcrResultData {
+        text,
+        layout: OcrLayout {
+            width: orig_w,
+            height: orig_h,
+            version: CURRENT_OCR_VERSION,
+            lines: line_boxes,
+        },
+    })
 }
 
 #[cfg(not(windows))]
 pub fn recognize_image_with_layout(_image_path: &Path) -> Result<OcrResultData, String> {
     Err("当前系统不支持 Windows 离线 OCR".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_ocr_text_handles_cjk_latin_and_hyphen_wraps() {
+        let raw = "你 好 世 界 123\nHello   world exam-\nple text";
+        let got = normalize_ocr_text(raw);
+        assert_eq!(got, "你好世界123\nHello world example text");
+    }
+
+    #[test]
+    fn strip_ocr_layout_preserves_image_meta() {
+        let meta = r#"{"width":800,"height":600,"ocrLayout":{"width":800,"height":600,"lines":[]}}"#;
+        let stripped = strip_ocr_layout_from_metadata(Some(meta)).unwrap();
+        assert!(!stripped.contains("ocrLayout"));
+        assert!(stripped.contains("\"width\":800"));
+        assert!(stripped.contains("\"height\":600"));
+    }
 }

@@ -60,7 +60,13 @@ export interface OcrLineBox {
 export interface OcrLayout {
   width: number;
   height: number;
+  version?: number;
   lines: OcrLineBox[];
+}
+
+export interface OcrLayoutPayload {
+  item: ClipboardItem;
+  layout: OcrLayout | null;
 }
 
 export interface ImageQuickAccessPayload {

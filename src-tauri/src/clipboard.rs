@@ -627,7 +627,8 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                 let item_id = item.id;
                 let img_path = item.text_content.clone();
                 let existing_meta = item.metadata_json.clone();
-                let need_ocr = settings.ocr_enabled && item.ocr_text.is_none();
+                // Guard: skip persisting background OCR for sensitive images (they can still be OCR'd in-memory on preview)
+                let need_ocr = settings.ocr_enabled && item.ocr_text.is_none() && !item.is_sensitive;
                 std::thread::spawn(move || {
                     if let Some(analysis) =
                         crate::image_meta::analyze_image_file(std::path::Path::new(&img_path))

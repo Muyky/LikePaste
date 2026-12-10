@@ -7,6 +7,8 @@ import type {
   ClipboardItem,
   ClipboardStats,
   ImageQuickAccessPayload,
+  OcrLayout,
+  OcrLayoutPayload,
   Pinboard,
   RunningAppInfo,
   ScratchpadState,
@@ -758,15 +760,15 @@ export async function stackPushItemsBatch(items: ClipboardItem[]): Promise<Stack
   return { items: [...mockStackState.items], autoCollect: mockStackState.autoCollect };
 }
 
-export async function runItemOcr(id: number): Promise<ClipboardItem> {
+export async function runItemOcr(id: number): Promise<OcrLayoutPayload> {
   if (isTauriRuntime()) {
-    return invoke<ClipboardItem>('run_item_ocr', { id });
+    return invoke<OcrLayoutPayload>('run_item_ocr', { id });
   }
   const target = mockItems.find((i) => i.id === id);
   if (!target) throw new Error('Item not found');
-  const updated = { ...target, ocrText: 'LikePaste v1.3.0\nScreenshot Preview · 1920 × 1080' };
+  const updated = { ...target, ocrText: 'LikePaste v1.9.2\nScreenshot Preview · 1920 × 1080' };
   mockItems = mockItems.map((i) => (i.id === id ? updated : i));
-  return updated;
+  return { item: updated, layout: null };
 }
 
 export async function toggleItemFavorite(id: number): Promise<ClipboardItem> {
@@ -908,13 +910,20 @@ export async function subscribeShelfVisibility(handlers: {
 
 // --- v1.7.0 Live Text, Image Quick Access, Pin to Screen & Image Studio ---
 
-export async function ensureItemOcrLayout(id: number): Promise<ClipboardItem> {
+export async function getItemOcrLayout(id: number): Promise<OcrLayout | null> {
   if (isTauriRuntime()) {
-    return invoke<ClipboardItem>('ensure_item_ocr_layout', { id });
+    return invoke<OcrLayout | null>('get_item_ocr_layout', { id });
+  }
+  return null;
+}
+
+export async function ensureItemOcrLayout(id: number): Promise<OcrLayoutPayload> {
+  if (isTauriRuntime()) {
+    return invoke<OcrLayoutPayload>('ensure_item_ocr_layout', { id });
   }
   const found = mockItems.find((it) => it.id === id);
   if (!found) throw new Error('Item not found');
-  return found;
+  return { item: found, layout: null };
 }
 
 export async function getItemById(id: number): Promise<ClipboardItem | null> {
