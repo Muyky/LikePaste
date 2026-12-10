@@ -1,4 +1,40 @@
 use std::path::Path;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OcrWordBox {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OcrLineBox {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub words: Vec<OcrWordBox>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OcrLayout {
+    pub width: u32,
+    pub height: u32,
+    pub lines: Vec<OcrLineBox>,
+}
+
+#[derive(Debug, Clone)]
+pub struct OcrResultData {
+    pub text: String,
+    pub layout: OcrLayout,
+}
 
 fn is_cjk_char(c: char) -> bool {
     matches!(
@@ -27,7 +63,6 @@ pub fn normalize_ocr_text(raw: &str) -> String {
         while i < chars.len() {
             let c = chars[i];
             if c == ' ' || c == '\t' {
-                // Skip run of spaces
                 let mut j = i;
                 while j < chars.len() && (chars[j] == ' ' || chars[j] == '\t') {
                     j += 1;
@@ -60,8 +95,20 @@ pub fn normalize_ocr_text(raw: &str) -> String {
     out_lines.join("\n")
 }
 
+/// Merges `ocrLayout` into an item's existing `metadata_json` without disturbing image dimensions/colors/dhash.
+pub fn merge_ocr_layout_into_metadata(existing: Option<&str>, layout: &OcrLayout) -> String {
+    let mut obj = existing
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    if let Ok(val) = serde_json::to_value(layout) {
+        obj.insert("ocrLayout".to_string(), val);
+    }
+    serde_json::Value::Object(obj).to_string()
+}
+
 #[cfg(windows)]
-pub fn recognize_image_text(image_path: &Path) -> Result<String, String> {
+pub fn recognize_image_with_layout(image_path: &Path) -> Result<OcrResultData, String> {
     use windows::core::HSTRING;
     use windows::Graphics::Imaging::{BitmapDecoder, BitmapPixelFormat, SoftwareBitmap};
     use windows::Media::Ocr::OcrEngine;
@@ -72,14 +119,12 @@ pub fn recognize_image_text(image_path: &Path) -> Result<String, String> {
         return Err("图片文件不存在".to_string());
     }
 
-    // Ensure COM/WinRT apartment is initialized on this worker thread
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
 
     let abs = std::fs::canonicalize(image_path).unwrap_or_else(|_| image_path.to_path_buf());
     let raw_str = abs.to_string_lossy();
-    // WinRT StorageFile::GetFileFromPathAsync rejects the verbatim \\?\ prefix
     let clean_path = raw_str.strip_prefix(r"\\?\").unwrap_or(&raw_str);
 
     let hpath = HSTRING::from(clean_path);
@@ -105,13 +150,15 @@ pub fn recognize_image_text(image_path: &Path) -> Result<String, String> {
         .get()
         .map_err(|e| format!("位图解码失败: {e}"))?;
 
-    // Convert to Bgra8 if needed so OcrEngine always accepts it
     let ocr_bitmap = if bitmap.BitmapPixelFormat().ok() == Some(BitmapPixelFormat::Bgra8) {
         bitmap
     } else {
         SoftwareBitmap::Convert(&bitmap, BitmapPixelFormat::Bgra8)
             .map_err(|e| format!("转换 OCR 位图格式失败: {e}"))?
     };
+
+    let img_w = ocr_bitmap.PixelWidth().unwrap_or(1).max(1) as f32;
+    let img_h = ocr_bitmap.PixelHeight().unwrap_or(1).max(1) as f32;
 
     let engine = OcrEngine::TryCreateFromUserProfileLanguages()
         .map_err(|e| format!("无法初始化 Windows 离线 OCR 引擎（请确认系统已安装语言包）: {e}"))?;
@@ -122,32 +169,88 @@ pub fn recognize_image_text(image_path: &Path) -> Result<String, String> {
         .get()
         .map_err(|e| format!("OCR 识别失败: {e}"))?;
 
-    let mut lines_out = Vec::new();
+    let mut lines_text = Vec::new();
+    let mut line_boxes = Vec::new();
+
     if let Ok(lines) = result.Lines() {
         for i in 0..lines.Size().unwrap_or(0) {
             if let Ok(line) = lines.GetAt(i) {
-                if let Ok(txt) = line.Text() {
-                    let s = txt.to_string();
-                    if !s.trim().is_empty() {
-                        lines_out.push(s);
+                let raw_line = line.Text().map(|t| t.to_string()).unwrap_or_default();
+                let clean_line = normalize_ocr_text(&raw_line);
+                if clean_line.trim().is_empty() {
+                    continue;
+                }
+                lines_text.push(clean_line.clone());
+
+                let mut word_boxes = Vec::new();
+                let mut min_x = f32::MAX;
+                let mut min_y = f32::MAX;
+                let mut max_x = 0.0f32;
+                let mut max_y = 0.0f32;
+
+                if let Ok(words) = line.Words() {
+                    for j in 0..words.Size().unwrap_or(0) {
+                        if let Ok(word) = words.GetAt(j) {
+                            let wtxt = word.Text().map(|t| t.to_string()).unwrap_or_default();
+                            if wtxt.trim().is_empty() {
+                                continue;
+                            }
+                            if let Ok(rect) = word.BoundingRect() {
+                                let nx = (rect.X / img_w).clamp(0.0, 1.0);
+                                let ny = (rect.Y / img_h).clamp(0.0, 1.0);
+                                let nw = (rect.Width / img_w).clamp(0.0, 1.0 - nx);
+                                let nh = (rect.Height / img_h).clamp(0.0, 1.0 - ny);
+                                if nw <= 0.0 || nh <= 0.0 {
+                                    continue;
+                                }
+                                min_x = min_x.min(nx);
+                                min_y = min_y.min(ny);
+                                max_x = max_x.max(nx + nw);
+                                max_y = max_y.max(ny + nh);
+                                word_boxes.push(OcrWordBox {
+                                    text: wtxt,
+                                    x: nx,
+                                    y: ny,
+                                    w: nw,
+                                    h: nh,
+                                });
+                            }
+                        }
                     }
+                }
+
+                if !word_boxes.is_empty() && min_x < max_x && min_y < max_y {
+                    line_boxes.push(OcrLineBox {
+                        text: clean_line,
+                        x: min_x,
+                        y: min_y,
+                        w: (max_x - min_x).clamp(0.0, 1.0),
+                        h: (max_y - min_y).clamp(0.0, 1.0),
+                        words: word_boxes,
+                    });
                 }
             }
         }
     }
 
-    if lines_out.is_empty() {
-        let fallback = result
-            .Text()
-            .map(|t| t.to_string())
-            .unwrap_or_default();
-        Ok(normalize_ocr_text(&fallback))
+    let text = if lines_text.is_empty() {
+        let fallback = result.Text().map(|t| t.to_string()).unwrap_or_default();
+        normalize_ocr_text(&fallback)
     } else {
-        Ok(normalize_ocr_text(&lines_out.join("\n")))
-    }
+        lines_text.join("\n")
+    };
+
+    Ok(OcrResultData {
+        text,
+        layout: OcrLayout {
+            width: img_w as u32,
+            height: img_h as u32,
+            lines: line_boxes,
+        },
+    })
 }
 
 #[cfg(not(windows))]
-pub fn recognize_image_text(_image_path: &Path) -> Result<String, String> {
+pub fn recognize_image_with_layout(_image_path: &Path) -> Result<OcrResultData, String> {
     Err("当前系统不支持 Windows 离线 OCR".to_string())
 }

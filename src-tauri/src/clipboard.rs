@@ -500,9 +500,7 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
     }
 
     if payload.is_none() {
-        if let Some((text, raw_html, raw_rtf)) =
-            platform::read_clipboard_text_and_rich(settings.rich_format_enabled)
-        {
+        if let Some(text) = platform::read_clipboard_text() {
             if !text.trim().is_empty() {
                 let (content_type, preview_title, metadata_json) = classify_text(&text);
                 let is_sensitive = settings.sensitive_protect_enabled && detect_sensitive_text(&text);
@@ -510,11 +508,6 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                     Some(chrono::Utc::now().timestamp_millis() + (settings.sensitive_ttl_seconds as i64) * 1000)
                 } else {
                     None
-                };
-                let (html_content, rtf_content) = if is_sensitive || !settings.rich_format_enabled {
-                    (None, None)
-                } else {
-                    (raw_html, raw_rtf)
                 };
                 payload = Some(NewClipboardPayload {
                     content_type,
@@ -527,8 +520,8 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                     is_favorite: false,
                     is_sensitive,
                     expires_at,
-                    html_content,
-                    rtf_content,
+                    html_content: None,
+                    rtf_content: None,
                 });
             }
         }
@@ -621,11 +614,15 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                         }
                     }
                     if need_ocr {
-                        if let Ok(text) =
-                            crate::ocr::recognize_image_text(std::path::Path::new(&img_path))
+                        if let Ok(ocr_res) =
+                            crate::ocr::recognize_image_with_layout(std::path::Path::new(&img_path))
                         {
-                            if !text.trim().is_empty() {
-                                if let Ok(updated) = db_clone.update_item_ocr_text(item_id, text) {
+                            if !ocr_res.text.trim().is_empty() || !ocr_res.layout.lines.is_empty() {
+                                if let Ok(updated) = db_clone.update_item_ocr_result(
+                                    item_id,
+                                    ocr_res.text,
+                                    Some(&ocr_res.layout),
+                                ) {
                                     let _ = app_clone.emit("clipboard-updated", updated);
                                 }
                             }
@@ -634,9 +631,31 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                 });
             }
 
-            // Smart Action Pill (takes priority over plain Copy Toast to avoid visual clutter/overlap)
+            // Image Quick Access Overlay (CleanShot-style) or Text Smart Action Pill
             let mut smart_shown = false;
-            if settings.smart_action_enabled
+            if item.content_type == ContentType::Image && settings.image_quick_access_enabled {
+                let (w, h) = item
+                    .metadata_json
+                    .as_deref()
+                    .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+                    .map(|v| {
+                        (
+                            v.get("width").and_then(|n| n.as_u64()).unwrap_or(0) as u32,
+                            v.get("height").and_then(|n| n.as_u64()).unwrap_or(0) as u32,
+                        )
+                    })
+                    .unwrap_or((0, 0));
+                let qa_payload = crate::models::ImageQuickAccessPayload {
+                    item_id: item.id,
+                    image_path: item.text_content.clone(),
+                    width: w,
+                    height: h,
+                    source_app: item.source_app.clone(),
+                    duration_ms: settings.image_quick_access_duration_ms.clamp(2000, 15000),
+                };
+                crate::show_image_quick_access(&app, qa_payload, &settings.smart_action_position);
+                smart_shown = true;
+            } else if settings.smart_action_enabled
                 && !item.is_sensitive
                 && item.content_type != ContentType::Image
             {

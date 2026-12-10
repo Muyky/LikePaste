@@ -845,41 +845,6 @@ pub mod platform {
         }
     }
 
-    pub fn get_last_foreground_exe() -> Option<String> {
-        let raw = LAST_FOREGROUND_HWND.load(Ordering::SeqCst);
-        if raw == 0 {
-            return None;
-        }
-        unsafe {
-            let hwnd = HWND(raw as *mut core::ffi::c_void);
-            let mut pid: u32 = 0;
-            GetWindowThreadProcessId(hwnd, Some(&mut pid));
-            if pid == 0 {
-                return None;
-            }
-            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-            let mut buf = [0u16; 1024];
-            let mut size = buf.len() as u32;
-            let ok = QueryFullProcessImageNameW(
-                handle,
-                PROCESS_NAME_WIN32,
-                PWSTR(buf.as_mut_ptr()),
-                &mut size,
-            )
-            .is_ok();
-            let _ = windows::Win32::Foundation::CloseHandle(handle);
-            if !ok || size == 0 {
-                return None;
-            }
-            let path = String::from_utf16_lossy(&buf[..size as usize]);
-            let exe = Path::new(&path)
-                .file_name()
-                .and_then(|n| n.to_str())?
-                .to_ascii_lowercase();
-            Some(exe)
-        }
-    }
-
     fn open_clipboard_with_retry() -> Result<(), String> {
         unsafe {
             for attempt in 0..10 {
@@ -892,108 +857,6 @@ pub mod platform {
             }
             Err("OpenClipboard failed after retries".to_string())
         }
-    }
-
-    fn read_registered_clipboard_utf8(format_name: &str, max_bytes: usize) -> Option<String> {
-        unsafe {
-            let mut wide: Vec<u16> = format_name.encode_utf16().collect();
-            wide.push(0);
-            let fmt = RegisterClipboardFormatW(windows::core::PCWSTR(wide.as_ptr()));
-            if fmt == 0 || IsClipboardFormatAvailable(fmt).is_err() {
-                return None;
-            }
-            if open_clipboard_with_retry().is_err() {
-                return None;
-            }
-            let mut out = None;
-            if let Ok(handle) = GetClipboardData(fmt) {
-                let hglobal = HGLOBAL(handle.0);
-                let size = GlobalSize(hglobal);
-                if size > 0 && size <= max_bytes {
-                    let ptr = GlobalLock(hglobal) as *const u8;
-                    if !ptr.is_null() {
-                        let slice = std::slice::from_raw_parts(ptr, size);
-                        let actual_len = slice.iter().position(|&b| b == 0).unwrap_or(slice.len());
-                        let text = String::from_utf8_lossy(&slice[..actual_len]).to_string();
-                        if !text.trim().is_empty() {
-                            out = Some(text);
-                        }
-                        let _ = GlobalUnlock(hglobal);
-                    }
-                }
-            }
-            let _ = CloseClipboard();
-            out
-        }
-    }
-
-    /// Atomically reads CF_UNICODETEXT (and optionally HTML Format) in a SINGLE OpenClipboard call.
-    /// Avoiding multiple OpenClipboard cycles & heavy CF_RTF delayed rendering prevents Office OLE clipboard lockups.
-    pub fn read_clipboard_text_and_rich(
-        include_rich: bool,
-    ) -> Option<(String, Option<String>, Option<String>)> {
-        unsafe {
-            if IsClipboardFormatAvailable(CF_UNICODETEXT.0 as u32).is_err() {
-                return None;
-            }
-            if include_rich {
-                std::thread::sleep(std::time::Duration::from_millis(45));
-            }
-            if open_clipboard_with_retry().is_err() {
-                return None;
-            }
-
-            let mut text_out: Option<String> = None;
-            if let Ok(handle) = GetClipboardData(CF_UNICODETEXT.0 as u32) {
-                let hglobal = HGLOBAL(handle.0);
-                let ptr = GlobalLock(hglobal) as *const u16;
-                if !ptr.is_null() {
-                    let mut len = 0;
-                    while *ptr.add(len) != 0 {
-                        len += 1;
-                    }
-                    let slice = std::slice::from_raw_parts(ptr, len);
-                    text_out = Some(String::from_utf16_lossy(slice));
-                    let _ = GlobalUnlock(hglobal);
-                }
-            }
-
-            let mut html_out: Option<String> = None;
-            if include_rich && text_out.as_ref().map(|s| !s.trim().is_empty()).unwrap_or(false) {
-                let mut wide: Vec<u16> = "HTML Format".encode_utf16().collect();
-                wide.push(0);
-                let fmt = RegisterClipboardFormatW(windows::core::PCWSTR(wide.as_ptr()));
-                if fmt != 0 && IsClipboardFormatAvailable(fmt).is_ok() {
-                    if let Ok(handle) = GetClipboardData(fmt) {
-                        let hglobal = HGLOBAL(handle.0);
-                        let size = GlobalSize(hglobal);
-                        if size > 0 && size <= 2 * 1024 * 1024 {
-                            let ptr = GlobalLock(hglobal) as *const u8;
-                            if !ptr.is_null() {
-                                let slice = std::slice::from_raw_parts(ptr, size);
-                                let actual_len = slice.iter().position(|&b| b == 0).unwrap_or(slice.len());
-                                let s = String::from_utf8_lossy(&slice[..actual_len]).to_string();
-                                if !s.trim().is_empty() {
-                                    html_out = Some(s);
-                                }
-                                let _ = GlobalUnlock(hglobal);
-                            }
-                        }
-                    }
-                }
-            }
-
-            let _ = CloseClipboard();
-            text_out.map(|t| (t, html_out, None))
-        }
-    }
-
-    pub fn read_clipboard_html() -> Option<String> {
-        read_registered_clipboard_utf8("HTML Format", 512 * 1024)
-    }
-
-    pub fn read_clipboard_rtf() -> Option<String> {
-        read_registered_clipboard_utf8("Rich Text Format", 512 * 1024)
     }
 
     pub fn write_clipboard_rich(
@@ -1245,10 +1108,6 @@ pub mod platform {
     pub fn read_clipboard_png() -> Option<Vec<u8>> { None }
     pub fn read_clipboard_bmp() -> Option<Vec<u8>> { None }
     pub fn write_clipboard_image_from_file(_png_path: &Path) -> Result<(), String> { Ok(()) }
-    pub fn get_last_foreground_exe() -> Option<String> { None }
-    pub fn read_clipboard_text_and_rich(_include_rich: bool) -> Option<(String, Option<String>, Option<String>)> { None }
-    pub fn read_clipboard_html() -> Option<String> { None }
-    pub fn read_clipboard_rtf() -> Option<String> { None }
     pub fn write_clipboard_rich(_plain_text: &str, _html: Option<&str>, _rtf: Option<&str>) -> Result<(), String> { Ok(()) }
     pub fn read_clipboard_text() -> Option<String> { None }
     pub fn write_clipboard_text(_text: &str) -> Result<(), String> { Ok(()) }

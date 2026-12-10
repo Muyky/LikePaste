@@ -8,8 +8,10 @@ import {
   Eye,
   EyeOff,
   FileText,
+  Pin,
   QrCode,
   ScanText,
+  Wand2,
   X,
 } from 'lucide-react';
 import { listen } from '@tauri-apps/api/event';
@@ -18,11 +20,14 @@ import {
   getQuickLookItem,
   getSettings,
   navigateQuickLook,
+  openImageStudio,
+  openPinImageWindow,
   pasteItem,
   resolveImageSrc,
   runItemOcr,
   updateItemContent,
 } from '../lib/api';
+import { LiveTextImage } from './LiveTextImage';
 import { looksLikeMarkdown, MarkdownView } from './MarkdownView';
 import { QrCodeModal } from './QrCodeModal';
 import type { AppSettings, ClipboardItem, ThemeMode } from '../types';
@@ -273,28 +278,48 @@ export const QuickLookWindow: React.FC = () => {
             </button>
           )}
           {isImage && (
-            <button
-              type="button"
-              disabled={ocrLoading}
-              title="使用 Windows 本地离线 OCR 提取图片文字"
-              onClick={async () => {
-                setOcrLoading(true);
-                setOcrError(null);
-                try {
-                  const updated = await runItemOcr(item.id);
-                  setItem(updated);
-                  if (!updated.ocrText) setOcrError('未在图片中识别到文字');
-                } catch (e) {
-                  setOcrError(String(e));
-                } finally {
-                  setOcrLoading(false);
-                }
-              }}
-              className="flex items-center gap-1 rounded-lg bg-violet-500/12 px-2 py-1 text-[11px] font-medium text-violet-600 transition-colors hover:bg-violet-500/20 disabled:opacity-50 dark:text-violet-400"
-            >
-              <ScanText className="h-3.5 w-3.5" />
-              {ocrLoading ? '识别中...' : 'OCR 提字'}
-            </button>
+            <>
+              <button
+                type="button"
+                title="悬浮贴图置顶到屏幕 (Pin)"
+                onClick={() => void openPinImageWindow(item.id)}
+                className="flex items-center gap-1 rounded-lg bg-blue-500/12 px-2 py-1 text-[11px] font-medium text-blue-600 transition-colors hover:bg-blue-500/20 dark:text-blue-400"
+              >
+                <Pin className="h-3.5 w-3.5" />
+                贴图
+              </button>
+              <button
+                type="button"
+                title="打开图片美化与标注编辑器"
+                onClick={() => void openImageStudio(item.id)}
+                className="flex items-center gap-1 rounded-lg bg-fuchsia-500/12 px-2 py-1 text-[11px] font-medium text-fuchsia-600 transition-colors hover:bg-fuchsia-500/20 dark:text-fuchsia-400"
+              >
+                <Wand2 className="h-3.5 w-3.5" />
+                美化/标注
+              </button>
+              <button
+                type="button"
+                disabled={ocrLoading}
+                title="重新运行 Windows 本地离线 OCR 提取图片文字"
+                onClick={async () => {
+                  setOcrLoading(true);
+                  setOcrError(null);
+                  try {
+                    const updated = await runItemOcr(item.id);
+                    setItem(updated);
+                    if (!updated.ocrText) setOcrError('未在图片中识别到文字');
+                  } catch (e) {
+                    setOcrError(String(e));
+                  } finally {
+                    setOcrLoading(false);
+                  }
+                }}
+                className="flex items-center gap-1 rounded-lg bg-violet-500/12 px-2 py-1 text-[11px] font-medium text-violet-600 transition-colors hover:bg-violet-500/20 disabled:opacity-50 dark:text-violet-400"
+              >
+                <ScanText className="h-3.5 w-3.5" />
+                {ocrLoading ? '识别中...' : 'OCR'}
+              </button>
+            </>
           )}
           {item.isSensitive && (
             <button
@@ -342,10 +367,10 @@ export const QuickLookWindow: React.FC = () => {
         ) : isImage ? (
           <div className="flex h-full flex-col gap-3">
             <div className="flex min-h-0 flex-1 items-center justify-center rounded-xl bg-slate-900/[0.04] p-3 dark:bg-black/40">
-              <img
-                src={resolveImageSrc(item.textContent)}
-                alt={item.previewTitle || '剪贴板图片'}
-                className="max-h-full max-w-full rounded-lg object-contain shadow-lg"
+              <LiveTextImage
+                item={item}
+                imgClassName="rounded-lg shadow-lg"
+                onItemUpdated={(updated) => setItem(updated)}
               />
             </div>
             {(item.ocrText || ocrError) && (

@@ -56,27 +56,6 @@ pub struct ClipboardItem {
     pub created_at: i64,
     pub updated_at: i64,
     pub pinboard_ids: Vec<i64>,
-    #[serde(default)]
-    pub has_rich_format: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct AppPastePolicy {
-    pub app_exe: String,
-    pub label: String,
-    /// "merge" | "source" | "plain"
-    pub mode: String,
-}
-
-impl Default for AppPastePolicy {
-    fn default() -> Self {
-        Self {
-            app_exe: String::new(),
-            label: String::new(),
-            mode: "merge".to_string(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -150,9 +129,8 @@ pub struct AppSettings {
     pub max_history: usize,
     pub retention_days: u32, // 0 = never auto-delete by age
     pub plain_text_default: bool,
-    pub rich_format_enabled: bool,
-    pub rich_paste_default: String, // "merge" | "source" | "plain"
-    pub office_paste_policies: Vec<AppPastePolicy>,
+    pub image_quick_access_enabled: bool,
+    pub image_quick_access_duration_ms: u32,
     pub ocr_enabled: bool,
     pub sensitive_protect_enabled: bool,
     pub sensitive_ttl_seconds: u32,
@@ -196,25 +174,8 @@ impl Default for AppSettings {
             max_history: 500,
             retention_days: 0,
             plain_text_default: false,
-            rich_format_enabled: false,
-            rich_paste_default: "merge".to_string(),
-            office_paste_policies: vec![
-                AppPastePolicy {
-                    app_exe: "winword.exe".to_string(),
-                    label: "Microsoft Word".to_string(),
-                    mode: "merge".to_string(),
-                },
-                AppPastePolicy {
-                    app_exe: "powerpnt.exe".to_string(),
-                    label: "PowerPoint".to_string(),
-                    mode: "merge".to_string(),
-                },
-                AppPastePolicy {
-                    app_exe: "excel.exe".to_string(),
-                    label: "Microsoft Excel".to_string(),
-                    mode: "plain".to_string(),
-                },
-            ],
+            image_quick_access_enabled: true,
+            image_quick_access_duration_ms: 5000,
             ocr_enabled: true,
             sensitive_protect_enabled: true,
             sensitive_ttl_seconds: 60,
@@ -331,6 +292,17 @@ pub struct StorageInfo {
     pub db_size_bytes: u64,
     pub images_size_bytes: u64,
     pub image_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageQuickAccessPayload {
+    pub item_id: i64,
+    pub image_path: String,
+    pub width: u32,
+    pub height: u32,
+    pub source_app: String,
+    pub duration_ms: u32,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -19,8 +19,8 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::db::Database;
 use crate::models::{
-    AppSettings, BackupData, ClipboardItem, ClipboardStats, ContentType, Pinboard, RunningAppInfo,
-    ScratchpadState, StackState, StorageInfo,
+    AppSettings, BackupData, ClipboardItem, ClipboardStats, ContentType, ImageQuickAccessPayload,
+    Pinboard, RunningAppInfo, ScratchpadState, StackState, StorageInfo,
 };
 use crate::smart_detect::{SmartActionButton, SmartActionPayload};
 use crate::win32_helper::platform;
@@ -31,8 +31,84 @@ const TOAST_LOGICAL_WIDTH: f64 = 240.0;
 const TOAST_LOGICAL_HEIGHT: f64 = 38.0;
 const SMART_ACTION_LOGICAL_WIDTH: f64 = 360.0;
 const SMART_ACTION_LOGICAL_HEIGHT: f64 = 88.0;
+const IMAGE_QA_LOGICAL_WIDTH: f64 = 324.0;
+const IMAGE_QA_LOGICAL_HEIGHT: f64 = 182.0;
+const IMAGE_STUDIO_LOGICAL_WIDTH: f64 = 980.0;
+const IMAGE_STUDIO_LOGICAL_HEIGHT: f64 = 680.0;
+
+pub fn show_image_quick_access(app: &AppHandle, payload: ImageQuickAccessPayload, position: &str) {
+    if let Some(smart) = app.get_webview_window("smart_action") {
+        let _ = smart.hide();
+    }
+    let Some(win) = app.get_webview_window("image_quick_access") else {
+        return;
+    };
+
+    if let Some(work) = platform::get_cursor_monitor_work_area() {
+        let w = (IMAGE_QA_LOGICAL_WIDTH * work.scale_factor).round() as i32;
+        let h = (IMAGE_QA_LOGICAL_HEIGHT * work.scale_factor).round() as i32;
+        let margin = (20.0 * work.scale_factor).round() as i32;
+
+        let (x, y) = match position {
+            "top-center" => (work.x + (work.width - w) / 2, work.y + margin),
+            "bottom-center" => (work.x + (work.width - w) / 2, work.y + work.height - h - margin),
+            "near-cursor" => {
+                if let Some((cx, cy)) = platform::get_cursor_position() {
+                    let offset = (16.0 * work.scale_factor).round() as i32;
+                    let raw_x = if cx + offset + w > work.x + work.width - margin {
+                        cx - w - offset
+                    } else {
+                        cx + offset
+                    };
+                    let raw_y = if cy + offset + h > work.y + work.height - margin {
+                        cy - h - offset
+                    } else {
+                        cy + offset
+                    };
+                    (
+                        raw_x.clamp(work.x + 8, (work.x + work.width - w - 8).max(work.x + 8)),
+                        raw_y.clamp(work.y + 8, (work.y + work.height - h - 8).max(work.y + 8)),
+                    )
+                } else {
+                    (work.x + work.width - w - margin, work.y + work.height - h - margin)
+                }
+            }
+            _ => (work.x + work.width - w - margin, work.y + work.height - h - margin),
+        };
+
+        #[cfg(target_os = "windows")]
+        {
+            if let Ok(hwnd) = win.hwnd() {
+                platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, w, h);
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = win.set_position(PhysicalPosition::new(x, y));
+            let _ = win.set_size(PhysicalSize::new(w as u32, h as u32));
+        }
+    }
+
+    let _ = win.emit("image-quick-access-show", payload);
+
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(hwnd) = win.hwnd() {
+            platform::remove_window_border_artifacts(hwnd.0 as isize, true);
+            platform::make_window_no_activate_clickable(hwnd.0 as isize);
+            platform::show_window_no_activate(hwnd.0 as isize);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = win.show();
+    }
+}
 
 pub fn show_smart_action(app: &AppHandle, payload: SmartActionPayload, position: &str) {
+    if let Some(qa) = app.get_webview_window("image_quick_access") {
+        let _ = qa.hide();
+    }
     let Some(win) = app.get_webview_window("smart_action") else {
         return;
     };
@@ -163,6 +239,7 @@ struct AppState {
     db: Arc<Database>,
     db_path: PathBuf,
     quicklook_item: Mutex<Option<ClipboardItem>>,
+    image_studio_item: Mutex<Option<ClipboardItem>>,
     keep_open: AtomicBool,
     stack_items: Mutex<Vec<ClipboardItem>>,
     stack_auto_collect: AtomicBool,
@@ -751,7 +828,6 @@ fn test_copy_toast(app: AppHandle, position: String) {
         created_at: 0,
         updated_at: 0,
         pinboard_ids: vec![],
-        has_rich_format: false,
     };
     show_copy_toast(&app, sample, &position);
 }
@@ -1021,53 +1097,12 @@ fn close_quicklook(app: AppHandle) {
 fn paste_item(
     app: AppHandle,
     state: State<AppState>,
-    item_id: Option<i64>,
     text: String,
-    plain_text: bool,
-    paste_mode: Option<String>,
+    _plain_text: bool,
     auto_paste: bool,
 ) -> Result<String, String> {
-    let settings = state.db.get_settings();
-    let effective_mode = if plain_text || !settings.rich_format_enabled {
-        "plain".to_string()
-    } else if let Some(ref m) = paste_mode {
-        if matches!(m.as_str(), "source" | "merge" | "plain") {
-            m.clone()
-        } else {
-            resolve_auto_paste_mode(&settings)
-        }
-    } else {
-        resolve_auto_paste_mode(&settings)
-    };
-
     clipboard::suppress_next_event();
-
-    let mut applied_mode = "plain".to_string();
-    if effective_mode != "plain" {
-        if let Some(id) = item_id {
-            if let Ok((html_opt, rtf_opt)) = state.db.get_item_rich_content(id) {
-                if html_opt.is_some() || rtf_opt.is_some() {
-                    if effective_mode == "source" {
-                        let norm_html = html_opt.as_deref().map(rich_paste::normalize_cf_html);
-                        platform::write_clipboard_rich(&text, norm_html.as_deref(), rtf_opt.as_deref())?;
-                        applied_mode = "source".to_string();
-                    } else if let Some(ref raw_html) = html_opt {
-                        if let Some(cleaned) = rich_paste::clean_html_for_merge(raw_html) {
-                            platform::write_clipboard_rich(&text, Some(&cleaned), None)?;
-                            applied_mode = "merge".to_string();
-                        }
-                    } else if let Some(ref raw_rtf) = rtf_opt {
-                        platform::write_clipboard_rich(&text, None, Some(raw_rtf))?;
-                        applied_mode = "source".to_string();
-                    }
-                }
-            }
-        }
-    }
-
-    if applied_mode == "plain" {
-        platform::write_clipboard_text(&text)?;
-    }
+    platform::write_clipboard_text(&text)?;
 
     if state.keep_open.load(Ordering::SeqCst) {
         if let Some(ql) = app.get_webview_window("quicklook") {
@@ -1082,41 +1117,18 @@ fn paste_item(
             platform::restore_focus_and_paste();
         });
     }
-    Ok(applied_mode)
-}
-
-fn resolve_auto_paste_mode(settings: &AppSettings) -> String {
-    if settings.plain_text_default {
-        return "plain".to_string();
-    }
-    if let Some(target_exe) = platform::get_last_foreground_exe() {
-        for policy in &settings.office_paste_policies {
-            let pe = policy.app_exe.trim().to_ascii_lowercase();
-            if !pe.is_empty() && (target_exe == pe || target_exe.trim_end_matches(".exe") == pe.trim_end_matches(".exe")) {
-                if matches!(policy.mode.as_str(), "source" | "merge" | "plain") {
-                    return policy.mode.clone();
-                }
-            }
-        }
-    }
-    if matches!(settings.rich_paste_default.as_str(), "source" | "merge" | "plain") {
-        settings.rich_paste_default.clone()
-    } else {
-        "merge".to_string()
-    }
+    Ok("plain".to_string())
 }
 
 #[tauri::command]
 fn paste_table_as_markdown(
     app: AppHandle,
     state: State<AppState>,
-    item_id: i64,
     text: String,
     auto_paste: bool,
 ) -> Result<String, String> {
-    let (html_opt, _) = state.db.get_item_rich_content(item_id).unwrap_or((None, None));
-    let md = rich_paste::table_to_markdown(&text, html_opt.as_deref())
-        .ok_or_else(|| "未检测到可转换的表格结构（需含 HTML 表格或 Excel 制表符矩阵）".to_string())?;
+    let md = rich_paste::table_to_markdown(&text)
+        .ok_or_else(|| "未检测到可转换的表格结构（需含 Excel/TSV 制表符矩阵）".to_string())?;
     clipboard::suppress_next_event();
     platform::write_clipboard_text(&md)?;
     if !state.keep_open.load(Ordering::SeqCst) {
@@ -1356,10 +1368,302 @@ fn run_item_ocr(
     if item.content_type != ContentType::Image {
         return Err("仅支持对图片执行 OCR 文字识别".to_string());
     }
-    let text = ocr::recognize_image_text(Path::new(&item.text_content))?;
-    let updated = state.db.update_item_ocr_text(id, text)?;
+    let res = ocr::recognize_image_with_layout(Path::new(&item.text_content))?;
+    let updated = state
+        .db
+        .update_item_ocr_result(id, res.text, Some(&res.layout))?;
     let _ = app.emit("clipboard-updated", updated.clone());
     Ok(updated)
+}
+
+#[tauri::command]
+fn ensure_item_ocr_layout(
+    app: AppHandle,
+    state: State<AppState>,
+    id: i64,
+) -> Result<ClipboardItem, String> {
+    let item = state
+        .db
+        .get_item_by_id(id)?
+        .ok_or_else(|| "未找到该图片记录".to_string())?;
+    if item.content_type != ContentType::Image {
+        return Ok(item);
+    }
+    let has_layout = item
+        .metadata_json
+        .as_deref()
+        .map(|s| s.contains("\"ocrLayout\""))
+        .unwrap_or(false);
+    if has_layout {
+        return Ok(item);
+    }
+    let res = ocr::recognize_image_with_layout(Path::new(&item.text_content))?;
+    let updated = state
+        .db
+        .update_item_ocr_result(id, res.text, Some(&res.layout))?;
+    let _ = app.emit("clipboard-updated", updated.clone());
+    Ok(updated)
+}
+
+#[tauri::command]
+fn get_item_by_id(state: State<AppState>, id: i64) -> Result<Option<ClipboardItem>, String> {
+    state.db.get_item_by_id(id)
+}
+
+#[tauri::command]
+fn copy_text_only(text: String) -> Result<(), String> {
+    clipboard::suppress_next_event();
+    platform::write_clipboard_text(&text)
+}
+
+#[tauri::command]
+fn hide_image_quick_access(app: AppHandle) {
+    if let Some(win) = app.get_webview_window("image_quick_access") {
+        let _ = win.hide();
+    }
+}
+
+#[tauri::command]
+fn open_pin_image_window(app: AppHandle, state: State<AppState>, item_id: i64) -> Result<(), String> {
+    let item = state
+        .db
+        .get_item_by_id(item_id)?
+        .ok_or_else(|| "未找到该图片记录".to_string())?;
+    if item.content_type != ContentType::Image {
+        return Err("仅支持图片悬浮贴图".to_string());
+    }
+
+    let (img_w, img_h) = item
+        .metadata_json
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+        .map(|v| {
+            (
+                v.get("width").and_then(|n| n.as_f64()).unwrap_or(420.0),
+                v.get("height").and_then(|n| n.as_f64()).unwrap_or(300.0),
+            )
+        })
+        .unwrap_or((420.0, 300.0));
+
+    let ratio = (img_w / img_h.max(1.0)).clamp(0.35, 3.0);
+    let mut logical_w = img_w.clamp(260.0, 520.0);
+    let mut logical_h = (logical_w / ratio).clamp(180.0, 480.0);
+    if logical_h >= 480.0 {
+        logical_w = (logical_h * ratio).clamp(240.0, 560.0);
+    }
+    let toolbar_pad = 36.0;
+    logical_h += toolbar_pad;
+
+    let label = format!("pin_{}_{}", item_id, chrono::Utc::now().timestamp_millis() % 100000);
+    let url = format!("index.html?view=pin&id={}", item_id);
+
+    let win = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(url.into()))
+        .title("LikePaste · 悬浮贴图")
+        .inner_size(logical_w, logical_h)
+        .resizable(true)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .shadow(false)
+        .build()
+        .map_err(|e| format!("创建悬浮贴图窗口失败: {e}"))?;
+
+    if let Some(work) = platform::get_cursor_monitor_work_area() {
+        let pw = (logical_w * work.scale_factor).round() as i32;
+        let ph = (logical_h * work.scale_factor).round() as i32;
+        let offset = ((chrono::Utc::now().timestamp_millis() % 5) as i32) * 24;
+        let x = (work.x + (work.width - pw) / 2 + offset)
+            .clamp(work.x + 12, (work.x + work.width - pw - 12).max(work.x + 12));
+        let y = (work.y + (work.height - ph) / 2 + offset)
+            .clamp(work.y + 12, (work.y + work.height - ph - 12).max(work.y + 12));
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = win.hwnd() {
+            platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, pw, ph);
+            platform::remove_window_border_artifacts(hwnd.0 as isize, true);
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = win.set_position(PhysicalPosition::new(x, y));
+        }
+    }
+
+    let _ = win.show();
+    let _ = win.set_focus();
+    Ok(())
+}
+
+#[tauri::command]
+fn open_image_studio(app: AppHandle, state: State<AppState>, item_id: i64) -> Result<(), String> {
+    let item = state
+        .db
+        .get_item_by_id(item_id)?
+        .ok_or_else(|| "未找到该图片记录".to_string())?;
+    if item.content_type != ContentType::Image {
+        return Err("仅支持编辑图片条目".to_string());
+    }
+    if let Ok(mut guard) = state.image_studio_item.lock() {
+        *guard = Some(item.clone());
+    }
+
+    if let Some(win) = app.get_webview_window("image_studio") {
+        if let Some(work) = platform::get_cursor_monitor_work_area() {
+            let max_w = ((work.width as f64) * 0.90).round() as i32;
+            let max_h = ((work.height as f64) * 0.90).round() as i32;
+            let w = ((IMAGE_STUDIO_LOGICAL_WIDTH * work.scale_factor).round() as i32)
+                .min(max_w.max(680));
+            let h = ((IMAGE_STUDIO_LOGICAL_HEIGHT * work.scale_factor).round() as i32)
+                .min(max_h.max(500));
+            let x = work.x + (work.width - w) / 2;
+            let y = work.y + (work.height - h) / 2;
+            #[cfg(target_os = "windows")]
+            if let Ok(hwnd) = win.hwnd() {
+                platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, w, h);
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = win.set_position(PhysicalPosition::new(x, y));
+                let _ = win.set_size(PhysicalSize::new(w as u32, h as u32));
+            }
+        }
+        let _ = win.emit("image-studio-load", item);
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn close_image_studio(app: AppHandle) {
+    if let Some(win) = app.get_webview_window("image_studio") {
+        let _ = win.hide();
+    }
+}
+
+#[tauri::command]
+fn get_image_studio_item(state: State<AppState>) -> Option<ClipboardItem> {
+    state.image_studio_item.lock().ok().and_then(|g| g.clone())
+}
+
+fn decode_base64_standard(input: &str) -> Result<Vec<u8>, String> {
+    let clean = input
+        .split_once(",")
+        .map(|(_, b)| b)
+        .unwrap_or(input);
+    let mut out = Vec::with_capacity(clean.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u8 = 0;
+    for b in clean.bytes() {
+        let val = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b'\r' | b'\n' | b' ' | b'\t' => continue,
+            _ => return Err("无效的 Base64 图片数据".to_string()),
+        };
+        buf = (buf << 6) | (val as u32);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+fn save_edited_image(
+    app: AppHandle,
+    state: State<AppState>,
+    base64_png: String,
+    mode: String,
+) -> Result<String, String> {
+    let bytes = decode_base64_standard(&base64_png)?;
+    if bytes.is_empty() {
+        return Err("导出图片数据为空".to_string());
+    }
+
+    if mode == "save_file" {
+        let desktop = std::env::var("USERPROFILE")
+            .map(|u| PathBuf::from(u).join("Desktop"))
+            .unwrap_or_else(|_| state.db.images_dir().to_path_buf());
+        let target_dir = if desktop.exists() {
+            desktop
+        } else {
+            state.db.images_dir().to_path_buf()
+        };
+        let fname = format!("LikePaste_{}.png", chrono::Local::now().format("%Y%m%d_%H%M%S"));
+        let out_path = target_dir.join(fname);
+        std::fs::write(&out_path, &bytes).map_err(|e| format!("保存图片失败: {e}"))?;
+        let out_str = out_path.to_string_lossy().to_string();
+        let _ = reveal_in_explorer(out_str.clone());
+        return Ok(out_str);
+    }
+
+    // Default: copy to clipboard & persist into history
+    let fname = format!("studio_{}.png", chrono::Utc::now().timestamp_millis());
+    let img_path = state.db.images_dir().join(fname);
+    std::fs::write(&img_path, &bytes).map_err(|e| format!("写入图片缓存失败: {e}"))?;
+
+    let (w, h) = image::image_dimensions(&img_path).unwrap_or((0, 0));
+    let mut meta = serde_json::json!({ "width": w, "height": h }).to_string();
+    if let Some(analysis) = image_meta::analyze_image_file(&img_path) {
+        meta = image_meta::merge_analysis_into_metadata(Some(&meta), &analysis);
+    }
+
+    let path_str = img_path.to_string_lossy().to_string();
+    clipboard::suppress_next_event();
+    platform::write_clipboard_image_from_file(&img_path)?;
+
+    let payload = crate::models::NewClipboardPayload {
+        content_type: ContentType::Image,
+        text_content: path_str.clone(),
+        preview_title: Some(format!("{} × {} · 美化导出", w, h)),
+        metadata_json: Some(meta),
+        source_app: "LikePaste Studio".to_string(),
+        source_color: "#8B5CF6".to_string(),
+        source_icon: None,
+        is_favorite: false,
+        is_sensitive: false,
+        expires_at: None,
+        html_content: None,
+        rtf_content: None,
+    };
+    if let Ok(saved) = state.db.upsert_item(payload, state.db.get_settings().max_history) {
+        let _ = app.emit("clipboard-updated", saved);
+    }
+    Ok(path_str)
+}
+
+#[tauri::command]
+fn save_item_image_to_desktop(state: State<AppState>, item_id: i64) -> Result<String, String> {
+    let item = state
+        .db
+        .get_item_by_id(item_id)?
+        .ok_or_else(|| "未找到该图片记录".to_string())?;
+    if item.content_type != ContentType::Image {
+        return Err("仅支持保存图片".to_string());
+    }
+    let src = Path::new(&item.text_content);
+    if !src.exists() {
+        return Err("源图片文件不存在".to_string());
+    }
+    let desktop = std::env::var("USERPROFILE")
+        .map(|u| PathBuf::from(u).join("Desktop"))
+        .unwrap_or_else(|_| state.db.images_dir().to_path_buf());
+    let target_dir = if desktop.exists() {
+        desktop
+    } else {
+        state.db.images_dir().to_path_buf()
+    };
+    let fname = format!("LikePaste_{}.png", chrono::Local::now().format("%Y%m%d_%H%M%S"));
+    let out_path = target_dir.join(fname);
+    std::fs::copy(src, &out_path).map_err(|e| format!("保存图片失败: {e}"))?;
+    let out_str = out_path.to_string_lossy().to_string();
+    let _ = reveal_in_explorer(out_str.clone());
+    Ok(out_str)
 }
 
 #[tauri::command]
@@ -1755,6 +2059,7 @@ pub fn run() {
                 db: db.clone(),
                 db_path: db_path.clone(),
                 quicklook_item: Mutex::new(None),
+                image_studio_item: Mutex::new(None),
                 keep_open: AtomicBool::new(initial_keep_open),
                 stack_items: Mutex::new(Vec::new()),
                 stack_auto_collect: AtomicBool::new(false),
@@ -1864,6 +2169,29 @@ pub fn run() {
                 }
             }
 
+            if let Some(qa_win) = app.get_webview_window("image_quick_access") {
+                #[cfg(target_os = "windows")]
+                {
+                    if let Ok(hwnd) = qa_win.hwnd() {
+                        platform::remove_window_border_artifacts(hwnd.0 as isize, true);
+                        platform::make_window_no_activate_clickable(hwnd.0 as isize);
+                    }
+                }
+            }
+
+            if let Some(studio_win) = app.get_webview_window("image_studio") {
+                apply_frameless_polish(&studio_win, true, 232);
+                let app_handle = app.handle().clone();
+                studio_win.on_window_event(move |event| {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        if let Some(w) = app_handle.get_webview_window("image_studio") {
+                            let _ = w.hide();
+                        }
+                    }
+                });
+            }
+
             if let Some(toast_win) = app.get_webview_window("toast") {
                 #[cfg(target_os = "windows")]
                 {
@@ -1890,7 +2218,7 @@ pub fn run() {
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("LikePaste v1.4.0")
+                .tooltip("LikePaste v1.7.0")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => show_shelf_on_active_monitor(app),
                     "stack" => show_stack_window(app),
@@ -2007,6 +2335,16 @@ pub fn run() {
             stack_paste_at,
             stack_paste_merged,
             run_item_ocr,
+            ensure_item_ocr_layout,
+            get_item_by_id,
+            copy_text_only,
+            hide_image_quick_access,
+            open_pin_image_window,
+            open_image_studio,
+            close_image_studio,
+            get_image_studio_item,
+            save_edited_image,
+            save_item_image_to_desktop,
             toggle_item_favorite,
             set_item_sensitive,
             delete_items_batch,

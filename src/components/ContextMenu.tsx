@@ -37,7 +37,6 @@ interface ContextMenuProps {
   inStack: boolean;
   onClose: () => void;
   onPaste: (plainText: boolean) => void;
-  onPasteWithMode?: (mode: 'merge' | 'source') => void;
   onPasteTableMarkdown?: () => void;
   onPasteWordEquation?: () => void;
   onCopyOnly: () => void;
@@ -51,6 +50,8 @@ interface ContextMenuProps {
   onShowQr: () => void;
   onRunOcr: () => void;
   onFindSimilarImages?: () => void;
+  onPinImage?: () => void;
+  onOpenImageStudio?: () => void;
   onToggleSensitive: () => void;
   onSendToScratchpad: () => void;
   onTogglePinboard: (pinboardId: number) => void;
@@ -68,7 +69,6 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   inStack,
   onClose,
   onPaste,
-  onPasteWithMode,
   onPasteTableMarkdown,
   onPasteWordEquation,
   onCopyOnly,
@@ -82,6 +82,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onShowQr,
   onRunOcr,
   onFindSimilarImages,
+  onPinImage,
+  onOpenImageStudio,
   onToggleSensitive,
   onSendToScratchpad,
   onTogglePinboard,
@@ -140,7 +142,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   const isTextLike = item.contentType === 'text' || item.contentType === 'code';
   const looksLikeTsv =
     !isImage && !isFiles && item.textContent.split('\n').filter((l) => l.includes('\t')).length >= 2;
-  const canTableToMd = Boolean(onPasteTableMarkdown && (item.hasRichFormat || looksLikeTsv));
+  const canTableToMd = Boolean(onPasteTableMarkdown && looksLikeTsv);
   const canWordEquation = Boolean(
     onPasteWordEquation && isTextLike && hasLatexMath(item.textContent)
   );
@@ -290,35 +292,6 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         </button>
       )}
 
-      {!isImage && item.hasRichFormat && onPasteWithMode && (
-        <div className="my-0.5 grid grid-cols-2 gap-1 px-0.5">
-          <button
-            type="button"
-            title="智能清洗字体/底色，仅保留加粗、列表与表格结构（适合粘入 Word / PPT）"
-            onClick={() => {
-              onPasteWithMode('merge');
-              onClose();
-            }}
-            className="flex items-center justify-center gap-1 rounded-lg bg-blue-500/10 px-2 py-1 text-[11px] font-medium text-blue-600 transition-colors hover:bg-blue-500 hover:text-white dark:text-blue-400"
-          >
-            <Wand2 className="h-3 w-3" />
-            合并格式
-          </button>
-          <button
-            type="button"
-            title="原样保留源 RTF / HTML 格式粘贴"
-            onClick={() => {
-              onPasteWithMode('source');
-              onClose();
-            }}
-            className="flex items-center justify-center gap-1 rounded-lg bg-slate-900/5 px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-900/12 dark:bg-white/8 dark:text-slate-300 dark:hover:bg-white/15"
-          >
-            <ClipboardCopy className="h-3 w-3" />
-            源格式
-          </button>
-        </div>
-      )}
-
       {canTableToMd && onPasteTableMarkdown && (
         <button
           type="button"
@@ -373,6 +346,37 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         <NotebookPen className="h-3.5 w-3.5 opacity-75" />
         摘录到收集箱笔记
       </button>
+
+      {isImage && (onPinImage || onOpenImageStudio) && (
+        <div className="my-0.5 grid grid-cols-2 gap-1 px-0.5">
+          {onPinImage && (
+            <button
+              type="button"
+              onClick={() => {
+                onPinImage();
+                onClose();
+              }}
+              className="flex items-center justify-center gap-1 rounded-lg bg-blue-500/10 px-2 py-1 text-[11px] font-medium text-blue-600 transition-colors hover:bg-blue-500 hover:text-white dark:text-blue-400"
+            >
+              <Pin className="h-3 w-3" />
+              贴图置顶
+            </button>
+          )}
+          {onOpenImageStudio && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenImageStudio();
+                onClose();
+              }}
+              className="flex items-center justify-center gap-1 rounded-lg bg-fuchsia-500/10 px-2 py-1 text-[11px] font-medium text-fuchsia-600 transition-colors hover:bg-fuchsia-500 hover:text-white dark:text-fuchsia-400"
+            >
+              <Wand2 className="h-3 w-3" />
+              美化/标注
+            </button>
+          )}
+        </div>
+      )}
 
       {isImage && onFindSimilarImages && (
         <button

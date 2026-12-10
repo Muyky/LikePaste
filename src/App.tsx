@@ -36,6 +36,8 @@ import {
   listItems,
   listPinboards,
   openExternalUrl,
+  openImageStudio,
+  openPinImageWindow,
   openQuickLook,
   openSettings,
   pasteItem,
@@ -191,13 +193,8 @@ export function App() {
     maxHistory: 500,
     retentionDays: 0,
     plainTextDefault: false,
-    richFormatEnabled: false,
-    richPasteDefault: 'merge',
-    officePastePolicies: [
-      { appExe: 'winword.exe', label: 'Microsoft Word', mode: 'merge' },
-      { appExe: 'powerpnt.exe', label: 'PowerPoint', mode: 'merge' },
-      { appExe: 'excel.exe', label: 'Microsoft Excel', mode: 'plain' },
-    ],
+    imageQuickAccessEnabled: true,
+    imageQuickAccessDurationMs: 5000,
     ocrEnabled: true,
     sensitiveProtectEnabled: true,
     sensitiveTtlSeconds: 60,
@@ -730,33 +727,19 @@ export function App() {
   );
 
   const handlePaste = useCallback(
-    async (
-      item: ClipboardItem,
-      plainText: boolean,
-      autoPaste = true,
-      pasteMode?: 'auto' | 'merge' | 'source' | 'plain'
-    ) => {
+    async (item: ClipboardItem, plainText: boolean, autoPaste = true) => {
       if (settings.soundEnabled) {
         playPasteSound();
       }
-      const applied = await pasteItem(
-        item,
-        plainText || (pasteMode === undefined && settings.plainTextDefault),
-        autoPaste,
-        pasteMode
-      );
+      await pasteItem(item, plainText || settings.plainTextDefault, autoPaste);
       showToast(
         !autoPaste
           ? '已复制到剪贴板'
           : item.contentType === 'image'
             ? '已粘贴图片到目标窗口'
-            : applied === 'merge'
-              ? '已按「智能合并格式」粘贴'
-              : applied === 'source'
-                ? '已按「保留源格式」粘贴'
-                : plainText
-                  ? '已纯文本粘贴'
-                  : '已粘贴到目标窗口'
+            : plainText
+              ? '已纯文本粘贴'
+              : '已粘贴到目标窗口'
       );
     },
     [settings.plainTextDefault, settings.soundEnabled, showToast]
@@ -2277,6 +2260,7 @@ export function App() {
             {/* Right Real-time Rich Preview */}
             <SpotlightPreviewPane
               item={selectedItem}
+              searchQuery={query}
               colorMode={settings.cardColorMode || 'app'}
               pinboards={pinboards}
               inStackIndex={selectedItem ? stackIds.indexOf(selectedItem.id) : -1}
@@ -2646,7 +2630,6 @@ export function App() {
           inStack={stackIds.includes(contextMenu.item.id)}
           onClose={() => setContextMenu(null)}
           onPaste={(plain) => void handlePaste(contextMenu.item, plain, true)}
-          onPasteWithMode={(mode) => void handlePaste(contextMenu.item, false, true, mode)}
           onPasteTableMarkdown={async () => {
             try {
               await pasteTableAsMarkdown(contextMenu.item, true);
@@ -2682,6 +2665,8 @@ export function App() {
           onShowQr={() => setQrText(contextMenu.item.textContent)}
           onRunOcr={() => void handleRunOcr(contextMenu.item)}
           onFindSimilarImages={() => handleFindSimilarImages(contextMenu.item)}
+          onPinImage={() => void openPinImageWindow(contextMenu.item.id)}
+          onOpenImageStudio={() => void openImageStudio(contextMenu.item.id)}
           onToggleSensitive={() => void handleToggleSensitive(contextMenu.item)}
           onSendToScratchpad={async () => {
             await appendToScratchpad(contextMenu.item);

@@ -4,6 +4,7 @@ import type {
   AppSettings,
   ClipboardItem,
   ClipboardStats,
+  ImageQuickAccessPayload,
   Pinboard,
   RunningAppInfo,
   ScratchpadState,
@@ -473,25 +474,22 @@ export async function resizeSideWidth(width: number, persist: boolean): Promise<
 export async function pasteItem(
   item: ClipboardItem,
   plainText: boolean,
-  autoPaste = true,
-  pasteMode?: 'auto' | 'merge' | 'source' | 'plain'
+  autoPaste = true
 ): Promise<string | void> {
   if (isTauriRuntime()) {
     if (item.contentType === 'image') {
       return invoke('paste_image_item', { imagePath: item.textContent, autoPaste });
     }
     return invoke<string>('paste_item', {
-      itemId: item.id > 0 ? item.id : null,
       text: item.textContent,
       plainText,
-      pasteMode: pasteMode ?? null,
       autoPaste,
     });
   }
   if (navigator.clipboard?.writeText && item.contentType !== 'image') {
     await navigator.clipboard.writeText(item.textContent);
   }
-  return plainText ? 'plain' : pasteMode ?? 'merge';
+  return 'plain';
 }
 
 export async function pasteTableAsMarkdown(
@@ -500,7 +498,6 @@ export async function pasteTableAsMarkdown(
 ): Promise<string> {
   if (isTauriRuntime()) {
     return invoke<string>('paste_table_as_markdown', {
-      itemId: item.id,
       text: item.textContent,
       autoPaste,
     });
@@ -876,4 +873,93 @@ export async function subscribeShelfVisibility(handlers: {
     unHidden();
     unShown();
   };
+}
+
+// --- v1.7.0 Live Text, Image Quick Access, Pin to Screen & Image Studio ---
+
+export async function ensureItemOcrLayout(id: number): Promise<ClipboardItem> {
+  if (isTauriRuntime()) {
+    return invoke<ClipboardItem>('ensure_item_ocr_layout', { id });
+  }
+  const found = mockItems.find((it) => it.id === id);
+  if (!found) throw new Error('Item not found');
+  return found;
+}
+
+export async function getItemById(id: number): Promise<ClipboardItem | null> {
+  if (isTauriRuntime()) {
+    return invoke<ClipboardItem | null>('get_item_by_id', { id });
+  }
+  return mockItems.find((it) => it.id === id) ?? null;
+}
+
+export async function copyTextOnly(text: string): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('copy_text_only', { text });
+  }
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+  }
+}
+
+export async function hideImageQuickAccess(): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('hide_image_quick_access');
+  }
+}
+
+export async function subscribeImageQuickAccessShow(
+  onShow: (payload: ImageQuickAccessPayload) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<ImageQuickAccessPayload>('image-quick-access-show', (e) => onShow(e.payload));
+}
+
+export async function openPinImageWindow(itemId: number): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('open_pin_image_window', { itemId });
+  }
+}
+
+export async function openImageStudio(itemId: number): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('open_image_studio', { itemId });
+  }
+}
+
+export async function closeImageStudio(): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('close_image_studio');
+  }
+}
+
+export async function getImageStudioItem(): Promise<ClipboardItem | null> {
+  if (isTauriRuntime()) {
+    return invoke<ClipboardItem | null>('get_image_studio_item');
+  }
+  return mockItems.find((it) => it.contentType === 'image') ?? null;
+}
+
+export async function subscribeImageStudioLoad(
+  onLoad: (item: ClipboardItem) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<ClipboardItem>('image-studio-load', (e) => onLoad(e.payload));
+}
+
+export async function saveEditedImage(
+  base64Png: string,
+  mode: 'copy' | 'save_file'
+): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>('save_edited_image', { base64Png, mode });
+  }
+  return '';
+}
+
+export async function saveItemImageToDesktop(itemId: number): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>('save_item_image_to_desktop', { itemId });
+  }
+  return '';
 }

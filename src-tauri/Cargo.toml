@@ -1,6 +1,6 @@
 [package]
 name = "likepaste"
-version = "1.6.0"
+version = "1.7.0"
 description = "LikePaste - Modern Windows clipboard manager inspired by macOS Paste"
 authors = ["LikePaste"]
 edition = "2021"

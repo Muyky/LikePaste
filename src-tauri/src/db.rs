@@ -330,8 +330,7 @@ impl Database {
         let mut sql = String::from(
             "SELECT DISTINCT i.id, i.content_type, i.text_content, i.alias, i.ocr_text, i.preview_title, i.metadata_json,
                     i.source_app, i.source_color, i.source_icon, i.char_count, i.content_hash,
-                    i.is_favorite, i.is_sensitive, i.expires_at, i.created_at, i.updated_at,
-                    (CASE WHEN i.html_content IS NOT NULL OR i.rtf_content IS NOT NULL THEN 1 ELSE 0 END) AS has_rich
+                    i.is_favorite, i.is_sensitive, i.expires_at, i.created_at, i.updated_at
              FROM items i ",
         );
         let mut conditions: Vec<String> = Vec::new();
@@ -418,7 +417,6 @@ impl Database {
                     created_at: row.get(15)?,
                     updated_at: row.get(16)?,
                     pinboard_ids: vec![],
-                    has_rich_format: row.get::<_, i64>(17).unwrap_or(0) != 0,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -500,7 +498,6 @@ impl Database {
                     created_at: row.get(15)?,
                     updated_at: row.get(16)?,
                     pinboard_ids: vec![],
-                    has_rich_format: false,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -904,15 +901,39 @@ impl Database {
         Self::get_item_by_id_locked(&conn, id)
     }
 
-    pub fn update_item_ocr_text(&self, id: i64, ocr_text: String) -> Result<ClipboardItem, String> {
+    pub fn update_item_ocr_result(
+        &self,
+        id: i64,
+        ocr_text: String,
+        layout: Option<&crate::ocr::OcrLayout>,
+    ) -> Result<ClipboardItem, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let clean = ocr_text.trim().to_string();
         let val = if clean.is_empty() { None } else { Some(clean) };
-        conn.execute(
-            "UPDATE items SET ocr_text = ?1 WHERE id = ?2",
-            params![val, id],
-        )
-        .map_err(|e| e.to_string())?;
+
+        if let Some(l) = layout {
+            let existing_meta: Option<String> = conn
+                .query_row(
+                    "SELECT metadata_json FROM items WHERE id = ?1",
+                    params![id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?
+                .flatten();
+            let merged = crate::ocr::merge_ocr_layout_into_metadata(existing_meta.as_deref(), l);
+            conn.execute(
+                "UPDATE items SET ocr_text = ?1, metadata_json = ?2 WHERE id = ?3",
+                params![val, merged, id],
+            )
+            .map_err(|e| e.to_string())?;
+        } else {
+            conn.execute(
+                "UPDATE items SET ocr_text = ?1 WHERE id = ?2",
+                params![val, id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
         Self::get_item_by_id_locked(&conn, id)?.ok_or_else(|| "Item not found".to_string())
     }
 
@@ -1235,18 +1256,6 @@ impl Database {
         })
     }
 
-    pub fn get_item_rich_content(&self, id: i64) -> Result<(Option<String>, Option<String>), String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        conn.query_row(
-            "SELECT html_content, rtf_content FROM items WHERE id = ?1",
-            params![id],
-            |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)),
-        )
-        .optional()
-        .map_err(|e| e.to_string())
-        .map(|opt| opt.unwrap_or((None, None)))
-    }
-
     pub fn normalize_existing_ocr_texts(&self) -> Result<usize, String> {
         let rows: Vec<(i64, String)> = {
             let conn = self.conn.lock().map_err(|e| e.to_string())?;
@@ -1352,7 +1361,6 @@ impl Database {
                         created_at: row.get(15)?,
                         updated_at: row.get(16)?,
                         pinboard_ids: vec![],
-                        has_rich_format: false,
                     })
                 })
                 .map_err(|e| e.to_string())?;
@@ -1414,8 +1422,7 @@ impl Database {
             .query_row(
                 "SELECT id, content_type, text_content, alias, ocr_text, preview_title, metadata_json,
                         source_app, source_color, source_icon, char_count, content_hash,
-                        is_favorite, is_sensitive, expires_at, created_at, updated_at,
-                        (CASE WHEN html_content IS NOT NULL OR rtf_content IS NOT NULL THEN 1 ELSE 0 END) AS has_rich
+                        is_favorite, is_sensitive, expires_at, created_at, updated_at
                  FROM items WHERE id = ?1",
                 params![id],
                 |row| {
@@ -1438,7 +1445,6 @@ impl Database {
                         created_at: row.get(15)?,
                         updated_at: row.get(16)?,
                         pinboard_ids: vec![],
-                        has_rich_format: row.get::<_, i64>(17).unwrap_or(0) != 0,
                     })
                 },
             )

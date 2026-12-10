@@ -48,12 +48,10 @@ import { LayoutMiniPreview } from './LayoutSwitcherMenu';
 import { ShortcutInput } from './ShortcutInput';
 import { StatsContent } from './StatsModal';
 import type {
-  AppPastePolicy,
   AppSettings,
   ContentType,
   CopyToastPosition,
   Pinboard,
-  RichPasteMode,
   RunningAppInfo,
   SmartRule,
   StorageInfo,
@@ -128,13 +126,8 @@ export const SettingsWindow: React.FC = () => {
     maxHistory: 500,
     retentionDays: 0,
     plainTextDefault: false,
-    richFormatEnabled: false,
-    richPasteDefault: 'merge',
-    officePastePolicies: [
-      { appExe: 'winword.exe', label: 'Microsoft Word', mode: 'merge' },
-      { appExe: 'powerpnt.exe', label: 'PowerPoint', mode: 'merge' },
-      { appExe: 'excel.exe', label: 'Microsoft Excel', mode: 'plain' },
-    ],
+    imageQuickAccessEnabled: true,
+    imageQuickAccessDurationMs: 5000,
     ocrEnabled: true,
     sensitiveProtectEnabled: true,
     sensitiveTtlSeconds: 60,
@@ -630,146 +623,73 @@ export const SettingsWindow: React.FC = () => {
               )}
             </div>
 
-            {/* Office & Rich Format Paste Strategy (Opt-in) */}
+            {/* Image Quick Access Overlay (CleanShot-style) */}
             <div className="space-y-3 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <div className="font-semibold text-slate-800 dark:text-slate-100">
-                    Office 与富文本格式捕获（可选功能）
+                    图片快捷悬浮窗（复制/截图后）
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    开启后自动捕获 HTML 富文本，并按目标 Office 软件执行「智能合并 / 保留源格式 / 纯文本」粘贴；关闭则仅走极速纯文本，零干扰
+                    复制或截图进入剪贴板时，在角落弹出无焦点缩略图卡片，一键贴图置顶、美化标注、OCR 取字或另存为
                   </div>
                 </div>
                 <button
                   type="button"
                   role="switch"
-                  aria-checked={Boolean(draft.richFormatEnabled)}
+                  aria-checked={draft.imageQuickAccessEnabled !== false}
                   onClick={() =>
                     void persist(
-                      { ...draft, richFormatEnabled: !draft.richFormatEnabled },
-                      !draft.richFormatEnabled
-                        ? '已开启富文本格式捕获与 Office 智能粘贴'
-                        : '已关闭富文本捕获（回归极速纯文本模式）'
+                      { ...draft, imageQuickAccessEnabled: !(draft.imageQuickAccessEnabled !== false) },
+                      draft.imageQuickAccessEnabled !== false
+                        ? '已关闭图片快捷悬浮窗'
+                        : '已开启图片快捷悬浮窗'
                     )
                   }
                   className={[
                     'relative h-6 w-11 shrink-0 rounded-full transition-colors',
-                    draft.richFormatEnabled ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+                    draft.imageQuickAccessEnabled !== false
+                      ? 'bg-blue-500'
+                      : 'bg-slate-300 dark:bg-zinc-700',
                   ].join(' ')}
                 >
                   <span
                     className={[
                       'block h-5 w-5 rounded-full bg-white shadow transition-transform',
-                      draft.richFormatEnabled ? 'translate-x-5.5' : 'translate-x-0.5',
+                      draft.imageQuickAccessEnabled !== false ? 'translate-x-5.5' : 'translate-x-0.5',
                     ].join(' ')}
                   />
                 </button>
               </div>
 
-              {draft.richFormatEnabled && (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-900/6 pt-2.5 dark:border-white/8">
-                    <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                      全局默认富文本粘贴模式
-                    </span>
-                    <div className="flex items-center gap-1">
-                      {(
-                        [
-                          { id: 'merge', label: '智能合并（推荐）' },
-                          { id: 'source', label: '保留源格式' },
-                          { id: 'plain', label: '仅纯文本' },
-                        ] as { id: RichPasteMode; label: string }[]
-                      ).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() =>
-                            void persist(
-                              { ...draft, richPasteDefault: opt.id },
-                              `默认富文本粘贴：${opt.label}`
-                            )
-                          }
-                          className={[
-                            'rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors',
-                            (draft.richPasteDefault || 'merge') === opt.id
-                              ? 'bg-blue-500 text-white'
-                              : 'bg-slate-900/5 text-slate-600 hover:bg-slate-900/10 dark:bg-white/8 dark:text-slate-300',
-                          ].join(' ')}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5 border-t border-slate-900/6 pt-2.5 dark:border-white/8">
-                    <div className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
-                      按目标 Office 软件自动适配（粘贴时自动识别前景窗口）
-                    </div>
-                    {(
-                      draft.officePastePolicies?.length
-                        ? draft.officePastePolicies
-                        : ([
-                            { appExe: 'winword.exe', label: 'Microsoft Word', mode: 'merge' },
-                            { appExe: 'powerpnt.exe', label: 'PowerPoint', mode: 'merge' },
-                            { appExe: 'excel.exe', label: 'Microsoft Excel', mode: 'plain' },
-                          ] as AppPastePolicy[])
-                    ).map((policy) => (
-                      <div
-                        key={policy.appExe}
-                        className="flex items-center justify-between gap-2 rounded-xl bg-white/70 px-2.5 py-1.5 dark:bg-white/[0.04]"
+              {draft.imageQuickAccessEnabled !== false && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-900/6 pt-2.5 dark:border-white/8">
+                  <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    自动淡出时长（鼠标悬停暂停）
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {[3000, 5000, 8000, 12000].map((ms) => (
+                      <button
+                        key={ms}
+                        type="button"
+                        onClick={() =>
+                          void persist(
+                            { ...draft, imageQuickAccessDurationMs: ms },
+                            `图片悬浮窗停留 ${ms / 1000} 秒`
+                          )
+                        }
+                        className={[
+                          'rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors',
+                          (draft.imageQuickAccessDurationMs || 5000) === ms
+                            ? 'bg-blue-500 text-white'
+                            : 'bg-slate-900/5 text-slate-600 hover:bg-slate-900/10 dark:bg-white/8 dark:text-slate-300',
+                        ].join(' ')}
                       >
-                        <div className="min-w-0">
-                          <span className="font-medium text-slate-700 dark:text-slate-200">
-                            {policy.label}
-                          </span>
-                          <span className="ml-1.5 font-mono text-[10px] text-slate-400">
-                            {policy.appExe}
-                          </span>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1">
-                          {(
-                            [
-                              { id: 'merge', label: '智能合并' },
-                              { id: 'source', label: '源格式' },
-                              { id: 'plain', label: '纯文本' },
-                            ] as { id: RichPasteMode; label: string }[]
-                          ).map((m) => (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onClick={() => {
-                                const base = draft.officePastePolicies?.length
-                                  ? draft.officePastePolicies
-                                  : [
-                                      { appExe: 'winword.exe', label: 'Microsoft Word', mode: 'merge' as RichPasteMode },
-                                      { appExe: 'powerpnt.exe', label: 'PowerPoint', mode: 'merge' as RichPasteMode },
-                                      { appExe: 'excel.exe', label: 'Microsoft Excel', mode: 'plain' as RichPasteMode },
-                                    ];
-                                const nextPolicies = base.map((p) =>
-                                  p.appExe === policy.appExe ? { ...p, mode: m.id } : p
-                                );
-                                void persist(
-                                  { ...draft, officePastePolicies: nextPolicies },
-                                  `${policy.label} → ${m.label}`
-                                );
-                              }}
-                              className={[
-                                'rounded-md px-2 py-0.5 text-[10.5px] font-medium transition-colors',
-                                policy.mode === m.id
-                                  ? 'bg-blue-500 text-white'
-                                  : 'text-slate-500 hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10',
-                              ].join(' ')}
-                            >
-                              {m.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
+                        {ms / 1000}秒
+                      </button>
                     ))}
                   </div>
-                </>
+                </div>
               )}
             </div>
 

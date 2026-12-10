@@ -2,7 +2,6 @@ export type ContentType = 'text' | 'code' | 'link' | 'color' | 'image' | 'files'
 
 export type ThemeMode = 'system' | 'dark' | 'light';
 export type CardColorMode = 'app' | 'type';
-export type RichPasteMode = 'merge' | 'source' | 'plain';
 export type CopyToastPosition = 'top-center' | 'bottom-center' | 'bottom-right' | 'near-cursor';
 export type LayoutMode =
   | 'bottom'
@@ -31,13 +30,38 @@ export interface ClipboardItem {
   createdAt: number;
   updatedAt: number;
   pinboardIds: number[];
-  hasRichFormat?: boolean;
 }
 
-export interface AppPastePolicy {
-  appExe: string;
-  label: string;
-  mode: RichPasteMode;
+export interface OcrWordBox {
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface OcrLineBox {
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  words: OcrWordBox[];
+}
+
+export interface OcrLayout {
+  width: number;
+  height: number;
+  lines: OcrLineBox[];
+}
+
+export interface ImageQuickAccessPayload {
+  itemId: number;
+  imagePath: string;
+  width: number;
+  height: number;
+  sourceApp: string;
+  durationMs: number;
 }
 
 export interface SmartRule {
@@ -158,9 +182,8 @@ export interface AppSettings {
   maxHistory: number;
   retentionDays: number;
   plainTextDefault: boolean;
-  richFormatEnabled: boolean;
-  richPasteDefault: RichPasteMode;
-  officePastePolicies: AppPastePolicy[];
+  imageQuickAccessEnabled: boolean;
+  imageQuickAccessDurationMs: number;
   ocrEnabled: boolean;
   sensitiveProtectEnabled: boolean;
   sensitiveTtlSeconds: number;

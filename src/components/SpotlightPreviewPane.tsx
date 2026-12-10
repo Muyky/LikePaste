@@ -18,8 +18,10 @@ import {
   Sparkles,
   Star,
   Trash2,
+  Wand2,
 } from 'lucide-react';
-import { resolveImageSrc } from '../lib/api';
+import { openImageStudio, openPinImageWindow, resolveImageSrc } from '../lib/api';
+import { LiveTextImage } from './LiveTextImage';
 import {
   formatRelativeTime,
   getContrastText,
@@ -32,6 +34,7 @@ import type { CardColorMode, ClipboardItem, Pinboard } from '../types';
 
 interface SpotlightPreviewPaneProps {
   item: ClipboardItem | null;
+  searchQuery?: string;
   colorMode: CardColorMode;
   pinboards: Pinboard[];
   inStackIndex: number;
@@ -54,6 +57,7 @@ interface SpotlightPreviewPaneProps {
 
 export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
   item,
+  searchQuery,
   colorMode,
   pinboards,
   inStackIndex,
@@ -248,6 +252,22 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
             <>
               <button
                 type="button"
+                title="悬浮贴图置顶到屏幕 (Pin)"
+                onClick={() => void openPinImageWindow(item.id)}
+                className="rounded-lg p-1.5 text-blue-500 transition-colors hover:bg-blue-500/12"
+              >
+                <Pin className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title="美化套壳与标注打码"
+                onClick={() => void openImageStudio(item.id)}
+                className="rounded-lg p-1.5 text-fuchsia-500 transition-colors hover:bg-fuchsia-500/12"
+              >
+                <Wand2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
                 title="本地离线 OCR 提取图片文字"
                 onClick={onRunOcr}
                 className="rounded-lg p-1.5 text-violet-500 transition-colors hover:bg-violet-500/12"
@@ -389,17 +409,12 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
           </div>
         ) : isImage ? (
           <div className="flex h-full flex-col gap-2.5">
-            <div className="relative flex min-h-[160px] flex-1 items-center justify-center rounded-xl bg-slate-900/[0.04] p-2.5 dark:bg-black/35">
-              <img
-                src={resolveImageSrc(item.textContent)}
-                alt={item.previewTitle || '剪贴板图片'}
-                className="max-h-full max-w-full rounded-lg object-contain shadow-md"
+            <div className="relative flex min-h-[160px] flex-1 items-center justify-center overflow-hidden rounded-xl bg-slate-900/[0.04] p-2.5 dark:bg-black/35">
+              <LiveTextImage
+                item={item}
+                highlightQuery={searchQuery}
+                imgClassName="rounded-lg shadow-md"
               />
-              {item.previewTitle && (
-                <span className="absolute right-3 bottom-3 rounded-md bg-black/65 px-2 py-0.5 font-mono text-[10.5px] text-white backdrop-blur-md">
-                  {item.previewTitle}
-                </span>
-              )}
             </div>
             {item.ocrText && (
               <div className="shrink-0 rounded-xl border border-slate-900/8 bg-slate-900/[0.03] p-2.5 dark:border-white/10 dark:bg-white/[0.04]">
