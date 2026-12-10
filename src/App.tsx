@@ -217,6 +217,16 @@ export function App() {
   });
 
   const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const refreshSeqRef = useRef(0);
+  useEffect(() => {
+    if (!query) {
+      setDebouncedQuery('');
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 180);
+    return () => window.clearTimeout(timer);
+  }, [query]);
   const [activePinboardId, setActivePinboardId] = useState<number | null>(null);
   const [activeType, setActiveType] = useState<'all' | 'favorite' | ContentType>('all');
   const [imageColor, setImageColor] = useState<string>('all');
@@ -371,11 +381,13 @@ export function App() {
   }, [settings.theme]);
 
   const refreshData = useCallback(async () => {
+    const seq = ++refreshSeqRef.current;
     if (similarSourceItem) {
       const [similarItems, fetchedBoards] = await Promise.all([
         findSimilarImages(similarSourceItem.id, 18, 40),
         listPinboards(),
       ]);
+      if (seq !== refreshSeqRef.current) return;
       setItems(similarItems);
       setHasMore(false);
       setPinboards(fetchedBoards);
@@ -387,7 +399,7 @@ export function App() {
 
     const [fetchedItems, fetchedBoards] = await Promise.all([
       listItems({
-        query,
+        query: debouncedQuery,
         pinboardId: activePinboardId,
         contentType: activeType,
         imageColor: activeType === 'image' ? imageColor : undefined,
@@ -397,20 +409,22 @@ export function App() {
       }),
       listPinboards(),
     ]);
+    if (seq !== refreshSeqRef.current) return;
     setItems(fetchedItems);
     setHasMore(fetchedItems.length >= PAGE_SIZE);
     setPinboards(fetchedBoards);
     setSelectedIndex((prev) =>
       fetchedItems.length === 0 ? 0 : Math.min(prev, fetchedItems.length - 1)
     );
-  }, [query, activePinboardId, activeType, imageColor, imageAspect, similarSourceItem]);
+  }, [debouncedQuery, activePinboardId, activeType, imageColor, imageAspect, similarSourceItem]);
 
   const loadMoreItems = useCallback(async () => {
     if (loadingMore || !hasMore || similarSourceItem) return;
+    const seq = refreshSeqRef.current;
     setLoadingMore(true);
     try {
       const nextBatch = await listItems({
-        query,
+        query: debouncedQuery,
         pinboardId: activePinboardId,
         contentType: activeType,
         imageColor: activeType === 'image' ? imageColor : undefined,
@@ -418,6 +432,7 @@ export function App() {
         limit: PAGE_SIZE,
         offset: items.length,
       });
+      if (seq !== refreshSeqRef.current) return;
       if (nextBatch.length < PAGE_SIZE) {
         setHasMore(false);
       }
@@ -431,7 +446,7 @@ export function App() {
     } finally {
       setLoadingMore(false);
     }
-  }, [loadingMore, hasMore, similarSourceItem, query, activePinboardId, activeType, imageColor, imageAspect, items.length]);
+  }, [loadingMore, hasMore, similarSourceItem, debouncedQuery, activePinboardId, activeType, imageColor, imageAspect, items.length]);
 
   useEffect(() => {
     let active = true;
@@ -473,7 +488,9 @@ export function App() {
     let unScratch: (() => void) | undefined;
 
     void subscribeClipboardUpdates((newItem) => {
-      if (settings.soundEnabled && !settings.copyToastEnabled) {
+      const existed = Boolean(newItem && itemsRef.current.some((it) => it.id === newItem.id));
+      // Only play copy sound for genuinely new clipboard captures, not OCR/alias/edit updates
+      if (!existed && settings.soundEnabled && !settings.copyToastEnabled) {
         playCopySound();
       }
       // Browser preview fallback (in Tauri, Rust handles auto-collect even when main is hidden)
@@ -483,7 +500,34 @@ export function App() {
           return [...prev, newItem];
         });
       }
-      void refreshData();
+      // Incremental merge when browsing unfiltered feed so scrolled pages are never truncated back to 40
+      const canIncremental =
+        Boolean(newItem) &&
+        !debouncedQuery &&
+        !similarSourceItem &&
+        (activePinboardId === null || newItem.pinboardIds.includes(activePinboardId)) &&
+        (activeType === 'all' ||
+          (activeType === 'favorite' ? Boolean(newItem.isFavorite) : newItem.contentType === activeType));
+      if (canIncremental && newItem) {
+        setItems((prev) => {
+          const idx = prev.findIndex((it) => it.id === newItem.id);
+          if (idx >= 0) {
+            // In-place update (preserves scroll position & pagination depth)
+            const next = [...prev];
+            next[idx] = newItem;
+            return next;
+          }
+          // Insert new item right after pinned favorites
+          const firstNonFav = prev.findIndex((it) => !it.isFavorite);
+          if (newItem.isFavorite || firstNonFav <= 0) {
+            return [newItem, ...prev];
+          }
+          return [...prev.slice(0, firstNonFav), newItem, ...prev.slice(firstNonFav)];
+        });
+        void listPinboards().then(setPinboards).catch(() => {});
+      } else {
+        void refreshData();
+      }
     }).then((fn) => {
       if (cancelled) fn();
       else unClip = fn;
@@ -1380,6 +1424,11 @@ export function App() {
         return;
       }
 
+      // Never intercept IME composition keys (Chinese/Japanese/Korean input methods)
+      if (e.isComposing || e.keyCode === 229) {
+        return;
+      }
+
       const activeEl = document.activeElement;
       const inTextarea = activeEl instanceof HTMLTextAreaElement;
       const inInput = activeEl instanceof HTMLInputElement || inTextarea;
@@ -1416,12 +1465,12 @@ export function App() {
       }
 
       if (isHorizontal) {
-        if (e.key === 'ArrowRight') {
+        if (!inInput && e.key === 'ArrowRight') {
           e.preventDefault();
           setSelectedIndex((prev) => Math.min(prev + 1, Math.max(0, items.length - 1)));
           return;
         }
-        if (e.key === 'ArrowLeft') {
+        if (!inInput && e.key === 'ArrowLeft') {
           e.preventDefault();
           setSelectedIndex((prev) => Math.max(prev - 1, 0));
           return;
@@ -1460,7 +1509,7 @@ export function App() {
         return;
       }
 
-      if (e.key === 'Tab') {
+      if (!inInput && e.key === 'Tab') {
         e.preventDefault();
         const tabIds: (number | null)[] = [null, ...pinboards.map((p) => p.id)];
         const currIdx = tabIds.indexOf(activePinboardId);
@@ -1496,7 +1545,9 @@ export function App() {
         return;
       }
 
-      if (!inInput && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1) {
+      if (!inInput && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1 && e.key !== ' ') {
+        e.preventDefault();
+        setQuery((prev) => prev + e.key);
         searchInputRef.current?.focus();
       }
     };

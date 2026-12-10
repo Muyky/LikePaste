@@ -177,17 +177,26 @@ fn preprocess_image_for_ocr(
         *px = (boosted * 255.0).round() as u8;
     }
 
-    // 3. Smart 2x upscaling for small/regular screenshots so 11-14px text becomes 22-28px
+    // 3. Smart scaling:
+    //    - Downscale huge/long screenshots above 2600px to avoid OOM & slow WinRT OCR
+    //    - Upscale small screenshots (<1200w or <700h) up to 2x (capped at 2600px) so 11-14px text is crisp
     let max_dim = orig_w.max(orig_h);
-    let scale: f32 = if orig_w < 1200 || orig_h < 700 {
+    let scale: f32 = if max_dim > 2600 {
+        (2600.0 / (max_dim as f32)).clamp(0.15, 1.0)
+    } else if orig_w < 1200 || orig_h < 700 {
         (2600.0 / (max_dim as f32)).min(2.0).max(1.0)
     } else {
         1.0
     };
     let scaled_w = ((orig_w as f32) * scale).round().max(1.0) as u32;
     let scaled_h = ((orig_h as f32) * scale).round().max(1.0) as u32;
-    let resized = if scale > 1.05 {
-        imageops::resize(&gray, scaled_w, scaled_h, imageops::FilterType::CatmullRom)
+    let resized = if (scale - 1.0).abs() > 0.04 {
+        let filter = if scale < 1.0 {
+            imageops::FilterType::Triangle
+        } else {
+            imageops::FilterType::CatmullRom
+        };
+        imageops::resize(&gray, scaled_w, scaled_h, filter)
     } else {
         gray
     };
@@ -207,8 +216,14 @@ fn preprocess_image_for_ocr(
     Some((tmp_path, orig_w, orig_h, scaled_w as f32, scaled_h as f32, pad as f32))
 }
 
+static OCR_CONCURRENCY_GUARD: once_cell::sync::Lazy<std::sync::Mutex<()>> =
+    once_cell::sync::Lazy::new(|| std::sync::Mutex::new(()));
+
 #[cfg(windows)]
 pub fn recognize_image_with_layout(image_path: &Path) -> Result<OcrResultData, String> {
+    let _ocr_slot = OCR_CONCURRENCY_GUARD
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     use windows::core::HSTRING;
     use windows::Graphics::Imaging::{BitmapDecoder, BitmapPixelFormat, SoftwareBitmap};
     use windows::Media::Ocr::OcrEngine;

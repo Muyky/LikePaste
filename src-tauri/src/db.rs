@@ -26,8 +26,10 @@ impl Database {
         conn.execute_batch(
             "
             PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
+            PRAGMA busy_timeout = 5000;
             PRAGMA foreign_keys = ON;
-            PRAGMA cache_size = -2000;
+            PRAGMA cache_size = -4000;
             PRAGMA temp_store = MEMORY;
 
             CREATE TABLE IF NOT EXISTS items (
@@ -108,37 +110,55 @@ impl Database {
         )
         .map_err(|e| e.to_string())?;
 
-        // Backward-compatible migrations
-        let _ = conn.execute(
-            "ALTER TABLE item_pinboards ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
-            [],
-        );
-        let _ = conn.execute("ALTER TABLE items ADD COLUMN source_icon TEXT", []);
-        let _ = conn.execute("ALTER TABLE items ADD COLUMN alias TEXT", []);
-        let _ = conn.execute("ALTER TABLE items ADD COLUMN ocr_text TEXT", []);
-        let _ = conn.execute(
-            "ALTER TABLE items ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0",
-            [],
-        );
-        let _ = conn.execute(
-            "ALTER TABLE items ADD COLUMN is_sensitive INTEGER NOT NULL DEFAULT 0",
-            [],
-        );
-        let _ = conn.execute("ALTER TABLE items ADD COLUMN expires_at INTEGER", []);
-        let _ = conn.execute("ALTER TABLE items ADD COLUMN html_content TEXT", []);
-        let _ = conn.execute(
-            "ALTER TABLE items ADD COLUMN has_rich_snapshot INTEGER NOT NULL DEFAULT 0",
-            [],
-        );
-        let _ = conn.execute("ALTER TABLE items ADD COLUMN rtf_content TEXT", []);
-        let _ = conn.execute(
-            "ALTER TABLE items ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
-            [],
-        );
-        let _ = conn.execute(
-            "UPDATE items SET sort_order = updated_at WHERE sort_order = 0",
-            [],
-        );
+        // Schema versioned migrations + performance indexes (avoid re-running 11 ALTER TABLEs every launch)
+        let user_ver: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap_or(0);
+        if user_ver < 2 {
+            let _ = conn.execute(
+                "ALTER TABLE item_pinboards ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
+                [],
+            );
+            let _ = conn.execute("ALTER TABLE items ADD COLUMN source_icon TEXT", []);
+            let _ = conn.execute("ALTER TABLE items ADD COLUMN alias TEXT", []);
+            let _ = conn.execute("ALTER TABLE items ADD COLUMN ocr_text TEXT", []);
+            let _ = conn.execute(
+                "ALTER TABLE items ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0",
+                [],
+            );
+            let _ = conn.execute(
+                "ALTER TABLE items ADD COLUMN is_sensitive INTEGER NOT NULL DEFAULT 0",
+                [],
+            );
+            let _ = conn.execute("ALTER TABLE items ADD COLUMN expires_at INTEGER", []);
+            let _ = conn.execute("ALTER TABLE items ADD COLUMN html_content TEXT", []);
+            let _ = conn.execute(
+                "ALTER TABLE items ADD COLUMN has_rich_snapshot INTEGER NOT NULL DEFAULT 0",
+                [],
+            );
+            let _ = conn.execute("ALTER TABLE items ADD COLUMN rtf_content TEXT", []);
+            let _ = conn.execute(
+                "ALTER TABLE items ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
+                [],
+            );
+            let _ = conn.execute(
+                "UPDATE items SET sort_order = updated_at WHERE sort_order = 0",
+                [],
+            );
+            let _ = conn.execute_batch(
+                "
+                CREATE INDEX IF NOT EXISTS idx_items_feed
+                    ON items(is_favorite DESC, sort_order DESC, updated_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_items_expires
+                    ON items(expires_at) WHERE expires_at IS NOT NULL;
+                CREATE INDEX IF NOT EXISTS idx_items_updated
+                    ON items(updated_at);
+                CREATE INDEX IF NOT EXISTS idx_item_pinboards_rev
+                    ON item_pinboards(pinboard_id, sort_order);
+                PRAGMA user_version = 2;
+                ",
+            );
+        }
 
         // One-time migration: switch legacy Ctrl+Shift+V default to Alt+Shift+V to avoid app conflicts
         let migrated_paste_next: bool = conn
@@ -316,14 +336,34 @@ impl Database {
             .collect();
         drop(prune_stmt);
 
-        for (old_id, ctype, path_str) in to_prune {
-            let _ = conn.execute("DELETE FROM items WHERE id = ?1", params![old_id]);
-            if ctype == "image" {
-                let _ = std::fs::remove_file(path_str);
+        let mut orphan_paths = Vec::new();
+        if !to_prune.is_empty() {
+            let _ = conn.execute("BEGIN IMMEDIATE", []);
+            let mut del_ok = true;
+            for (old_id, ctype, path_str) in to_prune {
+                if conn.execute("DELETE FROM items WHERE id = ?1", params![old_id]).is_err() {
+                    del_ok = false;
+                    break;
+                }
+                if ctype == "image" {
+                    orphan_paths.push(path_str);
+                }
+            }
+            if del_ok {
+                let _ = conn.execute("COMMIT", []);
+            } else {
+                let _ = conn.execute("ROLLBACK", []);
+                orphan_paths.clear();
             }
         }
 
-        Self::get_item_by_id_locked(&conn, id)?.ok_or_else(|| "Item not found after insert".to_string())
+        let item = Self::get_item_by_id_locked(&conn, id)?
+            .ok_or_else(|| "Item not found after insert".to_string())?;
+        drop(conn);
+        for p in orphan_paths {
+            let _ = std::fs::remove_file(p);
+        }
+        Ok(item)
     }
 
     pub fn list_items(
@@ -436,10 +476,9 @@ impl Database {
 
         let mut items = Vec::new();
         for r in rows {
-            let mut item = r.map_err(|e| e.to_string())?;
-            item.pinboard_ids = Self::get_pinboard_ids_locked(&conn, item.id)?;
-            items.push(item);
+            items.push(r.map_err(|e| e.to_string())?);
         }
+        Self::attach_pinboard_ids_batch(&conn, &mut items)?;
         Ok(items)
     }
 
@@ -940,6 +979,38 @@ impl Database {
         rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
     }
 
+    /// Batch-fetch pinboard_ids for a slice of items in a single SQL query (eliminates N+1).
+    fn attach_pinboard_ids_batch(conn: &Connection, items: &mut [ClipboardItem]) -> Result<(), String> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        let placeholders = vec!["?"; items.len()].join(",");
+        let sql = format!(
+            "SELECT item_id, pinboard_id FROM item_pinboards WHERE item_id IN ({placeholders})"
+        );
+        let bind_vals: Vec<rusqlite::types::Value> = items
+            .iter()
+            .map(|it| rusqlite::types::Value::Integer(it.id))
+            .collect();
+        let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(bind_vals.iter()), |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+            })
+            .map_err(|e| e.to_string())?;
+        let mut map: std::collections::HashMap<i64, Vec<i64>> = std::collections::HashMap::new();
+        for r in rows {
+            let (iid, pid) = r.map_err(|e| e.to_string())?;
+            map.entry(iid).or_default().push(pid);
+        }
+        for it in items.iter_mut() {
+            if let Some(pids) = map.remove(&it.id) {
+                it.pinboard_ids = pids;
+            }
+        }
+        Ok(())
+    }
+
     pub fn get_item_by_id(&self, id: i64) -> Result<Option<ClipboardItem>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         Self::get_item_by_id_locked(&conn, id)
@@ -1093,13 +1164,20 @@ impl Database {
             return Ok(0);
         }
         let count = old_rows.len();
+        let mut img_paths = Vec::new();
+        let _ = conn.execute("BEGIN IMMEDIATE", []);
         for (id, ctype, path) in old_rows {
             let _ = conn.execute("DELETE FROM items WHERE id = ?1", params![id]);
             if ctype == "image" {
-                let _ = std::fs::remove_file(path);
+                img_paths.push(path);
             }
         }
+        let _ = conn.execute("COMMIT", []);
         let _ = conn.execute_batch("PRAGMA optimize;");
+        drop(conn);
+        for path in img_paths {
+            let _ = std::fs::remove_file(path);
+        }
         Ok(count)
     }
 
@@ -1169,11 +1247,18 @@ impl Database {
             return Ok(0);
         }
         let count = expired.len();
+        let mut img_paths = Vec::new();
+        let _ = conn.execute("BEGIN IMMEDIATE", []);
         for (id, ctype, path) in expired {
             let _ = conn.execute("DELETE FROM items WHERE id = ?1", params![id]);
             if ctype == "image" {
-                let _ = std::fs::remove_file(path);
+                img_paths.push(path);
             }
+        }
+        let _ = conn.execute("COMMIT", []);
+        drop(conn);
+        for path in img_paths {
+            let _ = std::fs::remove_file(path);
         }
         Ok(count)
     }
@@ -1193,38 +1278,38 @@ impl Database {
             .map(|dt| dt.timestamp_millis())
             .unwrap_or(0);
 
-        let total_items: i64 = conn
-            .query_row("SELECT COUNT(*) FROM items", [], |r| r.get(0))
-            .unwrap_or(0);
-        let today_items: i64 = conn
+        // Single-pass summary aggregate (replaces 6 separate full-table scans)
+        let (total_items, today_items, week_items, favorite_items, sensitive_items, total_chars): (
+            i64, i64, i64, i64, i64, i64,
+        ) = conn
             .query_row(
-                "SELECT COUNT(*) FROM items WHERE updated_at >= ?1",
-                params![today_start],
-                |r| r.get(0),
+                "SELECT
+                    COUNT(*),
+                    COALESCE(SUM(CASE WHEN updated_at >= ?1 THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN updated_at >= ?2 THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN is_favorite = 1 THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN is_sensitive = 1 THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(char_count), 0)
+                 FROM items",
+                params![today_start, week_start],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
             )
-            .unwrap_or(0);
-        let week_items: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM items WHERE updated_at >= ?1",
-                params![week_start],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
-        let favorite_items: i64 = conn
-            .query_row("SELECT COUNT(*) FROM items WHERE is_favorite = 1", [], |r| r.get(0))
-            .unwrap_or(0);
+            .unwrap_or((0, 0, 0, 0, 0, 0));
         let pinned_items: i64 = conn
             .query_row(
                 "SELECT COUNT(DISTINCT item_id) FROM item_pinboards",
                 [],
                 |r| r.get(0),
             )
-            .unwrap_or(0);
-        let sensitive_items: i64 = conn
-            .query_row("SELECT COUNT(*) FROM items WHERE is_sensitive = 1", [], |r| r.get(0))
-            .unwrap_or(0);
-        let total_chars: i64 = conn
-            .query_row("SELECT COALESCE(SUM(char_count), 0) FROM items", [], |r| r.get(0))
             .unwrap_or(0);
 
         let mut type_stmt = conn
@@ -1264,7 +1349,8 @@ impl Database {
             .collect();
         drop(app_stmt);
 
-        let mut daily_last_7_days = Vec::with_capacity(7);
+        // Single indexed range scan for last 7 days (replaces 7 sequential COUNT queries)
+        let mut day_buckets: Vec<(i64, i64, String, i64)> = Vec::with_capacity(7);
         for offset in (0..7).rev() {
             let day_date = (now_local - Duration::days(offset)).date_naive();
             let start_ms = Local
@@ -1272,19 +1358,26 @@ impl Database {
                 .single()
                 .map(|dt| dt.timestamp_millis())
                 .unwrap_or(0);
-            let end_ms = start_ms + 86_400_000;
-            let cnt: i64 = conn
-                .query_row(
-                    "SELECT COUNT(*) FROM items WHERE updated_at >= ?1 AND updated_at < ?2",
-                    params![start_ms, end_ms],
-                    |r| r.get(0),
-                )
-                .unwrap_or(0);
-            daily_last_7_days.push(DailyStat {
-                date: day_date.format("%m/%d").to_string(),
-                count: cnt,
-            });
+            day_buckets.push((start_ms, start_ms + 86_400_000, day_date.format("%m/%d").to_string(), 0));
         }
+        if let Ok(mut day_stmt) =
+            conn.prepare("SELECT updated_at FROM items WHERE updated_at >= ?1")
+        {
+            if let Ok(ts_rows) = day_stmt.query_map(params![week_start], |r| r.get::<_, i64>(0)) {
+                for ts in ts_rows.flatten() {
+                    for bucket in &mut day_buckets {
+                        if ts >= bucket.0 && ts < bucket.1 {
+                            bucket.3 += 1;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        let daily_last_7_days: Vec<DailyStat> = day_buckets
+            .into_iter()
+            .map(|(_, _, date, count)| DailyStat { date, count })
+            .collect();
 
         Ok(ClipboardStats {
             total_items,

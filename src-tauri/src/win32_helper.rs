@@ -642,13 +642,22 @@ pub mod platform {
         result
     }
 
-    pub fn set_window_bounds_atomic(hwnd_raw: isize, x: i32, y: i32, w: i32, h: i32) {
+    pub fn set_window_bounds_atomic_z(
+        hwnd_raw: isize,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        topmost: bool,
+    ) {
         unsafe {
             use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONEAREST};
             use windows::Win32::UI::WindowsAndMessaging::{
-                SetWindowPos, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOOWNERZORDER,
+                SetWindowPos, HWND_NOTOPMOST, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+                SWP_NOOWNERZORDER,
             };
             let hwnd = HWND(hwnd_raw as *mut std::ffi::c_void);
+            let z_after = if topmost { HWND_TOPMOST } else { HWND_NOTOPMOST };
             let cur_mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
             let dst_mon = MonitorFromPoint(
                 POINT {
@@ -659,19 +668,17 @@ pub mod platform {
             );
             let _ = SetWindowPos(
                 hwnd,
-                HWND_TOPMOST,
+                z_after,
                 x,
                 y,
                 w,
                 h,
                 SWP_NOACTIVATE | SWP_NOOWNERZORDER,
             );
-            // Cross-monitor DPI switch: WM_DPICHANGED may overwrite size on the first move,
-            // so re-apply exact physical bounds once the window has entered the target monitor.
             if cur_mon != dst_mon {
                 let _ = SetWindowPos(
                     hwnd,
-                    HWND_TOPMOST,
+                    z_after,
                     x,
                     y,
                     w,
@@ -680,6 +687,10 @@ pub mod platform {
                 );
             }
         }
+    }
+
+    pub fn set_window_bounds_atomic(hwnd_raw: isize, x: i32, y: i32, w: i32, h: i32) {
+        set_window_bounds_atomic_z(hwnd_raw, x, y, w, h, true);
     }
 
     /// Starts a native Windows OLE/Shell file drag-and-drop (CF_HDROP) so the user can drag
@@ -1385,6 +1396,7 @@ pub mod platform {
             icon_path: None,
         }
     }
+    pub fn set_window_bounds_atomic_z(_hwnd_raw: isize, _x: i32, _y: i32, _w: i32, _h: i32, _topmost: bool) {}
     pub fn set_window_bounds_atomic(_hwnd_raw: isize, _x: i32, _y: i32, _w: i32, _h: i32) {}
     pub fn start_native_file_drag(_file_path: &Path) -> Result<(), String> { Ok(()) }
     pub fn get_cursor_monitor_work_area() -> Option<MonitorRect> { None }

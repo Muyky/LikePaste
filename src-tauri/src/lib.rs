@@ -491,9 +491,9 @@ fn show_settings_window(app: &AppHandle) {
             #[cfg(target_os = "windows")]
             {
                 if let Ok(hwnd) = win.hwnd() {
-                    platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, w, h);
+                    platform::set_window_bounds_atomic_z(hwnd.0 as isize, x, y, w, h, false);
                     let _ = win.show();
-                    platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, w, h);
+                    platform::set_window_bounds_atomic_z(hwnd.0 as isize, x, y, w, h, false);
                     let _ = win.set_focus();
                     return;
                 }
@@ -769,8 +769,8 @@ fn sync_global_shortcuts(app: &AppHandle, settings: &AppSettings) -> Result<(), 
 }
 
 #[tauri::command]
-fn list_items(
-    state: State<AppState>,
+async fn list_items(
+    state: State<'_, AppState>,
     query: Option<String>,
     pinboard_id: Option<i64>,
     content_type: Option<String>,
@@ -779,27 +779,29 @@ fn list_items(
     limit: Option<usize>,
     offset: Option<usize>,
 ) -> Result<Vec<ClipboardItem>, String> {
-    state.db.list_items(
-        query,
-        pinboard_id,
-        content_type,
-        image_color,
-        image_aspect,
-        limit.unwrap_or(50),
-        offset.unwrap_or(0),
-    )
+    let db = state.db.clone();
+    let lim = limit.unwrap_or(50);
+    let off = offset.unwrap_or(0);
+    tauri::async_runtime::spawn_blocking(move || {
+        db.list_items(query, pinboard_id, content_type, image_color, image_aspect, lim, off)
+    })
+    .await
+    .map_err(|e| format!("查询列表失败: {e}"))?
 }
 
 #[tauri::command]
-fn find_similar_images(
-    state: State<AppState>,
+async fn find_similar_images(
+    state: State<'_, AppState>,
     item_id: i64,
     max_distance: Option<u32>,
     limit: Option<usize>,
 ) -> Result<Vec<ClipboardItem>, String> {
-    state
-        .db
-        .find_similar_images(item_id, max_distance.unwrap_or(18), limit.unwrap_or(40))
+    let db = state.db.clone();
+    let dist = max_distance.unwrap_or(18);
+    let lim = limit.unwrap_or(40);
+    tauri::async_runtime::spawn_blocking(move || db.find_similar_images(item_id, dist, lim))
+        .await
+        .map_err(|e| format!("相似图检索失败: {e}"))?
 }
 
 #[tauri::command]
@@ -906,8 +908,11 @@ fn delete_item(state: State<AppState>, id: i64) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn clear_unpinned(app: AppHandle, state: State<AppState>) -> Result<(), String> {
-    state.db.clear_unpinned()?;
+async fn clear_unpinned(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || db.clear_unpinned())
+        .await
+        .map_err(|e| format!("清空历史失败: {e}"))??;
     let _ = app.emit("clipboard-cleared", ());
     Ok(())
 }
@@ -1375,36 +1380,47 @@ fn paste_item(
 }
 
 #[tauri::command]
-fn export_backup_to_desktop(
+async fn export_backup_to_desktop(
     app: AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
 ) -> Result<models::BackupExportResult, String> {
-    let (json, item_count, pinboard_count, image_count) = state.db.export_backup_json()?;
     let desktop = app
         .path()
         .desktop_dir()
         .or_else(|_| app.path().download_dir())
         .map_err(|e| format!("无法定位桌面目录: {e}"))?;
-    let ts = chrono::Local::now().format("%Y%m%d-%H%M%S");
-    let file_path = desktop.join(format!("LikePaste-Backup-{ts}.json"));
-    std::fs::write(&file_path, json.as_bytes()).map_err(|e| format!("写入备份文件失败: {e}"))?;
-    Ok(models::BackupExportResult {
-        file_path: file_path.to_string_lossy().to_string(),
-        item_count,
-        pinboard_count,
-        image_count,
-        size_bytes: json.len() as u64,
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (json, item_count, pinboard_count, image_count) = db.export_backup_json()?;
+        let ts = chrono::Local::now().format("%Y%m%d-%H%M%S");
+        let file_path = desktop.join(format!("LikePaste-Backup-{ts}.json"));
+        std::fs::write(&file_path, json.as_bytes())
+            .map_err(|e| format!("写入备份文件失败: {e}"))?;
+        Ok(models::BackupExportResult {
+            file_path: file_path.to_string_lossy().to_string(),
+            item_count,
+            pinboard_count,
+            image_count,
+            size_bytes: json.len() as u64,
+        })
     })
+    .await
+    .map_err(|e| format!("导出备份任务异常: {e}"))?
 }
 
 #[tauri::command]
-fn import_backup_from_json(
+async fn import_backup_from_json(
     app: AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     json_content: String,
     mode: String,
 ) -> Result<models::BackupImportResult, String> {
-    let res = state.db.import_backup_json(&json_content, &mode)?;
+    let db = state.db.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        db.import_backup_json(&json_content, &mode)
+    })
+    .await
+    .map_err(|e| format!("导入备份任务异常: {e}"))??;
     let settings = state.db.get_settings();
     state.keep_open.store(settings.keep_open, Ordering::SeqCst);
     let _ = app.emit("settings-updated", settings);
@@ -2072,8 +2088,11 @@ fn assign_items_to_pinboard_batch(
 }
 
 #[tauri::command]
-fn get_clipboard_stats(state: State<AppState>) -> Result<ClipboardStats, String> {
-    state.db.get_clipboard_stats()
+async fn get_clipboard_stats(state: State<'_, AppState>) -> Result<ClipboardStats, String> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || db.get_clipboard_stats())
+        .await
+        .map_err(|e| format!("统计查询异常: {e}"))?
 }
 
 #[tauri::command]
@@ -2317,9 +2336,14 @@ fn append_batch_to_scratchpad(
 }
 
 #[tauri::command]
-fn run_history_cleanup(app: AppHandle, state: State<AppState>) -> Result<usize, String> {
-    let settings = state.db.get_settings();
-    let removed = state.db.cleanup_old_history(settings.retention_days)?;
+async fn run_history_cleanup(app: AppHandle, state: State<'_, AppState>) -> Result<usize, String> {
+    let db = state.db.clone();
+    let removed = tauri::async_runtime::spawn_blocking(move || {
+        let settings = db.get_settings();
+        db.cleanup_old_history(settings.retention_days)
+    })
+    .await
+    .map_err(|e| format!("清理历史异常: {e}"))??;
     if removed > 0 {
         let _ = app.emit("clipboard-cleared", ());
     }
@@ -2327,8 +2351,12 @@ fn run_history_cleanup(app: AppHandle, state: State<AppState>) -> Result<usize, 
 }
 
 #[tauri::command]
-fn get_storage_info(state: State<AppState>) -> StorageInfo {
-    state.db.get_storage_info(&state.db_path)
+async fn get_storage_info(state: State<'_, AppState>) -> Result<StorageInfo, String> {
+    let db = state.db.clone();
+    let db_path = state.db_path.clone();
+    tauri::async_runtime::spawn_blocking(move || db.get_storage_info(&db_path))
+        .await
+        .map_err(|e| format!("获取存储信息异常: {e}"))
 }
 
 #[tauri::command]
