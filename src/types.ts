@@ -158,7 +158,8 @@ export interface PinnedCard {
   capsuleW: number;
   capsuleH: number;
   opacity: number;
-  form: 'card' | 'capsule' | string;
+  form: 'card' | 'capsule' | 'strip' | string;
+  dockEdge?: 'left' | 'right' | string | null;
   alwaysOnTop: boolean;
   title?: string | null;
   color: string;
@@ -176,6 +177,7 @@ export interface PinnedCardPatch {
   capsuleH?: number;
   opacity?: number;
   form?: string;
+  dockEdge?: string;
   alwaysOnTop?: boolean;
   title?: string;
   color?: string;

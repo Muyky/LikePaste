@@ -335,7 +335,8 @@ pub struct PinnedCard {
     pub capsule_w: i32,
     pub capsule_h: i32,
     pub opacity: f64,
-    pub form: String, // "card" | "capsule"
+    pub form: String, // "card" | "capsule" | "strip"
+    pub dock_edge: Option<String>, // "left" | "right"
     pub always_on_top: bool,
     pub title: Option<String>,
     pub color: String, // "default" | "yellow" | "blue" | "green" | "pink" | "purple"
@@ -355,6 +356,7 @@ pub struct PinnedCardPatch {
     pub capsule_h: Option<i32>,
     pub opacity: Option<f64>,
     pub form: Option<String>,
+    pub dock_edge: Option<String>,
     pub always_on_top: Option<bool>,
     pub title: Option<String>,
     pub color: Option<String>,

@@ -27,6 +27,9 @@ const ImageQuickAccessWindow = lazy(() =>
 const PinImageWindow = lazy(() =>
   import('./components/PinImageWindow').then((m) => ({ default: m.PinImageWindow }))
 );
+const NewCardWindow = lazy(() =>
+  import('./components/NewCardWindow').then((m) => ({ default: m.NewCardWindow }))
+);
 const CopyToastView = lazy(() =>
   import('./components/CopyToastView').then((m) => ({ default: m.CopyToastView }))
 );
@@ -42,6 +45,7 @@ function RootView() {
   if (view === 'smart-action') return <SmartActionWindow />;
   if (view === 'image-quick-access') return <ImageQuickAccessWindow />;
   if (view === 'pin') return <PinImageWindow />;
+  if (view === 'newcard') return <NewCardWindow />;
   if (view === 'toast') return <CopyToastView />;
   return <App />;
 }

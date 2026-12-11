@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Maximize2,
   Minimize2,
+  PanelRightClose,
   Pencil,
   Pin,
   PinOff,
@@ -13,16 +14,19 @@ import {
   ScanText,
   X,
 } from 'lucide-react';
+import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
 import {
   closePinnedCard,
   copyTextOnly,
+  dockPinnedCardStrip,
   getItemById,
   getPinnedCard,
   getSettings,
   openExternalUrl,
   openImageStudio,
   pasteItem,
+  peekPinnedStrip,
   resizePinWindow,
   resolveImageSrc,
   subscribeSettingsUpdated,
@@ -67,6 +71,10 @@ export const PinImageWindow: React.FC = () => {
   const [alwaysOnTop, setAlwaysOnTop] = useState(true);
   const [stickyColor, setStickyColor] = useState<string>('default');
   const [collapsed, setCollapsed] = useState(false);
+  const [stripEdge, setStripEdge] = useState<'left' | 'right' | null>(null);
+  const [stripPeeking, setStripPeeking] = useState(false);
+  const stripLeaveTimerRef = useRef<number | null>(null);
+  const [noteFontSize, setNoteFontSize] = useState<number>(13);
   const [capsuleSize, setCapsuleSize] = useState<{ w: number; h: number }>({ w: 220, h: 38 });
   const [renamingCapsule, setRenamingCapsule] = useState(false);
   const [capsuleNameDraft, setCapsuleNameDraft] = useState('');
@@ -125,13 +133,30 @@ export const PinImageWindow: React.FC = () => {
     const nw = Number(params.get('nw'));
     const nh = Number(params.get('nh'));
     const startCollapsed = params.get('collapsed') === '1';
+    const startStrip = params.get('strip');
 
     if (cid > 0) setCardId(cid);
     if (Number.isFinite(r) && r > 0.1 && r < 10) setRatio(r);
     if (Number.isFinite(nw) && nw > 0 && Number.isFinite(nh) && nh > 0) {
       setNaturalPx({ w: nw, h: nh });
     }
-    if (startCollapsed) setCollapsed(true);
+    if (startStrip === 'left' || startStrip === 'right') {
+      setStripEdge(startStrip);
+      setCollapsed(true);
+    } else if (startCollapsed) {
+      setCollapsed(true);
+    }
+
+    let unsubStrip: (() => void) | null = null;
+    void listen<{ form: string; edge?: 'left' | 'right' }>('pin-strip-changed', (ev) => {
+      if (ev.payload?.form === 'strip') {
+        setStripEdge(ev.payload.edge === 'left' ? 'left' : 'right');
+        setStripPeeking(false);
+        setCollapsed(true);
+      }
+    }).then((fn) => {
+      unsubStrip = fn;
+    });
 
     const loadData = async () => {
       let targetItemId = id;
@@ -143,7 +168,13 @@ export const PinImageWindow: React.FC = () => {
           setAlwaysOnTop(persisted.alwaysOnTop);
           setStickyColor(persisted.color || 'default');
           setCapsuleSize({ w: persisted.capsuleW || 220, h: persisted.capsuleH || 38 });
-          setCollapsed(persisted.form === 'capsule' || startCollapsed);
+          if (persisted.form === 'strip') {
+            setStripEdge(persisted.dockEdge === 'left' ? 'left' : 'right');
+            setCollapsed(true);
+          } else {
+            setStripEdge(null);
+            setCollapsed(persisted.form === 'capsule' || startCollapsed);
+          }
           const dpr = window.devicePixelRatio || 1;
           savedSizeRef.current = {
             w: Math.max(180, Math.round(persisted.w / dpr)),
@@ -165,6 +196,10 @@ export const PinImageWindow: React.FC = () => {
       }
     };
     void loadData();
+    return () => {
+      unsubStrip?.();
+      if (stripLeaveTimerRef.current) window.clearTimeout(stripLeaveTimerRef.current);
+    };
   }, []);
 
   const persistCardPatch = useCallback(
@@ -237,6 +272,26 @@ export const PinImageWindow: React.FC = () => {
       } else if (e.key === '0' && isImage && !liveTextEnabled && !collapsed) {
         e.preventDefault();
         void resetToNativeSize();
+      } else if (!isImage && !collapsed && (e.ctrlKey || e.metaKey)) {
+        if (e.key === '=' || e.key === '+') {
+          e.preventDefault();
+          setNoteFontSize((prev) => {
+            const next = Math.min(22, prev + 1);
+            flashHint(`${next}px`);
+            return next;
+          });
+        } else if (e.key === '-') {
+          e.preventDefault();
+          setNoteFontSize((prev) => {
+            const next = Math.max(11, prev - 1);
+            flashHint(`${next}px`);
+            return next;
+          });
+        } else if (e.key === '0') {
+          e.preventDefault();
+          setNoteFontSize(13);
+          flashHint('13px');
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -318,22 +373,60 @@ export const PinImageWindow: React.FC = () => {
     setCtxMenu(null);
     setRenamingCapsule(false);
     setEditingNote(false);
+    setStripEdge(null);
+    setStripPeeking(false);
     try {
-      if (!collapsed) {
+      if (!collapsed && !stripEdge) {
         savedSizeRef.current = { w: window.innerWidth, h: window.innerHeight };
         await getCurrentWindow().setSize(new LogicalSize(capsuleSize.w, capsuleSize.h));
         setCollapsed(true);
-        persistCardPatch({ form: 'capsule' });
+        persistCardPatch({ form: 'capsule', dockEdge: '' });
       } else {
         await getCurrentWindow().setSize(
           new LogicalSize(savedSizeRef.current.w, savedSizeRef.current.h)
         );
         setCollapsed(false);
-        persistCardPatch({ form: 'card' });
+        persistCardPatch({ form: 'card', dockEdge: '' });
       }
     } catch {
       setCollapsed((v) => !v);
     }
+  };
+
+  const dockToScreenEdge = async (edge: 'left' | 'right') => {
+    if (cardId <= 0) return;
+    setCtxMenu(null);
+    setRenamingCapsule(false);
+    setStripEdge(edge);
+    setStripPeeking(false);
+    setCollapsed(true);
+    try {
+      await dockPinnedCardStrip(cardId, edge);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleStripMouseEnter = () => {
+    if (stripLeaveTimerRef.current) {
+      window.clearTimeout(stripLeaveTimerRef.current);
+      stripLeaveTimerRef.current = null;
+    }
+    if (!stripPeeking && cardId > 0) {
+      setStripPeeking(true);
+      void peekPinnedStrip(cardId, true).catch(() => {});
+    }
+  };
+
+  const handleStripMouseLeave = () => {
+    if (renamingCapsule) return;
+    if (stripLeaveTimerRef.current) window.clearTimeout(stripLeaveTimerRef.current);
+    stripLeaveTimerRef.current = window.setTimeout(() => {
+      setStripPeeking(false);
+      if (cardId > 0) {
+        void peekPinnedStrip(cardId, false).catch(() => {});
+      }
+    }, 320);
   };
 
   const toggleAlwaysOnTop = () => {
@@ -440,6 +533,66 @@ export const PinImageWindow: React.FC = () => {
     );
   }
 
+  // ---------- 0. Docked Screen Edge Strip Mode (auto-peek on hover, auto-retract on leave) ----------
+  if (stripEdge) {
+    if (!stripPeeking) {
+      return (
+        <div
+          onMouseEnter={handleStripMouseEnter}
+          onClick={() => void toggleCollapse()}
+          title={getCapsuleFallbackLabel(card, item)}
+          className={[
+            'flex h-screen w-screen cursor-pointer items-center justify-center border bg-zinc-900/72 backdrop-blur-xl transition-all hover:bg-zinc-900/90',
+            stripEdge === 'left'
+              ? 'rounded-r-xl border-l-0 border-white/20'
+              : 'rounded-l-xl border-r-0 border-white/20',
+          ].join(' ')}
+        >
+          <span
+            style={{ backgroundColor: activeTheme.dot }}
+            className="h-11 w-1.5 rounded-full shadow-sm"
+          />
+        </div>
+      );
+    }
+
+    return (
+      <div
+        style={{ opacity }}
+        onMouseEnter={handleStripMouseEnter}
+        onMouseLeave={handleStripMouseLeave}
+        onDoubleClick={() => void toggleCollapse()}
+        className={`flex h-screen w-screen items-center justify-between gap-2 rounded-full border px-3 text-[11.5px] font-medium shadow-xl backdrop-blur-2xl select-none ${activeTheme.light} ${activeTheme.dark}`}
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span
+            style={{ backgroundColor: activeTheme.dot }}
+            className="h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white/25"
+          />
+          <span className="truncate">{getCapsuleFallbackLabel(card, item)}</span>
+        </div>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            title={t('pin.expand')}
+            onClick={() => void toggleCollapse()}
+            className="rounded-full p-1 opacity-80 hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/15"
+          >
+            <Maximize2 className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            title={t('pin.close')}
+            onClick={closeWindow}
+            className="rounded-full p-1 opacity-75 hover:bg-red-500/80 hover:text-white hover:opacity-100"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   // ---------- 1. Capsule Mode (all card types, theme-aware, independent title & persisted size) ----------
   if (collapsed) {
     return (
@@ -496,6 +649,16 @@ export const PinImageWindow: React.FC = () => {
           )}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
+          {!renamingCapsule && cardId > 0 && (
+            <button
+              type="button"
+              title="吸附到屏幕右边缘（也可直接拖到左/右边缘）"
+              onClick={() => void dockToScreenEdge('right')}
+              className="rounded-full p-1 opacity-65 hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/15"
+            >
+              <PanelRightClose className="h-3 w-3" />
+            </button>
+          )}
           {!renamingCapsule && (
             <button
               type="button"
@@ -825,7 +988,10 @@ export const PinImageWindow: React.FC = () => {
       </header>
 
       {/* Sticky Card Body */}
-      <div className="shelf-scroll-y min-h-0 flex-1 overflow-auto p-3.5 text-xs">
+      <div
+        style={{ fontSize: `${noteFontSize}px` }}
+        className="shelf-scroll-y min-h-0 flex-1 overflow-auto p-3.5"
+      >
         {item.contentType === 'color' ? (
           <div
             style={{ backgroundColor: item.textContent.trim() }}
@@ -835,7 +1001,7 @@ export const PinImageWindow: React.FC = () => {
           </div>
         ) : item.contentType === 'link' && !editingNote ? (
           <div onDoubleClick={() => setEditingNote(true)} className="space-y-2.5">
-            <div className="break-all font-mono text-[12px] leading-relaxed select-text">
+            <div className="break-all font-mono leading-relaxed select-text">
               {item.textContent}
             </div>
             <button
@@ -860,7 +1026,8 @@ export const PinImageWindow: React.FC = () => {
               }
             }}
             spellCheck={false}
-            className="h-full min-h-[160px] w-full resize-none bg-transparent font-mono text-[12.5px] leading-relaxed outline-none"
+            style={{ fontSize: `${noteFontSize}px` }}
+            className="h-full min-h-[160px] w-full resize-none bg-transparent font-mono leading-relaxed outline-none"
           />
         ) : mdRender ? (
           <div onDoubleClick={() => setEditingNote(true)} className="cursor-text">
@@ -869,12 +1036,32 @@ export const PinImageWindow: React.FC = () => {
         ) : (
           <div
             onDoubleClick={() => isEditable && setEditingNote(true)}
-            className="whitespace-pre-wrap break-words font-sans text-[13px] leading-relaxed select-text"
+            className="whitespace-pre-wrap break-words font-sans leading-relaxed select-text"
           >
             {noteDraft}
           </div>
         )}
       </div>
+
+      {/* Invisible 4-Corner Frameless Resize Hotspots */}
+      {(
+        [
+          { dir: 'SouthEast', cls: 'bottom-0 right-0 cursor-nwse-resize' },
+          { dir: 'SouthWest', cls: 'bottom-0 left-0 cursor-nesw-resize' },
+          { dir: 'NorthEast', cls: 'top-0 right-0 cursor-nesw-resize' },
+          { dir: 'NorthWest', cls: 'top-0 left-0 cursor-nwse-resize' },
+        ] as const
+      ).map(({ dir, cls }) => (
+        <div
+          key={dir}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            void getCurrentWindow().startResizeDragging(dir);
+          }}
+          className={`absolute z-30 h-2.5 w-2.5 ${cls}`}
+        />
+      ))}
 
       {hint && (
         <div className="pointer-events-none absolute bottom-2.5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/78 px-2.5 py-0.5 text-[10.5px] font-medium text-white shadow-lg backdrop-blur-md">

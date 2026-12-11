@@ -200,6 +200,10 @@ impl Database {
                 ",
             );
         }
+        if user_ver < 5 {
+            let _ = conn.execute("ALTER TABLE pinned_cards ADD COLUMN dock_edge TEXT", []);
+            let _ = conn.execute("PRAGMA user_version = 5", []);
+        }
 
         // One-time migration: switch legacy Ctrl+Shift+V default to Alt+Shift+V to avoid app conflicts
         let migrated_paste_next: bool = conn
@@ -2241,7 +2245,7 @@ impl Database {
         id: i64,
     ) -> Result<Option<crate::models::PinnedCard>, String> {
         conn.query_row(
-            "SELECT id, item_id, kind, x, y, w, h, capsule_w, capsule_h, opacity, form, always_on_top, title, color, content_override, created_at, updated_at
+            "SELECT id, item_id, kind, x, y, w, h, capsule_w, capsule_h, opacity, form, dock_edge, always_on_top, title, color, content_override, created_at, updated_at
              FROM pinned_cards WHERE id = ?1",
             params![id],
             |r| {
@@ -2257,12 +2261,13 @@ impl Database {
                     capsule_h: r.get(8)?,
                     opacity: r.get(9)?,
                     form: r.get(10)?,
-                    always_on_top: r.get::<_, i64>(11)? != 0,
-                    title: r.get(12)?,
-                    color: r.get(13)?,
-                    content_override: r.get(14)?,
-                    created_at: r.get(15)?,
-                    updated_at: r.get(16)?,
+                    dock_edge: r.get(11)?,
+                    always_on_top: r.get::<_, i64>(12)? != 0,
+                    title: r.get(13)?,
+                    color: r.get(14)?,
+                    content_override: r.get(15)?,
+                    created_at: r.get(16)?,
+                    updated_at: r.get(17)?,
                 })
             },
         )
@@ -2279,7 +2284,7 @@ impl Database {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, item_id, kind, x, y, w, h, capsule_w, capsule_h, opacity, form, always_on_top, title, color, content_override, created_at, updated_at
+                "SELECT id, item_id, kind, x, y, w, h, capsule_w, capsule_h, opacity, form, dock_edge, always_on_top, title, color, content_override, created_at, updated_at
                  FROM pinned_cards ORDER BY updated_at ASC",
             )
             .map_err(|e| e.to_string())?;
@@ -2297,12 +2302,13 @@ impl Database {
                     capsule_h: r.get(8)?,
                     opacity: r.get(9)?,
                     form: r.get(10)?,
-                    always_on_top: r.get::<_, i64>(11)? != 0,
-                    title: r.get(12)?,
-                    color: r.get(13)?,
-                    content_override: r.get(14)?,
-                    created_at: r.get(15)?,
-                    updated_at: r.get(16)?,
+                    dock_edge: r.get(11)?,
+                    always_on_top: r.get::<_, i64>(12)? != 0,
+                    title: r.get(13)?,
+                    color: r.get(14)?,
+                    content_override: r.get(15)?,
+                    created_at: r.get(16)?,
+                    updated_at: r.get(17)?,
                 })
             })
             .map_err(|e| e.to_string())?
@@ -2328,6 +2334,9 @@ impl Database {
         if let Some(v) = patch.capsule_h { card.capsule_h = v.clamp(30, 64); }
         if let Some(v) = patch.opacity { card.opacity = v.clamp(0.25, 1.0); }
         if let Some(v) = patch.form { card.form = v; }
+        if let Some(v) = patch.dock_edge {
+            card.dock_edge = if v.trim().is_empty() { None } else { Some(v) };
+        }
         if let Some(v) = patch.always_on_top { card.always_on_top = v; }
         if let Some(v) = patch.title {
             let trimmed = v.trim().to_string();
@@ -2339,8 +2348,8 @@ impl Database {
 
         conn.execute(
             "UPDATE pinned_cards
-             SET x=?1, y=?2, w=?3, h=?4, capsule_w=?5, capsule_h=?6, opacity=?7, form=?8, always_on_top=?9, title=?10, color=?11, content_override=?12, updated_at=?13
-             WHERE id=?14",
+             SET x=?1, y=?2, w=?3, h=?4, capsule_w=?5, capsule_h=?6, opacity=?7, form=?8, dock_edge=?9, always_on_top=?10, title=?11, color=?12, content_override=?13, updated_at=?14
+             WHERE id=?15",
             params![
                 card.x,
                 card.y,
@@ -2350,6 +2359,7 @@ impl Database {
                 card.capsule_h,
                 card.opacity,
                 card.form,
+                card.dock_edge,
                 if card.always_on_top { 1 } else { 0 },
                 card.title,
                 card.color,

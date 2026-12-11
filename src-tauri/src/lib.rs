@@ -1926,7 +1926,13 @@ fn spawn_pinned_card_window(
         .map(|w| w.scale_factor.max(1.0))
         .unwrap_or(1.0);
     let is_capsule = card.form == "capsule";
-    let (target_pw, target_ph) = if is_capsule {
+    let is_strip = card.form == "strip";
+    let (target_pw, target_ph) = if is_strip {
+        (
+            (18.0 * scale).round() as i32,
+            (96.0 * scale).round() as i32,
+        )
+    } else if is_capsule {
         (
             ((card.capsule_w as f64) * scale).round() as i32,
             ((card.capsule_h as f64) * scale).round() as i32,
@@ -1935,8 +1941,16 @@ fn spawn_pinned_card_window(
         (card.w.max(160), card.h.max(100))
     };
 
-    let init_log_w = ((target_pw as f64) / scale).max(140.0);
-    let init_log_h = ((target_ph as f64) / scale).max(32.0);
+    let init_log_w = if is_strip {
+        18.0
+    } else {
+        ((target_pw as f64) / scale).max(140.0)
+    };
+    let init_log_h = if is_strip {
+        96.0
+    } else {
+        ((target_ph as f64) / scale).max(32.0)
+    };
     let ratio = ratio_override.unwrap_or_else(|| {
         ((card.w.max(1) as f64) / (card.h.max(1) as f64)).clamp(0.25, 4.0)
     });
@@ -1949,7 +1963,13 @@ fn spawn_pinned_card_window(
         ratio,
         nw,
         nh,
-        if is_capsule { "&collapsed=1" } else { "" }
+        if is_strip {
+            format!("&strip={}", card.dock_edge.as_deref().unwrap_or("right"))
+        } else if is_capsule {
+            "&collapsed=1".to_string()
+        } else {
+            String::new()
+        }
     );
 
     let win = tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::App(url.into()))
@@ -1994,6 +2014,7 @@ fn spawn_pinned_card_window(
     // Persist position & size changes directly from native window events (avoids Windows startDragging missed mouseup)
     let card_id = card.id;
     let db_evt = db.clone();
+    let app_evt = app.clone();
     win.on_window_event(move |event| match event {
         tauri::WindowEvent::Moved(pos) => {
             let _ = db_evt.update_pinned_card(
@@ -2004,11 +2025,58 @@ fn spawn_pinned_card_window(
                     ..Default::default()
                 },
             );
+            // Auto-dock capsule into sleek screen edge strip when dragged near left/right edge
+            if let Ok(Some(cur)) = db_evt.get_pinned_card(card_id) {
+                if cur.form == "capsule" {
+                    if let Some(work) = platform::get_cursor_monitor_work_area() {
+                        let sf = work.scale_factor.max(1.0);
+                        let cap_pw = ((cur.capsule_w as f64) * sf).round() as i32;
+                        let snap_px = (22.0 * sf).round() as i32;
+                        let edge = if pos.x <= work.x + snap_px {
+                            Some("left")
+                        } else if pos.x + cap_pw >= work.x + work.width - snap_px {
+                            Some("right")
+                        } else {
+                            None
+                        };
+                        if let Some(edge_str) = edge {
+                            let strip_w = (18.0 * sf).round() as i32;
+                            let strip_h = (96.0 * sf).round() as i32;
+                            let sx = if edge_str == "left" {
+                                work.x
+                            } else {
+                                work.x + work.width - strip_w
+                            };
+                            let sy = pos
+                                .y
+                                .clamp(work.y + 16, (work.y + work.height - strip_h - 16).max(work.y + 16));
+                            let _ = db_evt.update_pinned_card(
+                                card_id,
+                                models::PinnedCardPatch {
+                                    x: Some(sx),
+                                    y: Some(sy),
+                                    form: Some("strip".to_string()),
+                                    dock_edge: Some(edge_str.to_string()),
+                                    ..Default::default()
+                                },
+                            );
+                            let lbl = format!("pin_card_{card_id}");
+                            if let Some(w) = app_evt.get_webview_window(&lbl) {
+                                #[cfg(target_os = "windows")]
+                                if let Ok(hwnd) = w.hwnd() {
+                                    platform::set_window_bounds_fast(hwnd.0 as isize, sx, sy, strip_w, strip_h);
+                                }
+                                let _ = w.emit("pin-strip-changed", serde_json::json!({ "form": "strip", "edge": edge_str }));
+                            }
+                        }
+                    }
+                }
+            }
         }
         tauri::WindowEvent::Resized(sz) => {
             if sz.width >= 120 && sz.height >= 80 {
                 if let Ok(Some(cur)) = db_evt.get_pinned_card(card_id) {
-                    if cur.form != "capsule" {
+                    if cur.form == "card" {
                         let _ = db_evt.update_pinned_card(
                             card_id,
                             models::PinnedCardPatch {
@@ -2241,6 +2309,143 @@ fn show_all_pinned_cards(app: AppHandle, state: State<AppState>) -> Result<(), S
         } else {
             let _ = spawn_pinned_card_window(&app, state.db.clone(), &card, None, None);
         }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn open_new_card_window(
+    app: AppHandle,
+    pinboard_id: Option<i64>,
+) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window("newcard") {
+        let _ = existing.show();
+        let _ = existing.set_focus();
+        let _ = existing.emit("newcard-init", serde_json::json!({ "pinboardId": pinboard_id }));
+        return Ok(());
+    }
+
+    let url = if let Some(pid) = pinboard_id {
+        format!("index.html?view=newcard&pinboardId={pid}")
+    } else {
+        "index.html?view=newcard".to_string()
+    };
+
+    let win = tauri::WebviewWindowBuilder::new(&app, "newcard", tauri::WebviewUrl::App(url.into()))
+        .title("LikePaste · 新建卡片")
+        .inner_size(480.0, 460.0)
+        .resizable(true)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(false)
+        .visible(false)
+        .shadow(false)
+        .build()
+        .map_err(|e| format!("创建新建卡片窗口失败: {e}"))?;
+
+    if let Some(work) = platform::get_cursor_monitor_work_area() {
+        let sf = work.scale_factor.max(1.0);
+        let pw = (480.0 * sf).round() as i32;
+        let ph = (460.0 * sf).round() as i32;
+        let x = work.x + (work.width - pw) / 2;
+        let y = work.y + (work.height - ph) / 2;
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = win.hwnd() {
+            platform::set_window_bounds_atomic_z(hwnd.0 as isize, x, y, pw, ph, true);
+            platform::remove_window_border_artifacts(hwnd.0 as isize, true);
+        }
+    }
+    let _ = win.show();
+    let _ = win.set_focus();
+    Ok(())
+}
+
+#[tauri::command]
+fn dock_pinned_card_strip(
+    app: AppHandle,
+    state: State<AppState>,
+    card_id: i64,
+    edge: String,
+) -> Result<(), String> {
+    let edge_clean = if edge == "left" { "left" } else { "right" };
+    let work = platform::get_cursor_monitor_work_area().ok_or("无法获取屏幕区域")?;
+    let sf = work.scale_factor.max(1.0);
+    let strip_w = (18.0 * sf).round() as i32;
+    let strip_h = (96.0 * sf).round() as i32;
+    let label = format!("pin_card_{card_id}");
+    let cur_y = app
+        .get_webview_window(&label)
+        .and_then(|w| w.outer_position().ok())
+        .map(|p| p.y)
+        .unwrap_or(work.y + work.height / 2 - strip_h / 2);
+    let sx = if edge_clean == "left" {
+        work.x
+    } else {
+        work.x + work.width - strip_w
+    };
+    let sy = cur_y.clamp(work.y + 16, (work.y + work.height - strip_h - 16).max(work.y + 16));
+    let _ = state.db.update_pinned_card(
+        card_id,
+        models::PinnedCardPatch {
+            x: Some(sx),
+            y: Some(sy),
+            form: Some("strip".to_string()),
+            dock_edge: Some(edge_clean.to_string()),
+            ..Default::default()
+        },
+    );
+    if let Some(w) = app.get_webview_window(&label) {
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = w.hwnd() {
+            platform::set_window_bounds_fast(hwnd.0 as isize, sx, sy, strip_w, strip_h);
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn peek_pinned_strip(
+    app: AppHandle,
+    state: State<AppState>,
+    card_id: i64,
+    peeking: bool,
+) -> Result<(), String> {
+    let Some(card) = state.db.get_pinned_card(card_id)? else {
+        return Ok(());
+    };
+    if card.form != "strip" {
+        return Ok(());
+    }
+    let work = platform::get_cursor_monitor_work_area().ok_or("无法获取屏幕区域")?;
+    let sf = work.scale_factor.max(1.0);
+    let edge = card.dock_edge.as_deref().unwrap_or("right");
+    let label = format!("pin_card_{card_id}");
+    let Some(win) = app.get_webview_window(&label) else {
+        return Ok(());
+    };
+    let (w, h) = if peeking {
+        (
+            ((card.capsule_w.max(180) as f64) * sf).round() as i32,
+            ((card.capsule_h.max(38) as f64) * sf).round() as i32,
+        )
+    } else {
+        (
+            (18.0 * sf).round() as i32,
+            (96.0 * sf).round() as i32,
+        )
+    };
+    let x = if edge == "left" {
+        work.x + if peeking { 6 } else { 0 }
+    } else {
+        work.x + work.width - w - if peeking { 6 } else { 0 }
+    };
+    let y = card
+        .y
+        .clamp(work.y + 12, (work.y + work.height - h - 12).max(work.y + 12));
+    #[cfg(target_os = "windows")]
+    if let Ok(hwnd) = win.hwnd() {
+        platform::set_window_bounds_fast(hwnd.0 as isize, x, y, w, h);
     }
     Ok(())
 }
@@ -3275,6 +3480,30 @@ pub fn run() {
                 }
             });
 
+            // Fullscreen app watcher: auto-hide pinned desktop cards during games/fullscreen video, restore after
+            let app_fs = app.handle().clone();
+            std::thread::spawn(move || {
+                let mut hidden_for_fs: Vec<String> = Vec::new();
+                loop {
+                    std::thread::sleep(std::time::Duration::from_millis(1500));
+                    let is_fs = platform::is_foreground_fullscreen();
+                    if is_fs && hidden_for_fs.is_empty() {
+                        for (label, w) in app_fs.webview_windows() {
+                            if label.starts_with("pin_card_") && w.is_visible().unwrap_or(false) {
+                                let _ = w.hide();
+                                hidden_for_fs.push(label);
+                            }
+                        }
+                    } else if !is_fs && !hidden_for_fs.is_empty() {
+                        for label in hidden_for_fs.drain(..) {
+                            if let Some(w) = app_fs.get_webview_window(&label) {
+                                let _ = w.show();
+                            }
+                        }
+                    }
+                }
+            });
+
             // Restore persistent desktop pinned cards after startup settles
             let db_restore = db.clone();
             let app_restore = app.handle().clone();
@@ -3356,12 +3585,15 @@ pub fn run() {
             resize_image_quick_access_stack,
             start_native_file_drag,
             create_manual_item,
+            open_new_card_window,
             open_pin_card,
             open_pin_image_window,
             get_pinned_card,
             list_pinned_cards,
             update_pinned_card,
             close_pinned_card,
+            dock_pinned_card_strip,
+            peek_pinned_strip,
             show_all_pinned_cards,
             hide_all_pinned_cards,
             resize_pin_window,

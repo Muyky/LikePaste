@@ -26,8 +26,9 @@ import {
   Wand2,
 } from 'lucide-react';
 import { hasLatexMath } from './MarkdownView';
+import { translate } from '../lib/i18n';
 import { TEXT_TRANSFORM_OPTIONS, type TextTransformKind } from '../lib/textTransforms';
-import type { ClipboardItem, Pinboard } from '../types';
+import type { AppLanguage, ClipboardItem, Pinboard } from '../types';
 
 export type { TextTransformKind };
 
@@ -37,6 +38,7 @@ interface ContextMenuProps {
   item: ClipboardItem;
   pinboards: Pinboard[];
   inStack: boolean;
+  language?: AppLanguage;
   onClose: () => void;
   onPaste: (plainText: boolean) => void;
   onPasteTableMarkdown?: () => void;
@@ -70,6 +72,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   item,
   pinboards,
   inStack,
+  language = 'zh-CN',
   onClose,
   onPaste,
   onPasteTableMarkdown,
@@ -96,6 +99,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState<ExpandedSection>(null);
+  const t = (key: Parameters<typeof translate>[1]) => translate(language, key);
   const [pos, setPos] = useState<{ left: number; top: number }>({
     left: Math.max(8, Math.min(x, window.innerWidth - 232)),
     top: Math.max(6, Math.min(y, Math.max(6, window.innerHeight - 280))),
@@ -217,12 +221,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           ].join(' ')}
         >
           <Layers className="h-3.5 w-3.5" />
-          <span className="text-[9.5px]">{inStack ? '已入队' : '队列'}</span>
+          <span className="text-[9.5px]">{inStack ? t('ctx.inStack') : t('ctx.stack')}</span>
         </button>
 
         <button
           type="button"
-          title={isImage ? '编辑图片别名' : '编辑别名与内容'}
+          title={t('ctx.edit')}
           onClick={() => {
             onEdit();
             onClose();
@@ -230,13 +234,13 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           className="flex flex-col items-center justify-center gap-0.5 rounded-md py-1 text-slate-600 transition-colors hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/12 dark:hover:text-white"
         >
           <Pencil className="h-3.5 w-3.5" />
-          <span className="text-[9.5px]">编辑</span>
+          <span className="text-[9.5px]">{t('ctx.edit')}</span>
         </button>
 
         {isImage ? (
           <button
             type="button"
-            title="离线 OCR 提取图中文字"
+            title="OCR"
             onClick={() => {
               onRunOcr();
               onClose();
@@ -250,7 +254,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           <button
             type="button"
             disabled={isFiles}
-            title="生成二维码（手机扫码）"
+            title={t('ctx.qr')}
             onClick={() => {
               onShowQr();
               onClose();
@@ -258,12 +262,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             className="flex flex-col items-center justify-center gap-0.5 rounded-md py-1 text-slate-600 transition-colors hover:bg-white hover:text-blue-600 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-white/12"
           >
             <QrCode className="h-3.5 w-3.5" />
-            <span className="text-[9.5px]">二维码</span>
+            <span className="text-[9.5px]">{t('ctx.qr')}</span>
           </button>
         )}
       </div>
 
-      {/* Primary Actions */}
+      {/* Primary Paste Actions */}
       <button
         type="button"
         onClick={() => {
@@ -274,7 +278,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       >
         <span className="flex items-center gap-2">
           <ClipboardCopy className="h-3.5 w-3.5" />
-          立即粘贴
+          {t('ctx.paste')}
         </span>
         <span className="text-[10px] opacity-65">Enter</span>
       </button>
@@ -290,7 +294,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         >
           <span className="flex items-center gap-2">
             <FileText className="h-3.5 w-3.5 opacity-80" />
-            纯文本粘贴
+            {t('ctx.pastePlain')}
           </span>
           <span className="text-[10px] opacity-65">Shift+↵</span>
         </button>
@@ -306,7 +310,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-teal-600 transition-colors hover:bg-teal-500/12 dark:text-teal-400"
         >
           <Table2 className="h-3.5 w-3.5" />
-          表格转 Markdown 粘贴
+          Markdown Table
         </button>
       )}
 
@@ -320,36 +324,35 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-violet-600 transition-colors hover:bg-violet-500/12 dark:text-violet-400"
         >
           <Sigma className="h-3.5 w-3.5" />
-          公式转 Word 原生公式粘贴
+          Word MathML
         </button>
       )}
 
-      <button
-        type="button"
-        onClick={() => {
-          onQuickLook();
-          onClose();
-        }}
-        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
-      >
-        <span className="flex items-center gap-2">
-          <Eye className="h-3.5 w-3.5 opacity-75" />
-          独立大窗预览
-        </span>
-        <span className="text-[10px] opacity-55">Space</span>
-      </button>
-
-      <button
-        type="button"
-        onClick={() => {
-          onSendToScratchpad();
-          onClose();
-        }}
-        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-emerald-500/12 hover:text-emerald-600 dark:hover:text-emerald-400"
-      >
-        <NotebookPen className="h-3.5 w-3.5 opacity-75" />
-        摘录到收集箱笔记
-      </button>
+      {/* Compact 2-Column Row: Preview | Inbox */}
+      <div className="my-0.5 grid grid-cols-2 gap-1 px-0.5">
+        <button
+          type="button"
+          onClick={() => {
+            onQuickLook();
+            onClose();
+          }}
+          className="flex items-center justify-center gap-1 rounded-lg bg-slate-900/[0.04] px-2 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-900/10 dark:bg-white/[0.06] dark:text-slate-200 dark:hover:bg-white/14"
+        >
+          <Eye className="h-3 w-3 opacity-80" />
+          {t('ctx.preview')}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            onSendToScratchpad();
+            onClose();
+          }}
+          className="flex items-center justify-center gap-1 rounded-lg bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-600 transition-colors hover:bg-emerald-500 hover:text-white dark:text-emerald-400"
+        >
+          <NotebookPen className="h-3 w-3" />
+          {t('ctx.scratchpad')}
+        </button>
+      </div>
 
       {(onPinImage || onPinCapsule) && (
         <div className="my-0.5 grid grid-cols-2 gap-1 px-0.5">
@@ -363,7 +366,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               className="flex items-center justify-center gap-1 rounded-lg bg-blue-500/10 px-2 py-1 text-[11px] font-medium text-blue-600 transition-colors hover:bg-blue-500 hover:text-white dark:text-blue-400"
             >
               <Pin className="h-3 w-3" />
-              {isImage ? '贴图置顶' : '钉到桌面'}
+              {t('ctx.pinCard')}
             </button>
           )}
           {onPinCapsule && (
@@ -376,7 +379,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               className="flex items-center justify-center gap-1 rounded-lg bg-violet-500/10 px-2 py-1 text-[11px] font-medium text-violet-600 transition-colors hover:bg-violet-500 hover:text-white dark:text-violet-400"
             >
               <Minimize2 className="h-3 w-3" />
-              转为胶囊
+              {t('ctx.pinCapsule')}
             </button>
           )}
         </div>
@@ -392,7 +395,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-fuchsia-600 transition-colors hover:bg-fuchsia-500/12 dark:text-fuchsia-400"
         >
           <Wand2 className="h-3.5 w-3.5" />
-          编辑图片（标注 / 打码 / 套壳）
+          {t('ctx.editImage')}
         </button>
       )}
 
@@ -406,7 +409,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-indigo-600 transition-colors hover:bg-indigo-500/12 dark:text-indigo-400"
         >
           <Sparkles className="h-3.5 w-3.5" />
-          查找相似图片
+          {t('ctx.similarImages')}
         </button>
       )}
 
@@ -420,7 +423,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-blue-600 transition-colors hover:bg-blue-500/12 dark:text-blue-400"
         >
           <ExternalLink className="h-3.5 w-3.5" />
-          在浏览器中打开
+          {t('ctx.openLink')}
         </button>
       )}
 
@@ -434,7 +437,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-amber-600 transition-colors hover:bg-amber-500/12 dark:text-amber-400"
         >
           <FolderOpen className="h-3.5 w-3.5" />
-          在资源管理器中定位
+          {t('ctx.revealFile')}
         </button>
       )}
 
@@ -450,7 +453,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           >
             <span className="flex items-center gap-2">
               <Pin className="h-3.5 w-3.5 opacity-75" />
-              归类到看板
+              {t('ctx.pinboard')}
               {item.pinboardIds.length > 0 && (
                 <span className="rounded bg-blue-500/15 px-1 text-[9.5px] font-semibold text-blue-500">
                   {item.pinboardIds.length}
@@ -502,7 +505,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           >
             <span className="flex items-center gap-2">
               <Sparkles className="h-3.5 w-3.5 opacity-75" />
-              文本转换并粘贴
+              {t('ctx.textTransform')}
             </span>
             <ChevronRight
               className={`h-3.5 w-3.5 opacity-55 transition-transform ${
@@ -539,7 +542,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         >
           <span className="flex items-center gap-2">
             <Shield className="h-3.5 w-3.5 opacity-75" />
-            隐私与屏蔽
+            {language.startsWith('en') ? 'Privacy & Ignore' : '隐私与屏蔽'}
           </span>
           <ChevronRight
             className={`h-3.5 w-3.5 opacity-55 transition-transform ${
@@ -587,7 +590,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       >
         <span className="flex items-center gap-2">
           <Trash2 className="h-3.5 w-3.5" />
-          删除记录
+          {t('ctx.delete')}
         </span>
         <span className="text-[10px] opacity-65">Del</span>
       </button>

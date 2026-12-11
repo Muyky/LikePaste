@@ -34,7 +34,6 @@ import {
   assignItemToPinboard,
   assignItemsToPinboardBatch,
   clearUnpinned,
-  createManualItem,
   createPinboard,
   deleteItem,
   deleteItemsBatch,
@@ -49,6 +48,7 @@ import {
   listPinboards,
   openExternalUrl,
   openImageStudio,
+  openNewCardWindow,
   openPinCard,
   openQuickLook,
   openSettings,
@@ -270,13 +270,6 @@ export function App() {
     alias: string;
     textContent: string;
     isImage: boolean;
-  } | null>(null);
-  const [newCardModal, setNewCardModal] = useState<{
-    contentType: 'text' | 'code' | 'link' | 'color';
-    title: string;
-    textContent: string;
-    pinboardId: number | null;
-    pinToDesktop: boolean;
   } | null>(null);
 
   // Paste Stack (FIFO queue storing full ClipboardItems so cross-tab/search pasting always works)
@@ -1479,15 +1472,17 @@ export function App() {
         }
       }
 
+      // Window-local Ctrl+F: immediately focus search input (never global, zero conflict with other apps)
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        return;
+      }
+
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n' && !inInput) {
         e.preventDefault();
-        setNewCardModal({
-          contentType: 'text',
-          title: '',
-          textContent: '',
-          pinboardId: activePinboardId,
-          pinToDesktop: false,
-        });
+        void openNewCardWindow(activePinboardId);
         return;
       }
 
@@ -1650,7 +1645,7 @@ export function App() {
           setQuery(e.target.value);
           setSelectedIndex(0);
         }}
-        placeholder="直接输入即搜索..."
+        placeholder={t('app.searchPlaceholder')}
         className={[
           'h-8 rounded-xl border border-slate-900/8 bg-white/75 pr-7 pl-8 text-xs text-slate-800 placeholder-slate-400 transition-all outline-none focus:border-blue-500/60 focus:bg-white dark:border-white/10 dark:bg-white/[0.07] dark:text-slate-100 dark:placeholder-slate-500 dark:focus:bg-white/[0.12]',
           fullWidth ? 'w-full' : 'w-40 focus:w-52',
@@ -2046,34 +2041,10 @@ export function App() {
     [settings.language]
   );
 
-  const handleCreateManualCard = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newCardModal || !newCardModal.textContent.trim()) return;
-    try {
-      const created = await createManualItem(
-        newCardModal.contentType,
-        newCardModal.title.trim() || null,
-        newCardModal.textContent,
-        newCardModal.pinboardId
-      );
-      const shouldPin = newCardModal.pinToDesktop;
-      setNewCardModal(null);
-      await refreshData();
-      if (shouldPin) {
-        await openPinCard(created.id, false);
-        showToast('已创建卡片并钉到桌面');
-      } else {
-        showToast('已创建自定义卡片');
-      }
-    } catch (err) {
-      showToast(String(err));
-    }
-  };
-
   const handlePinItemToDesktop = async (itemId: number, asCapsule: boolean) => {
     try {
       await openPinCard(itemId, asCapsule);
-      showToast(asCapsule ? '已钉为桌面胶囊' : '已钉到桌面（重启自动恢复）');
+      showToast(asCapsule ? t('ctx.pinCapsule') : t('ctx.pinCard'));
     } catch (err) {
       showToast(String(err));
     }
@@ -2084,15 +2055,7 @@ export function App() {
       <button
         type="button"
         title={t('app.newCard')}
-        onClick={() =>
-          setNewCardModal({
-            contentType: 'text',
-            title: '',
-            textContent: '',
-            pinboardId: activePinboardId,
-            pinToDesktop: false,
-          })
-        }
+        onClick={() => void openNewCardWindow(activePinboardId)}
         className="flex h-8 w-8 items-center justify-center rounded-xl text-blue-600 transition-colors hover:bg-blue-500/12 dark:text-blue-400 dark:hover:bg-blue-500/18"
       >
         <Plus className="h-4 w-4" />
@@ -3067,161 +3030,6 @@ export function App() {
         </div>
       )}
 
-      {/* Custom New Card Modal (Ctrl+N: Markdown / Text / Code / Link / Color) */}
-      {newCardModal && (
-        <div
-          onClick={() => setNewCardModal(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
-        >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={(e) => void handleCreateManualCard(e)}
-            className="w-full max-w-md space-y-3 rounded-2xl border border-slate-900/12 bg-white p-4 shadow-2xl dark:border-white/14 dark:bg-zinc-900"
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-white">
-                <Plus className="h-4 w-4 text-blue-500" />
-                {t('newCard.title')}
-              </div>
-              <button
-                type="button"
-                onClick={() => setNewCardModal(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-900/6 dark:hover:bg-white/10"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            {/* Type Selector */}
-            <div className="grid grid-cols-4 gap-1 rounded-xl bg-slate-900/[0.05] p-1 text-[11px] dark:bg-white/[0.06]">
-              {(
-                [
-                  { id: 'text', label: 'Markdown / 笔记' },
-                  { id: 'code', label: '代码' },
-                  { id: 'link', label: '链接' },
-                  { id: 'color', label: '颜色' },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setNewCardModal({ ...newCardModal, contentType: opt.id })}
-                  className={[
-                    'rounded-lg py-1 font-medium transition-colors',
-                    newCardModal.contentType === opt.id
-                      ? 'bg-white text-blue-600 shadow-xs dark:bg-zinc-800 dark:text-blue-400'
-                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400',
-                  ].join(' ')}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-
-            <input
-              type="text"
-              autoFocus
-              value={newCardModal.title}
-              onChange={(e) => setNewCardModal({ ...newCardModal, title: e.target.value })}
-              placeholder={t('newCard.cardTitlePlaceholder')}
-              className="w-full rounded-xl border border-slate-900/12 bg-slate-900/[0.03] px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-blue-500 dark:border-white/12 dark:bg-white/[0.05] dark:text-slate-100"
-            />
-
-            {/* Quick Markdown / Formula Snippets */}
-            {newCardModal.contentType === 'text' && (
-              <div className="flex flex-wrap items-center gap-1 text-[10.5px]">
-                {[
-                  { label: '+ 待办清单', snippet: '- [ ] 待办事项 1\n- [ ] 待办事项 2\n' },
-                  { label: '+ 标题', snippet: '## 主题标题\n' },
-                  { label: '+ 代码块', snippet: '```ts\n// code\n```\n' },
-                  { label: '+ 公式', snippet: '$$E = mc^2$$\n' },
-                ].map((tpl) => (
-                  <button
-                    key={tpl.label}
-                    type="button"
-                    onClick={() =>
-                      setNewCardModal({
-                        ...newCardModal,
-                        textContent: `${newCardModal.textContent}${newCardModal.textContent && !newCardModal.textContent.endsWith('\n') ? '\n' : ''}${tpl.snippet}`,
-                      })
-                    }
-                    className="rounded-lg bg-slate-900/[0.05] px-2 py-0.5 font-medium text-slate-600 hover:bg-blue-500/12 hover:text-blue-600 dark:bg-white/[0.07] dark:text-slate-300 dark:hover:text-blue-400"
-                  >
-                    {tpl.label}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <textarea
-              rows={5}
-              required
-              value={newCardModal.textContent}
-              onChange={(e) => setNewCardModal({ ...newCardModal, textContent: e.target.value })}
-              placeholder={
-                newCardModal.contentType === 'color'
-                  ? '#3B82F6'
-                  : newCardModal.contentType === 'link'
-                    ? 'https://example.com'
-                    : t('newCard.contentPlaceholder')
-              }
-              className="w-full resize-none rounded-xl border border-slate-900/12 bg-slate-900/[0.03] p-2.5 font-mono text-xs leading-relaxed text-slate-800 outline-none focus:border-blue-500 dark:border-white/12 dark:bg-white/[0.05] dark:text-slate-100"
-            />
-
-            <div className="flex items-center justify-between gap-2 text-[11px]">
-              <label className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-                <span>{t('newCard.pinboard')}:</span>
-                <select
-                  value={newCardModal.pinboardId ?? ''}
-                  onChange={(e) =>
-                    setNewCardModal({
-                      ...newCardModal,
-                      pinboardId: e.target.value ? Number(e.target.value) : null,
-                    })
-                  }
-                  className="rounded-lg border border-slate-900/12 bg-white px-2 py-1 text-[11px] outline-none dark:border-white/12 dark:bg-zinc-800"
-                >
-                  <option value="">{t('newCard.pinboardNone')}</option>
-                  {pinboards.map((pb) => (
-                    <option key={pb.id} value={pb.id}>
-                      {pb.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="flex cursor-pointer items-center gap-1.5 text-slate-600 dark:text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={newCardModal.pinToDesktop}
-                  onChange={(e) =>
-                    setNewCardModal({ ...newCardModal, pinToDesktop: e.target.checked })
-                  }
-                  className="accent-blue-500"
-                />
-                {t('newCard.pinAfterCreate')}
-              </label>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setNewCardModal(null)}
-                className="rounded-lg px-3 py-1.5 text-[11px] text-slate-500 hover:bg-slate-900/6 dark:hover:bg-white/10"
-              >
-                {t('newCard.cancel')}
-              </button>
-              <button
-                type="submit"
-                className="rounded-lg bg-blue-500 px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-600"
-              >
-                {t('newCard.create')}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
       {/* Right-click Context Menu */}
       {contextMenu && (
         <ContextMenu
@@ -3230,6 +3038,7 @@ export function App() {
           item={contextMenu.item}
           pinboards={pinboards}
           inStack={stackIds.includes(contextMenu.item.id)}
+          language={settings.language}
           onClose={() => setContextMenu(null)}
           onPaste={(plain) => void handlePaste(contextMenu.item, plain, true)}
           onPasteTableMarkdown={async () => {

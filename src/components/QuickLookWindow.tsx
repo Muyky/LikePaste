@@ -44,6 +44,7 @@ import {
   setCachedOcrLayout,
 } from './LiveTextImage';
 import { looksLikeMarkdown, MarkdownView } from './MarkdownView';
+import { translate } from '../lib/i18n';
 import { QrCodeModal } from './QrCodeModal';
 import {
   CodePreview,
@@ -143,6 +144,7 @@ function formatOcrSmartMerged(layout: OcrLayout | null, fallback: string): strin
 export const QuickLookWindow: React.FC = () => {
   const [item, setItem] = useState<ClipboardItem | null>(null);
   const [theme, setTheme] = useState<ThemeMode>('dark');
+  const [language, setLanguage] = useState<'zh-CN' | 'en-US'>('zh-CN');
   const [noviceMode, setNoviceMode] = useState<boolean>(true);
   const [mdMode, setMdMode] = useState(false);
   const [textEditMode, setTextEditMode] = useState(false);
@@ -444,6 +446,7 @@ export const QuickLookWindow: React.FC = () => {
   useEffect(() => {
     void getSettings().then((s) => {
       setTheme(s.theme);
+      setLanguage(s.language === 'en-US' ? 'en-US' : 'zh-CN');
       setNoviceMode(s.noviceMode !== false);
     });
     void getQuickLookItem().then(setItem);
@@ -759,7 +762,7 @@ export const QuickLookWindow: React.FC = () => {
                 ].join(' ')}
               >
                 <Pencil className="h-3.5 w-3.5" />
-                {noviceMode && (textEditMode ? '完成' : '编辑')}
+                {noviceMode && translate(language, textEditMode ? 'ql.done' : 'ql.edit')}
               </button>
             </>
           )}
@@ -789,7 +792,7 @@ export const QuickLookWindow: React.FC = () => {
             className="flex items-center gap-1 rounded-lg bg-blue-500/10 px-2 py-1 text-[11px] font-medium text-blue-600 transition-colors hover:bg-blue-500/20 dark:text-blue-400"
           >
             <Pin className="h-3.5 w-3.5" />
-            {noviceMode && (isImage ? '贴图' : '钉桌面')}
+            {noviceMode && translate(language, isImage ? 'ql.pinImage' : 'ql.pin')}
           </button>
           {isImage && (
             <>
@@ -896,7 +899,7 @@ export const QuickLookWindow: React.FC = () => {
             className="flex items-center gap-1 rounded-lg bg-blue-500 px-2.5 py-1 text-[11px] font-semibold text-white shadow-xs transition-colors hover:bg-blue-600"
           >
             <ClipboardCopy className="h-3.5 w-3.5" />
-            {noviceMode && '粘贴'}
+            {noviceMode && translate(language, 'ql.paste')}
           </button>
 
           <button

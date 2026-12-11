@@ -59,7 +59,35 @@ export type I18nKey =
   | 'pin.nativeSize'
   | 'pin.renameCapsule'
   | 'ctx.pinCard'
-  | 'ctx.pinCapsule';
+  | 'ctx.pinCapsule'
+  | 'ctx.paste'
+  | 'ctx.pastePlain'
+  | 'ctx.copyOnly'
+  | 'ctx.preview'
+  | 'ctx.star'
+  | 'ctx.unstar'
+  | 'ctx.stack'
+  | 'ctx.inStack'
+  | 'ctx.edit'
+  | 'ctx.qr'
+  | 'ctx.scratchpad'
+  | 'ctx.editImage'
+  | 'ctx.similarImages'
+  | 'ctx.openLink'
+  | 'ctx.revealFile'
+  | 'ctx.textTransform'
+  | 'ctx.pinboard'
+  | 'ctx.sensitive'
+  | 'ctx.unmask'
+  | 'ctx.ignoreApp'
+  | 'ctx.delete'
+  | 'ql.pin'
+  | 'ql.pinImage'
+  | 'ql.edit'
+  | 'ql.done'
+  | 'ql.extract'
+  | 'ql.plain'
+  | 'ql.paste';
 
 const ZH_CN: Record<I18nKey, string> = {
   'app.history': '剪贴板历史',
@@ -119,8 +147,36 @@ const ZH_CN: Record<I18nKey, string> = {
   'pin.liveText': '选字模式',
   'pin.nativeSize': '100% 原图大小',
   'pin.renameCapsule': '重命名胶囊',
-  'ctx.pinCard': '钉到桌面（持久便签）',
-  'ctx.pinCapsule': '钉为桌面胶囊',
+  'ctx.pinCard': '钉到桌面',
+  'ctx.pinCapsule': '转为胶囊',
+  'ctx.paste': '立即粘贴',
+  'ctx.pastePlain': '纯文本粘贴',
+  'ctx.copyOnly': '仅复制',
+  'ctx.preview': '预览',
+  'ctx.star': '置顶',
+  'ctx.unstar': '已置顶',
+  'ctx.stack': '队列',
+  'ctx.inStack': '已入队',
+  'ctx.edit': '编辑',
+  'ctx.qr': '二维码',
+  'ctx.scratchpad': '摘录到收集箱',
+  'ctx.editImage': '编辑图片',
+  'ctx.similarImages': '查找相似图片',
+  'ctx.openLink': '浏览器打开',
+  'ctx.revealFile': '定位文件',
+  'ctx.textTransform': '文本转换粘贴',
+  'ctx.pinboard': '归类到看板',
+  'ctx.sensitive': '设为敏感脱敏',
+  'ctx.unmask': '取消敏感脱敏',
+  'ctx.ignoreApp': '忽略来源应用',
+  'ctx.delete': '删除',
+  'ql.pin': '钉桌面',
+  'ql.pinImage': '贴图',
+  'ql.edit': '编辑',
+  'ql.done': '完成',
+  'ql.extract': '提字',
+  'ql.plain': '纯文本',
+  'ql.paste': '粘贴',
 };
 
 const EN_US: Record<I18nKey, string> = {
@@ -181,8 +237,36 @@ const EN_US: Record<I18nKey, string> = {
   'pin.liveText': 'Live Text',
   'pin.nativeSize': '100% Native Size',
   'pin.renameCapsule': 'Rename Capsule',
-  'ctx.pinCard': 'Pin to Desktop (Sticky Card)',
-  'ctx.pinCapsule': 'Pin as Desktop Capsule',
+  'ctx.pinCard': 'Pin to Desktop',
+  'ctx.pinCapsule': 'To Capsule',
+  'ctx.paste': 'Paste Now',
+  'ctx.pastePlain': 'Paste Plain Text',
+  'ctx.copyOnly': 'Copy Only',
+  'ctx.preview': 'Preview',
+  'ctx.star': 'Star',
+  'ctx.unstar': 'Starred',
+  'ctx.stack': 'Stack',
+  'ctx.inStack': 'Queued',
+  'ctx.edit': 'Edit',
+  'ctx.qr': 'QR',
+  'ctx.scratchpad': 'Add to Inbox',
+  'ctx.editImage': 'Edit Image',
+  'ctx.similarImages': 'Find Similar Images',
+  'ctx.openLink': 'Open in Browser',
+  'ctx.revealFile': 'Reveal in Explorer',
+  'ctx.textTransform': 'Transform & Paste',
+  'ctx.pinboard': 'Move to Pinboard',
+  'ctx.sensitive': 'Mark Sensitive',
+  'ctx.unmask': 'Unmark Sensitive',
+  'ctx.ignoreApp': 'Ignore Source App',
+  'ctx.delete': 'Delete',
+  'ql.pin': 'Pin',
+  'ql.pinImage': 'Pin',
+  'ql.edit': 'Edit',
+  'ql.done': 'Done',
+  'ql.extract': 'Extract',
+  'ql.plain': 'Plain',
+  'ql.paste': 'Paste',
 };
 
 export function translate(lang: AppLanguage | string | undefined, key: I18nKey): string {

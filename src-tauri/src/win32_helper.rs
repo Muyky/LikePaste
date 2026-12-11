@@ -713,6 +713,54 @@ pub mod platform {
         }
     }
 
+    /// Returns true if a third-party foreground window covers its entire monitor (games, fullscreen video, PPT slideshow).
+    pub fn is_foreground_fullscreen() -> bool {
+        unsafe {
+            use windows::Win32::Foundation::RECT;
+            use windows::Win32::Graphics::Gdi::{
+                GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+            };
+            use windows::Win32::UI::WindowsAndMessaging::{
+                GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
+            };
+            let hwnd = GetForegroundWindow();
+            if hwnd.0.is_null() {
+                return false;
+            }
+            let mut pid: u32 = 0;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid == 0 || pid == std::process::id() {
+                return false;
+            }
+            let mut cls_buf = [0u16; 64];
+            let cls_len = GetClassNameW(hwnd, &mut cls_buf) as usize;
+            let cls = String::from_utf16_lossy(&cls_buf[..cls_len]);
+            if matches!(
+                cls.as_str(),
+                "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+            ) {
+                return false;
+            }
+            let mut wr = RECT::default();
+            if GetWindowRect(hwnd, &mut wr).is_err() {
+                return false;
+            }
+            let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            let mut mi = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if !GetMonitorInfoW(mon, &mut mi).as_bool() {
+                return false;
+            }
+            let mr = mi.rcMonitor;
+            wr.left <= mr.left + 2
+                && wr.top <= mr.top + 2
+                && wr.right >= mr.right - 2
+                && wr.bottom >= mr.bottom - 2
+        }
+    }
+
     /// Starts a native Windows OLE/Shell file drag-and-drop (CF_HDROP) so the user can drag
     /// a clipboard image directly into WeChat, Word, PowerPoint, browsers, or Explorer.
     pub fn start_native_file_drag(file_path: &Path) -> Result<(), String> {
@@ -1419,6 +1467,7 @@ pub mod platform {
     pub fn set_window_bounds_atomic_z(_hwnd_raw: isize, _x: i32, _y: i32, _w: i32, _h: i32, _topmost: bool) {}
     pub fn set_window_bounds_atomic(_hwnd_raw: isize, _x: i32, _y: i32, _w: i32, _h: i32) {}
     pub fn set_window_bounds_fast(_hwnd_raw: isize, _x: i32, _y: i32, _w: i32, _h: i32) {}
+    pub fn is_foreground_fullscreen() -> bool { false }
     pub fn start_native_file_drag(_file_path: &Path) -> Result<(), String> { Ok(()) }
     pub fn get_cursor_monitor_work_area() -> Option<MonitorRect> { None }
     pub fn is_clipboard_private() -> bool { false }

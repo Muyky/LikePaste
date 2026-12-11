@@ -1096,6 +1096,24 @@ export async function showAllPinnedCards(): Promise<void> {
   }
 }
 
+export async function openNewCardWindow(pinboardId: number | null = null): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('open_new_card_window', { pinboardId });
+  }
+}
+
+export async function dockPinnedCardStrip(cardId: number, edge: 'left' | 'right'): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('dock_pinned_card_strip', { cardId, edge });
+  }
+}
+
+export async function peekPinnedStrip(cardId: number, peeking: boolean): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('peek_pinned_strip', { cardId, peeking });
+  }
+}
+
 export async function hideAllPinnedCards(): Promise<void> {
   if (isTauriRuntime()) {
     return invoke('hide_all_pinned_cards');
