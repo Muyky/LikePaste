@@ -131,6 +131,8 @@ pub struct AppSettings {
     pub popover_width: u32,
     pub popover_height: u32,
     pub card_width: u32,
+    #[serde(default)]
+    pub card_width_locked: bool,
     pub quick_look_width: u32,
     pub quick_look_height: u32,
     pub max_history: usize,
@@ -140,6 +142,8 @@ pub struct AppSettings {
     pub image_quick_access_enabled: bool,
     pub image_quick_access_position: String,
     pub image_quick_access_duration_ms: u32,
+    #[serde(default)]
+    pub image_save_dir: String,
     pub novice_mode: bool,
     pub ocr_enabled: bool,
     pub sensitive_protect_enabled: bool,
@@ -181,6 +185,7 @@ impl Default for AppSettings {
             popover_width: 340,
             popover_height: 420,
             card_width: 252,
+            card_width_locked: false,
             quick_look_width: 760,
             quick_look_height: 520,
             max_history: 500,
@@ -190,6 +195,7 @@ impl Default for AppSettings {
             image_quick_access_enabled: true,
             image_quick_access_position: "bottom-right".to_string(),
             image_quick_access_duration_ms: 5000,
+            image_save_dir: String::new(),
             novice_mode: true,
             ocr_enabled: true,
             sensitive_protect_enabled: true,
@@ -307,6 +313,19 @@ pub struct StorageInfo {
     pub db_size_bytes: u64,
     pub images_size_bytes: u64,
     pub image_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileEntryInfo {
+    pub path: String,
+    pub name: String,
+    pub ext: String,
+    pub exists: bool,
+    pub is_dir: bool,
+    pub size_bytes: u64,
+    pub modified_ms: Option<i64>,
+    pub text_preview: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

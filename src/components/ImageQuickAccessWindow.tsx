@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Download, Eye, Pin, X } from 'lucide-react';
+import { Check, Download, Eye, Minimize2, Pin, Trash2, X } from 'lucide-react';
 import {
+  deleteItem,
   getSettings,
   hideImageQuickAccess,
   openPinImageWindow,
@@ -29,8 +30,8 @@ function computeCardDisplaySize(imgW: number, imgH: number): { w: number; h: num
   if (!imgW || !imgH) return { w: 240, h: 152 };
   const maxW = 300;
   const maxH = 240;
-  const minW = 156;
-  const minH = 108;
+  const minW = 188;
+  const minH = 112;
   const fit = Math.min(maxW / imgW, maxH / imgH, 1);
   let w = imgW * fit;
   let h = imgH * fit;
@@ -49,16 +50,20 @@ interface QuickAccessCardProps {
   card: StackCard;
   onDismiss: (uid: string) => void;
   onPin: (card: StackCard) => void;
+  onCapsule: (card: StackCard) => void;
   onPreview: (card: StackCard) => void;
   onSave: (card: StackCard) => void;
+  onDelete: (card: StackCard) => void;
 }
 
 const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
   card,
   onDismiss,
   onPin,
+  onCapsule,
   onPreview,
   onSave,
+  onDelete,
 }) => {
   const [hovered, setHovered] = useState(false);
   const [draining, setDraining] = useState(false);
@@ -233,15 +238,15 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
         </div>
       )}
 
-      {/* Sleek Frosted Glass Floating Dock: Preview / Pin / Save */}
+      {/* Sleek Frosted Glass Floating Dock: Preview / Pin / Capsule | Save / Delete */}
       <div className="pointer-events-none absolute right-2 bottom-2.5 left-2 flex justify-center">
-        <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-white/16 bg-zinc-900/72 px-1.5 py-1 shadow-[0_8px_24px_rgba(0,0,0,0.48)] ring-1 ring-inset ring-white/10 backdrop-blur-2xl transition-all duration-200 group-hover:border-white/25 group-hover:bg-zinc-900/86">
+        <div className="pointer-events-auto flex items-center gap-0.5 rounded-full border border-white/16 bg-zinc-900/76 px-1.5 py-1 shadow-[0_8px_24px_rgba(0,0,0,0.48)] ring-1 ring-inset ring-white/10 backdrop-blur-2xl transition-all duration-200 group-hover:border-white/25 group-hover:bg-zinc-900/90">
           <button
             type="button"
             onClick={() => onPreview(card)}
             title="预览与编辑 (Space)"
             aria-label="预览"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-white/85 transition-all hover:scale-105 hover:bg-white/18 hover:text-white"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-white/85 transition-all hover:scale-105 hover:bg-white/16 hover:text-white"
           >
             <Eye className="h-3.5 w-3.5" />
           </button>
@@ -256,12 +261,31 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => onCapsule(card)}
+            title="直接转化为悬浮胶囊"
+            aria-label="悬浮胶囊"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-violet-400 transition-all hover:scale-105 hover:bg-violet-500/20 hover:text-violet-300"
+          >
+            <Minimize2 className="h-3.5 w-3.5" />
+          </button>
+          <span className="mx-0.5 h-3.5 w-px bg-white/16" />
+          <button
+            type="button"
             onClick={() => onSave(card)}
-            title="另存为 PNG 到桌面"
-            aria-label="保存 PNG"
+            title="静默保存图片到指定目录（默认桌面）"
+            aria-label="保存图片"
             className="flex h-7 w-7 items-center justify-center rounded-full text-emerald-400 transition-all hover:scale-105 hover:bg-emerald-500/20 hover:text-emerald-300"
           >
             <Download className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onDelete(card)}
+            title="删除此图片记录"
+            aria-label="删除图片"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-rose-400 transition-all hover:scale-105 hover:bg-rose-500/20 hover:text-rose-300"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
@@ -344,7 +368,23 @@ export const ImageQuickAccessWindow: React.FC = () => {
   const handlePin = useCallback(
     (card: StackCard) => {
       handleDismiss(card.uid, true);
-      void openPinImageWindow(card.itemId);
+      void openPinImageWindow(card.itemId, false);
+    },
+    [handleDismiss]
+  );
+
+  const handleCapsule = useCallback(
+    (card: StackCard) => {
+      handleDismiss(card.uid, true);
+      void openPinImageWindow(card.itemId, true);
+    },
+    [handleDismiss]
+  );
+
+  const handleDelete = useCallback(
+    (card: StackCard) => {
+      handleDismiss(card.uid, true);
+      void deleteItem(card.itemId).catch(() => {});
     },
     [handleDismiss]
   );
@@ -379,7 +419,7 @@ export const ImageQuickAccessWindow: React.FC = () => {
     void saveItemImageToDesktop(card.itemId)
       .then(() => {
         setCards((prev) =>
-          prev.map((c) => (c.uid === card.uid ? { ...c, statusMsg: '已保存到桌面' } : c))
+          prev.map((c) => (c.uid === card.uid ? { ...c, statusMsg: '已保存图片' } : c))
         );
         window.setTimeout(() => {
           setCards((prev) =>
@@ -400,8 +440,10 @@ export const ImageQuickAccessWindow: React.FC = () => {
           card={card}
           onDismiss={handleDismiss}
           onPin={handlePin}
+          onCapsule={handleCapsule}
           onPreview={handlePreview}
           onSave={handleSave}
+          onDelete={handleDelete}
         />
       ))}
     </div>

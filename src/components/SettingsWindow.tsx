@@ -105,16 +105,6 @@ const SIZE_PRESETS = [
     quickLookWidth: 760,
     quickLookHeight: 520,
   },
-  {
-    id: 'large',
-    label: '宽大高分',
-    desc: '高 420 · 卡片 300',
-    shelfHeight: 420,
-    shelfWidthPercent: 88,
-    cardWidth: 300,
-    quickLookWidth: 920,
-    quickLookHeight: 640,
-  },
 ] as const;
 
 const DEFAULT_SHORTCUTS = {
@@ -810,6 +800,62 @@ export const SettingsWindow: React.FC = () => {
                       {((draft.imageQuickAccessDurationMs || 5000) / 1000).toFixed(1)}s
                     </span>
                   </div>
+
+                  {/* Custom Silent Image Save Directory */}
+                  <div className="space-y-1 rounded-xl bg-slate-900/[0.03] px-2.5 py-2 dark:bg-white/[0.04]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                        静默保存目录（保存时不自动弹出文件夹）
+                      </span>
+                      {draft.imageSaveDir.trim() && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void persist(
+                              { ...draft, imageSaveDir: '' },
+                              '已恢复默认保存到桌面'
+                            )
+                          }
+                          className="text-[10.5px] text-blue-500 hover:underline"
+                        >
+                          恢复默认桌面
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={draft.imageSaveDir}
+                        onChange={(e) =>
+                          setDraft((prev) => ({ ...prev, imageSaveDir: e.target.value }))
+                        }
+                        onBlur={() =>
+                          void persist(
+                            draft,
+                            draft.imageSaveDir.trim()
+                              ? '已更新图片保存目录'
+                              : '已设为默认保存到桌面'
+                          )
+                        }
+                        placeholder="留空默认保存到桌面，如 D:\Pictures\LikePaste"
+                        className="h-7 flex-1 rounded-lg border border-slate-900/12 bg-white px-2 font-mono text-[11px] text-slate-700 outline-none focus:border-blue-500 dark:border-white/12 dark:bg-zinc-800 dark:text-slate-200"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void persist(
+                            draft,
+                            draft.imageSaveDir.trim()
+                              ? '已保存自定义目录'
+                              : '已设为默认桌面'
+                          )
+                        }
+                        className="h-7 shrink-0 rounded-lg bg-slate-900/8 px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-900/14 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/16"
+                      >
+                        应用
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
@@ -1054,11 +1100,11 @@ export const SettingsWindow: React.FC = () => {
               <div className="font-semibold text-slate-600 dark:text-slate-300">
                 一键尺寸预设
               </div>
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
                 {SIZE_PRESETS.map((p) => {
                   const active =
                     draft.shelfHeight === p.shelfHeight &&
-                    draft.cardWidth === p.cardWidth &&
+                    (draft.cardWidthLocked || draft.cardWidth === p.cardWidth) &&
                     draft.shelfWidthPercent === p.shelfWidthPercent;
                   return (
                     <button
@@ -1070,7 +1116,7 @@ export const SettingsWindow: React.FC = () => {
                             ...draft,
                             shelfHeight: p.shelfHeight,
                             shelfWidthPercent: p.shelfWidthPercent,
-                            cardWidth: p.cardWidth,
+                            cardWidth: draft.cardWidthLocked ? draft.cardWidth : p.cardWidth,
                             quickLookWidth: p.quickLookWidth,
                             quickLookHeight: p.quickLookHeight,
                           },
@@ -1141,8 +1187,8 @@ export const SettingsWindow: React.FC = () => {
                 {
                   key: 'cardWidth' as const,
                   label: '横向单张卡片宽度',
-                  min: 200,
-                  max: 360,
+                  min: 180,
+                  max: 420,
                   step: 4,
                   unit: 'px',
                 },
@@ -1162,32 +1208,60 @@ export const SettingsWindow: React.FC = () => {
                   step: 20,
                   unit: 'px',
                 },
-              ].map((s) => (
-                <div key={s.key} className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-medium text-slate-700 dark:text-slate-200">
-                      {s.label}
-                    </span>
-                    <span className="rounded-md bg-slate-900/6 px-2 py-0.5 font-mono text-[11px] font-semibold text-blue-600 dark:bg-white/10 dark:text-blue-400">
-                      {draft[s.key]} {s.unit}
-                    </span>
+              ].map((s) => {
+                const isCardWidth = s.key === 'cardWidth';
+                const locked = isCardWidth && Boolean(draft.cardWidthLocked);
+                return (
+                  <div key={s.key} className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-slate-700 dark:text-slate-200">
+                        {s.label}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {isCardWidth && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void persist(
+                                { ...draft, cardWidthLocked: !draft.cardWidthLocked },
+                                !draft.cardWidthLocked ? '已锁定卡片宽度' : '已解锁卡片宽度'
+                              )
+                            }
+                            title={locked ? '点击解锁卡片宽度' : '点击锁定当前卡片宽度'}
+                            className={[
+                              'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium transition-colors',
+                              locked
+                                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                : 'bg-slate-900/5 text-slate-500 hover:bg-slate-900/10 dark:bg-white/8 dark:text-slate-400',
+                            ].join(' ')}
+                          >
+                            <Lock className="h-2.5 w-2.5" />
+                            {locked ? '已锁定' : '锁定'}
+                          </button>
+                        )}
+                        <span className="rounded-md bg-slate-900/6 px-2 py-0.5 font-mono text-[11px] font-semibold text-blue-600 dark:bg-white/10 dark:text-blue-400">
+                          {draft[s.key]} {s.unit}
+                        </span>
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      min={s.min}
+                      max={s.max}
+                      step={s.step}
+                      disabled={locked}
+                      value={draft[s.key]}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        setDraft((prev) => ({ ...prev, [s.key]: val }));
+                      }}
+                      onMouseUp={() => void persist(draft, '窗口尺寸已实时更新')}
+                      onTouchEnd={() => void persist(draft, '窗口尺寸已实时更新')}
+                      className="h-1.5 w-full cursor-pointer accent-blue-500 disabled:cursor-not-allowed disabled:opacity-45"
+                    />
                   </div>
-                  <input
-                    type="range"
-                    min={s.min}
-                    max={s.max}
-                    step={s.step}
-                    value={draft[s.key]}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      setDraft((prev) => ({ ...prev, [s.key]: val }));
-                    }}
-                    onMouseUp={() => void persist(draft, '窗口尺寸已实时更新')}
-                    onTouchEnd={() => void persist(draft, '窗口尺寸已实时更新')}
-                    className="h-1.5 w-full cursor-pointer accent-blue-500"
-                  />
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

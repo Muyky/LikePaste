@@ -1909,7 +1909,9 @@ async fn open_pin_image_window(
     app: AppHandle,
     state: State<'_, AppState>,
     item_id: i64,
+    start_collapsed: Option<bool>,
 ) -> Result<(), String> {
+    let start_as_capsule = start_collapsed.unwrap_or(false);
     let item = state
         .db
         .get_item_by_id(item_id)?
@@ -1959,17 +1961,21 @@ async fn open_pin_image_window(
 
     let label = format!("pin_{}_{}", item_id, chrono::Utc::now().timestamp_millis() % 100000);
     let url = format!(
-        "index.html?view=pin&id={}&ratio={:.6}&nw={}&nh={}",
+        "index.html?view=pin&id={}&ratio={:.6}&nw={}&nh={}{}",
         item_id,
         ratio,
         img_w.round() as u32,
-        img_h.round() as u32
+        img_h.round() as u32,
+        if start_as_capsule { "&collapsed=1" } else { "" }
     );
+
+    let init_w = if start_as_capsule { 204.0 } else { logical_w };
+    let init_h = if start_as_capsule { 38.0 } else { logical_h };
 
     // IMPORTANT: `async fn` runs off the Windows UI thread, preventing WebView2 creation deadlock!
     let win = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(url.into()))
         .title("LikePaste · 悬浮贴图")
-        .inner_size(logical_w, logical_h)
+        .inner_size(init_w, init_h)
         .resizable(true)
         .decorations(false)
         .transparent(true)
@@ -1981,8 +1987,8 @@ async fn open_pin_image_window(
         .map_err(|e| format!("创建悬浮贴图窗口失败: {e}"))?;
 
     if let Some(work) = work_opt {
-        let pw = (logical_w * scale).round() as i32;
-        let ph = (logical_h * scale).round() as i32;
+        let pw = (init_w * scale).round() as i32;
+        let ph = (init_h * scale).round() as i32;
 
         // Prefer spawning near the Image Quick Access overlay if it is currently visible
         let anchor_center = app
@@ -2185,20 +2191,135 @@ fn save_item_image_to_desktop(state: State<AppState>, item_id: i64) -> Result<St
     if !src.exists() {
         return Err("源图片文件不存在".to_string());
     }
-    let desktop = std::env::var("USERPROFILE")
-        .map(|u| PathBuf::from(u).join("Desktop"))
-        .unwrap_or_else(|_| state.db.images_dir().to_path_buf());
-    let target_dir = if desktop.exists() {
-        desktop
+    let settings = state.db.get_settings();
+    let custom_dir = settings.image_save_dir.trim();
+    let target_dir = if !custom_dir.is_empty() {
+        let p = PathBuf::from(custom_dir);
+        let _ = std::fs::create_dir_all(&p);
+        if p.is_dir() {
+            p
+        } else {
+            return Err(format!("自定义保存目录无效或无法创建: {custom_dir}"));
+        }
     } else {
-        state.db.images_dir().to_path_buf()
+        let desktop = std::env::var("USERPROFILE")
+            .map(|u| PathBuf::from(u).join("Desktop"))
+            .unwrap_or_else(|_| state.db.images_dir().to_path_buf());
+        if desktop.exists() {
+            desktop
+        } else {
+            state.db.images_dir().to_path_buf()
+        }
     };
-    let fname = format!("LikePaste_{}.png", chrono::Local::now().format("%Y%m%d_%H%M%S"));
+    let ext = src
+        .extension()
+        .and_then(|e| e.to_str())
+        .filter(|e| !e.is_empty())
+        .unwrap_or("png");
+    let fname = format!(
+        "LikePaste_{}.{}",
+        chrono::Local::now().format("%Y%m%d_%H%M%S"),
+        ext
+    );
     let out_path = target_dir.join(fname);
     std::fs::copy(src, &out_path).map_err(|e| format!("保存图片失败: {e}"))?;
-    let out_str = out_path.to_string_lossy().to_string();
-    let _ = reveal_in_explorer(out_str.clone());
-    Ok(out_str)
+    Ok(out_path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+async fn inspect_file_paths(paths: Vec<String>) -> Result<Vec<models::FileEntryInfo>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut out = Vec::with_capacity(paths.len().min(50));
+        for raw in paths.into_iter().take(50) {
+            let trimmed = raw.trim().trim_matches('"').to_string();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let p = Path::new(&trimmed);
+            let name = p
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&trimmed)
+                .to_string();
+            let ext = p
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_lowercase();
+            if let Ok(meta) = std::fs::metadata(p) {
+                let is_dir = meta.is_dir();
+                let size_bytes = if is_dir { 0 } else { meta.len() };
+                let modified_ms = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as i64);
+                let is_text_ext = matches!(
+                    ext.as_str(),
+                    "txt"
+                        | "md"
+                        | "markdown"
+                        | "json"
+                        | "yaml"
+                        | "yml"
+                        | "toml"
+                        | "ini"
+                        | "log"
+                        | "csv"
+                        | "ts"
+                        | "tsx"
+                        | "js"
+                        | "jsx"
+                        | "py"
+                        | "rs"
+                        | "go"
+                        | "java"
+                        | "c"
+                        | "cpp"
+                        | "h"
+                        | "css"
+                        | "html"
+                        | "xml"
+                        | "sql"
+                        | "sh"
+                        | "ps1"
+                );
+                let text_preview = if !is_dir && is_text_ext && size_bytes > 0 && size_bytes <= 65536
+                {
+                    std::fs::read(p).ok().and_then(|bytes| {
+                        let slice = &bytes[..bytes.len().min(8192)];
+                        String::from_utf8(slice.to_vec()).ok()
+                    })
+                } else {
+                    None
+                };
+                out.push(models::FileEntryInfo {
+                    path: trimmed,
+                    name,
+                    ext,
+                    exists: true,
+                    is_dir,
+                    size_bytes,
+                    modified_ms,
+                    text_preview,
+                });
+            } else {
+                out.push(models::FileEntryInfo {
+                    path: trimmed,
+                    name,
+                    ext,
+                    exists: false,
+                    is_dir: false,
+                    size_bytes: 0,
+                    modified_ms: None,
+                    text_preview: None,
+                });
+            }
+        }
+        out
+    })
+    .await
+    .map_err(|e| format!("读取文件信息异常: {e}"))
 }
 
 #[tauri::command]
@@ -2974,6 +3095,7 @@ pub fn run() {
             resize_pin_window,
             save_edited_image,
             save_item_image_to_desktop,
+            inspect_file_paths,
             toggle_item_favorite,
             set_item_sensitive,
             delete_items_batch,

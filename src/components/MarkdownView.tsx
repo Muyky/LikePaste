@@ -78,18 +78,24 @@ export function latexToWordMathML(raw: string): string | null {
 
 export function looksLikeMarkdown(text: string): boolean {
   const t = text.trim();
-  if (t.length < 4) return false;
+  if (t.length < 6) return false;
   if (hasLatexMath(t)) return true;
-  if (t.length < 8) return false;
+  if (t.length < 12) return false;
+
+  // Reject obvious code snippets (Python # comments, SQL pipes, JSON, C-like braces)
+  if (/^(import |from |def |class |SELECT |INSERT |UPDATE |CREATE |\{|\[)/i.test(t)) {
+    return false;
+  }
+
   let score = 0;
-  if (/^#{1,6}\s+.+/m.test(t)) score += 2;
-  if (/```[\s\S]*?```/.test(t)) score += 2;
-  if (/\*\*[^*\n]+\*\*/.test(t)) score += 1;
+  if (/^#{1,6}\s+[^\s#].+/m.test(t)) score += 2;
+  if (/```[\s\S]*?```/.test(t)) score += 3;
+  if (/^\s*[-*+]\s+\[[ xX]\]\s+.+/m.test(t)) score += 3;
   if (/\[[^\]]+\]\(https?:\/\/[^)]+\)/.test(t)) score += 2;
-  if (/^(\s*[-*+]\s+.+\n?){2,}/m.test(t)) score += 1;
+  if (/^\|.+\|\s*\n\|[\s:|-]+\|/m.test(t)) score += 3;
+  if (/\*\*[^*\n]{2,}\*\*/.test(t)) score += 1;
   if (/^>\s+.+/m.test(t)) score += 1;
-  if (/^\|.+\|\s*\n\|[\s:|-]+\|/m.test(t)) score += 2;
-  return score >= 2;
+  return score >= 3;
 }
 
 function renderInline(text: string): React.ReactNode[] {
@@ -421,18 +427,47 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({ content, className =
       continue;
     }
 
-    // Unordered list
+    // Unordered list & GitHub Task List (- [x] / - [ ])
     if (/^\s*[-*+]\s+/.test(line)) {
       const listItems: string[] = [];
       while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
         listItems.push(lines[i].replace(/^\s*[-*+]\s+/, ''));
         i++;
       }
+      const hasTask = listItems.some((li) => /^\[[ xX]\]\s+/.test(li));
       blocks.push(
-        <ul key={key++} className="my-1.5 list-disc space-y-1 pl-5 text-[13px] leading-relaxed">
-          {listItems.map((li, idx) => (
-            <li key={idx}>{renderInline(li)}</li>
-          ))}
+        <ul
+          key={key++}
+          className={
+            hasTask
+              ? 'my-1.5 list-none space-y-1.5 pl-1 text-[13px] leading-relaxed'
+              : 'my-1.5 list-disc space-y-1 pl-5 text-[13px] leading-relaxed'
+          }
+        >
+          {listItems.map((li, idx) => {
+            const taskMatch = /^\[([ xX])\]\s+(.*)$/.exec(li);
+            if (taskMatch) {
+              const checked = taskMatch[1].toLowerCase() === 'x';
+              return (
+                <li key={idx} className="flex items-start gap-2">
+                  <span
+                    className={[
+                      'mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] font-bold',
+                      checked
+                        ? 'border-blue-500 bg-blue-500 text-white'
+                        : 'border-slate-400/60 bg-transparent text-transparent dark:border-white/25',
+                    ].join(' ')}
+                  >
+                    ✓
+                  </span>
+                  <span className={checked ? 'line-through opacity-65' : undefined}>
+                    {renderInline(taskMatch[2])}
+                  </span>
+                </li>
+              );
+            }
+            return <li key={idx}>{renderInline(li)}</li>;
+          })}
         </ul>
       );
       continue;

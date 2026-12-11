@@ -15,6 +15,7 @@ import {
   Pin,
   QrCode,
   ScanText,
+  Search,
   Tag,
   X,
 } from 'lucide-react';
@@ -44,6 +45,13 @@ import {
 } from './LiveTextImage';
 import { looksLikeMarkdown, MarkdownView } from './MarkdownView';
 import { QrCodeModal } from './QrCodeModal';
+import {
+  CodePreview,
+  ColorPreviewCard,
+  FilesPreviewCard,
+  LinkPreviewCard,
+  ReadOnlyTextPreview,
+} from './RichContentPreviews';
 import type { AppSettings, ClipboardItem, OcrLayout, ThemeMode } from '../types';
 
 function isCjkEnd(ch: string): boolean {
@@ -137,6 +145,11 @@ export const QuickLookWindow: React.FC = () => {
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const [noviceMode, setNoviceMode] = useState<boolean>(true);
   const [mdMode, setMdMode] = useState(false);
+  const [textEditMode, setTextEditMode] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [findMatchIdx, setFindMatchIdx] = useState(0);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
   const [revealSensitive, setRevealSensitive] = useState(false);
   const [imageEditMode, setImageEditMode] = useState(false);
   const [extractOpen, setExtractOpen] = useState(false);
@@ -221,6 +234,10 @@ export const QuickLookWindow: React.FC = () => {
     setRevealSensitive(false);
     setOcrError(null);
     setExtractOpen(false);
+    setTextEditMode(false);
+    setFindOpen(false);
+    setFindQuery('');
+    setFindMatchIdx(0);
     setEditingTitle(false);
     setTitleDraft(item.alias ?? '');
     setOcrLayout(getCachedOcrLayout(item.id) ?? parseOcrLayout(item.metadataJson));
@@ -325,6 +342,44 @@ export const QuickLookWindow: React.FC = () => {
       setOcrLoading(false);
     }
   }, [item, extractOpen, extractMode, ocrLayout, computeExtracted]);
+
+  // Count Ctrl+F matches in current text/code draft and scroll active match into view
+  const findMatchCount = React.useMemo(() => {
+    const q = findQuery.trim().toLowerCase();
+    if (!q || !isEditableText) return 0;
+    const hay = draftText.toLowerCase();
+    let count = 0;
+    let pos = 0;
+    while (pos <= hay.length - q.length) {
+      const idx = hay.indexOf(q, pos);
+      if (idx === -1) break;
+      count += 1;
+      pos = idx + q.length;
+    }
+    return count;
+  }, [findQuery, draftText, isEditableText]);
+
+  useEffect(() => {
+    if (!findOpen || findMatchCount === 0) return;
+    const safeIdx = ((findMatchIdx % findMatchCount) + findMatchCount) % findMatchCount;
+    const el = document.querySelector(`[data-ql-match="${safeIdx}"]`);
+    if (el instanceof HTMLElement) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [findOpen, findMatchIdx, findMatchCount, findQuery]);
+
+  const enterTextEditMode = useCallback(() => {
+    if (!isEditableText) return;
+    setMdMode(false);
+    setTextEditMode(true);
+  }, [isEditableText]);
+
+  const exitTextEditMode = useCallback(() => {
+    if (item && isEditableText && draftText !== item.textContent) {
+      void flushSave(item, draftText);
+    }
+    setTextEditMode(false);
+  }, [item, isEditableText, draftText, flushSave]);
 
   const flashQuickToast = useCallback((msg: string) => {
     setQuickToast(msg);
@@ -437,6 +492,18 @@ export const QuickLookWindow: React.FC = () => {
         return;
       }
 
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && isEditableText) {
+        e.preventDefault();
+        setMdMode(false);
+        setTextEditMode(false);
+        setFindOpen(true);
+        window.setTimeout(() => {
+          findInputRef.current?.focus();
+          findInputRef.current?.select();
+        }, 20);
+        return;
+      }
+
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && item) {
         if (item.contentType === 'image') {
           e.preventDefault();
@@ -476,9 +543,16 @@ export const QuickLookWindow: React.FC = () => {
       if (inTextarea) {
         if (e.key === 'Escape') {
           e.preventDefault();
-          if (item && isEditableText) void flushSave(item, draftText);
+          exitTextEditMode();
           activeEl?.blur();
         }
+        return;
+      }
+
+      if (findOpen && e.key === 'Escape') {
+        e.preventDefault();
+        setFindOpen(false);
+        setFindQuery('');
         return;
       }
 
@@ -501,7 +575,7 @@ export const QuickLookWindow: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [item, draftText, isEditableText, flushSave, handleCopyImage, handleSaveImage]);
+  }, [item, draftText, isEditableText, flushSave, handleCopyImage, handleSaveImage, findOpen, exitTextEditMode]);
 
   if (!item) {
     return (
@@ -653,11 +727,50 @@ export const QuickLookWindow: React.FC = () => {
               <QrCode className="h-3.5 w-3.5" />
             </button>
           )}
+          {isEditableText && (
+            <>
+              <button
+                type="button"
+                title="页内查找 (Ctrl+F)"
+                onClick={() => {
+                  setMdMode(false);
+                  setTextEditMode(false);
+                  setFindOpen((v) => !v);
+                  window.setTimeout(() => findInputRef.current?.focus(), 20);
+                }}
+                className={[
+                  'rounded-lg p-1.5 transition-colors',
+                  findOpen
+                    ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
+                    : 'text-slate-500 hover:bg-slate-900/6 dark:text-slate-400 dark:hover:bg-white/10',
+                ].join(' ')}
+              >
+                <Search className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title={textEditMode ? '完成编辑并保存 (Esc)' : '进入实时编辑模式（也可双击正文）'}
+                onClick={() => (textEditMode ? exitTextEditMode() : enterTextEditMode())}
+                className={[
+                  'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
+                  textEditMode
+                    ? 'bg-blue-500 text-white shadow-xs'
+                    : 'text-slate-500 hover:bg-slate-900/6 dark:text-slate-400 dark:hover:bg-white/10',
+                ].join(' ')}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                {noviceMode && (textEditMode ? '完成' : '编辑')}
+              </button>
+            </>
+          )}
           {(item.contentType === 'text' || item.contentType === 'code') && (
             <button
               type="button"
-              title={mdMode ? '切换为实时编辑源码' : 'Markdown / LaTeX 公式渲染'}
-              onClick={() => setMdMode((v) => !v)}
+              title={mdMode ? '切换回默认视图' : 'Markdown / LaTeX 公式渲染'}
+              onClick={() => {
+                setTextEditMode(false);
+                setMdMode((v) => !v);
+              }}
               className={[
                 'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
                 mdMode
@@ -666,7 +779,7 @@ export const QuickLookWindow: React.FC = () => {
               ].join(' ')}
             >
               <Code2 className="h-3.5 w-3.5" />
-              {noviceMode && (mdMode ? 'MD' : '编辑')}
+              {noviceMode && 'MD'}
             </button>
           )}
           {isImage && (
@@ -812,7 +925,75 @@ export const QuickLookWindow: React.FC = () => {
           }}
         />
       ) : (
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {/* In-Page Find Bar (Ctrl+F) */}
+        {findOpen && isEditableText && (
+          <div className="absolute top-2.5 right-5 z-30 flex items-center gap-1.5 rounded-xl border border-slate-900/12 bg-white/95 px-2.5 py-1.5 text-xs shadow-lg backdrop-blur-xl dark:border-white/15 dark:bg-zinc-900/95">
+            <Search className="h-3.5 w-3.5 text-slate-400" />
+            <input
+              ref={findInputRef}
+              type="text"
+              value={findQuery}
+              onChange={(e) => {
+                setFindQuery(e.target.value);
+                setFindMatchIdx(0);
+              }}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter' && findMatchCount > 0) {
+                  e.preventDefault();
+                  setFindMatchIdx((prev) =>
+                    e.shiftKey
+                      ? (prev - 1 + findMatchCount) % findMatchCount
+                      : (prev + 1) % findMatchCount
+                  );
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setFindOpen(false);
+                  setFindQuery('');
+                }
+              }}
+              placeholder="页内查找..."
+              className="w-40 bg-transparent text-xs text-slate-800 outline-none dark:text-slate-100"
+            />
+            {findQuery.trim() && (
+              <span className="font-mono text-[10.5px] text-slate-400">
+                {findMatchCount > 0
+                  ? `${((findMatchIdx % findMatchCount) + findMatchCount) % findMatchCount + 1}/${findMatchCount}`
+                  : '0/0'}
+              </span>
+            )}
+            <button
+              type="button"
+              disabled={findMatchCount === 0}
+              onClick={() =>
+                setFindMatchIdx((prev) => (prev - 1 + findMatchCount) % Math.max(1, findMatchCount))
+              }
+              className="rounded p-0.5 text-slate-500 hover:bg-slate-900/8 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-white/10"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={findMatchCount === 0}
+              onClick={() => setFindMatchIdx((prev) => (prev + 1) % Math.max(1, findMatchCount))}
+              className="rounded p-0.5 text-slate-500 hover:bg-slate-900/8 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-white/10"
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFindOpen(false);
+                setFindQuery('');
+              }}
+              className="rounded p-0.5 text-slate-400 hover:bg-slate-900/8 hover:text-slate-700 dark:hover:bg-white/10"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         <div
           className={
             isImage
@@ -835,12 +1016,15 @@ export const QuickLookWindow: React.FC = () => {
             </button>
           </div>
         ) : item.contentType === 'color' ? (
-          <div
-            style={{ backgroundColor: item.textContent.trim() }}
-            className="flex h-full min-h-[240px] flex-col items-center justify-center gap-2 rounded-2xl font-mono text-3xl font-bold text-white shadow-inner"
-          >
-            <span>{item.textContent.trim().toUpperCase()}</span>
-          </div>
+          <ColorPreviewCard
+            color={item.textContent}
+            onCopied={(msg) => flashQuickToast(msg)}
+          />
+        ) : item.contentType === 'files' ? (
+          <FilesPreviewCard
+            rawText={item.textContent}
+            onCopied={(msg) => flashQuickToast(msg)}
+          />
         ) : isImage ? (
           <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-xl bg-slate-900/[0.04] dark:bg-black/40">
             <LiveTextImage
@@ -857,8 +1041,9 @@ export const QuickLookWindow: React.FC = () => {
           <div className="min-h-full rounded-xl bg-slate-900/[0.03] p-4 dark:bg-black/30">
             <MarkdownView content={draftText} />
           </div>
-        ) : isEditableText ? (
+        ) : isEditableText && textEditMode ? (
           <textarea
+            autoFocus
             value={draftText}
             onChange={(e) => handleDraftChange(e.target.value)}
             onBlur={() => {
@@ -867,13 +1052,34 @@ export const QuickLookWindow: React.FC = () => {
               }
             }}
             spellCheck={false}
-            placeholder="可直接在此实时编辑文本，修改将自动保存..."
-            className="shelf-scroll-y h-full min-h-[260px] w-full resize-none rounded-xl border border-transparent bg-slate-900/[0.04] p-4 font-mono text-[13.5px] leading-relaxed text-slate-800 outline-none transition-colors focus:border-blue-500/45 focus:bg-white/80 dark:bg-black/35 dark:text-slate-100 dark:focus:bg-black/50"
+            placeholder="可直接在此实时编辑文本，修改将自动保存（按 Esc 退出编辑）..."
+            className="shelf-scroll-y h-full min-h-[260px] w-full resize-none rounded-xl border border-blue-500/45 bg-white/85 p-4 font-mono text-[13.5px] leading-relaxed text-slate-800 outline-none dark:bg-black/50 dark:text-slate-100"
+          />
+        ) : item.contentType === 'code' ? (
+          <CodePreview
+            code={draftText}
+            findQuery={findQuery}
+            onDoubleClickEdit={enterTextEditMode}
+            onCopied={(msg) => flashQuickToast(msg)}
+          />
+        ) : item.contentType === 'link' ? (
+          <LinkPreviewCard
+            urlText={draftText}
+            onOpenQr={() => setQrOpen(true)}
+            onDoubleClickEdit={enterTextEditMode}
+            onCopied={(msg) => flashQuickToast(msg)}
           />
         ) : (
-          <pre className="min-h-full whitespace-pre-wrap break-words rounded-xl bg-slate-900/[0.04] p-4 font-mono text-[13.5px] leading-relaxed text-slate-800 select-text dark:bg-black/35 dark:text-slate-100">
-            {item.textContent}
-          </pre>
+          <ReadOnlyTextPreview
+            text={draftText}
+            findQuery={findQuery}
+            activeMatchIndex={
+              findMatchCount > 0
+                ? ((findMatchIdx % findMatchCount) + findMatchCount) % findMatchCount
+                : 0
+            }
+            onDoubleClickEdit={enterTextEditMode}
+          />
         )}
         </div>
 

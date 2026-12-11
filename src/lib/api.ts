@@ -6,6 +6,7 @@ import type {
   BackupImportResult,
   ClipboardItem,
   ClipboardStats,
+  FileEntryInfo,
   ImageQuickAccessPayload,
   OcrLayout,
   OcrLayoutPayload,
@@ -1004,10 +1005,33 @@ export async function subscribeImageQuickAccessShow(
   return listen<ImageQuickAccessPayload>('image-quick-access-show', (e) => onShow(e.payload));
 }
 
-export async function openPinImageWindow(itemId: number): Promise<void> {
+export async function openPinImageWindow(
+  itemId: number,
+  startCollapsed = false
+): Promise<void> {
   if (isTauriRuntime()) {
-    return invoke('open_pin_image_window', { itemId });
+    return invoke('open_pin_image_window', { itemId, startCollapsed });
   }
+}
+
+export async function inspectFilePaths(paths: string[]): Promise<FileEntryInfo[]> {
+  if (isTauriRuntime()) {
+    return invoke<FileEntryInfo[]>('inspect_file_paths', { paths });
+  }
+  return paths.map((p) => {
+    const name = p.split(/[/\\]/).pop() || p;
+    const ext = name.includes('.') ? name.split('.').pop()?.toLowerCase() || '' : '';
+    return {
+      path: p,
+      name,
+      ext,
+      exists: true,
+      isDir: false,
+      sizeBytes: 0,
+      modifiedMs: null,
+      textPreview: null,
+    };
+  });
 }
 
 export async function resizePinWindow(

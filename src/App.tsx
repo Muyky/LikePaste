@@ -1571,7 +1571,27 @@ export function App() {
     handleOpenQuickLook,
   ]);
 
+  const cardWidthSaveTimerRef = useRef<number | null>(null);
+
   const handleShelfWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      if (settings.cardWidthLocked) {
+        showToast('卡片宽度已锁定（可在设置中解锁）');
+        return;
+      }
+      const delta = e.deltaY < 0 ? 12 : -12;
+      const nextW = Math.max(180, Math.min(420, settings.cardWidth + delta));
+      if (nextW === settings.cardWidth) return;
+      const nextSettings = { ...settings, cardWidth: nextW };
+      setSettings(nextSettings);
+      showToast(`卡片宽度 ${nextW}px`);
+      if (cardWidthSaveTimerRef.current) window.clearTimeout(cardWidthSaveTimerRef.current);
+      cardWidthSaveTimerRef.current = window.setTimeout(() => {
+        void saveSettings(nextSettings).catch(() => {});
+      }, 320);
+      return;
+    }
     if (!shelfRef.current) return;
     if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
       shelfRef.current.scrollLeft += e.deltaY * 1.1;

@@ -146,6 +146,17 @@ export interface StorageInfo {
   imageCount: number;
 }
 
+export interface FileEntryInfo {
+  path: string;
+  name: string;
+  ext: string;
+  exists: boolean;
+  isDir: boolean;
+  sizeBytes: number;
+  modifiedMs?: number | null;
+  textPreview?: string | null;
+}
+
 export interface BackupExportResult {
   filePath: string;
   itemCount: number;
@@ -208,6 +219,7 @@ export interface AppSettings {
   popoverWidth: number;
   popoverHeight: number;
   cardWidth: number;
+  cardWidthLocked: boolean;
   quickLookWidth: number;
   quickLookHeight: number;
   maxHistory: number;
@@ -217,6 +229,7 @@ export interface AppSettings {
   imageQuickAccessEnabled: boolean;
   imageQuickAccessPosition: CopyToastPosition;
   imageQuickAccessDurationMs: number;
+  imageSaveDir: string;
   noviceMode: boolean;
   ocrEnabled: boolean;
   sensitiveProtectEnabled: boolean;

@@ -47,11 +47,21 @@ export const PinImageWindow: React.FC = () => {
     const r = Number(params.get('ratio'));
     const nw = Number(params.get('nw'));
     const nh = Number(params.get('nh'));
+    const startCollapsed = params.get('collapsed') === '1';
     if (Number.isFinite(r) && r > 0.1 && r < 10) {
       setRatio(r);
     }
     if (Number.isFinite(nw) && nw > 0 && Number.isFinite(nh) && nh > 0) {
       setNaturalPx({ w: nw, h: nh });
+      if (startCollapsed) {
+        const dpr = window.devicePixelRatio || 1;
+        const w = Math.max(220, Math.min(540, Math.round(nw / dpr)));
+        const h = Math.max(140, Math.min(440, Math.round(w / (r > 0.1 ? r : 1.33))));
+        savedSizeRef.current = { w, h };
+      }
+    }
+    if (startCollapsed) {
+      setCollapsed(true);
     }
     if (id > 0) {
       getItemById(id)
