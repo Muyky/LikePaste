@@ -173,6 +173,33 @@ impl Database {
                 ",
             );
         }
+        if user_ver < 4 {
+            let _ = conn.execute_batch(
+                "
+                CREATE TABLE IF NOT EXISTS pinned_cards (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    item_id INTEGER,
+                    kind TEXT NOT NULL,
+                    x INTEGER NOT NULL,
+                    y INTEGER NOT NULL,
+                    w INTEGER NOT NULL,
+                    h INTEGER NOT NULL,
+                    capsule_w INTEGER NOT NULL DEFAULT 220,
+                    capsule_h INTEGER NOT NULL DEFAULT 38,
+                    opacity REAL NOT NULL DEFAULT 1.0,
+                    form TEXT NOT NULL DEFAULT 'card',
+                    always_on_top INTEGER NOT NULL DEFAULT 1,
+                    title TEXT,
+                    color TEXT NOT NULL DEFAULT 'default',
+                    content_override TEXT,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_pinned_cards_item ON pinned_cards(item_id);
+                PRAGMA user_version = 4;
+                ",
+            );
+        }
 
         // One-time migration: switch legacy Ctrl+Shift+V default to Alt+Shift+V to avoid app conflicts
         let migrated_paste_next: bool = conn
@@ -333,12 +360,13 @@ impl Database {
             conn.last_insert_rowid()
         };
 
-        // Prune unpinned & non-favorite oldest items beyond max_history and remove orphan image files
+        // Prune unpinned, non-favorite, and non-desktop-pinned oldest items beyond max_history
         let mut prune_stmt = conn
             .prepare(
                 "SELECT i.id, i.content_type, i.text_content FROM items i
                  LEFT JOIN item_pinboards ip ON i.id = ip.item_id
-                 WHERE ip.item_id IS NULL AND i.is_favorite = 0
+                 LEFT JOIN pinned_cards pc ON i.id = pc.item_id
+                 WHERE ip.item_id IS NULL AND pc.item_id IS NULL AND i.is_favorite = 0
                  ORDER BY i.updated_at DESC
                  LIMIT -1 OFFSET ?1",
             )
@@ -1316,8 +1344,9 @@ impl Database {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, content_type, text_content FROM items
-                 WHERE expires_at IS NOT NULL AND expires_at <= ?1",
+                "SELECT i.id, i.content_type, i.text_content FROM items i
+                 LEFT JOIN pinned_cards pc ON i.id = pc.item_id
+                 WHERE i.expires_at IS NOT NULL AND i.expires_at <= ?1 AND pc.item_id IS NULL",
             )
             .map_err(|e| e.to_string())?;
         let expired: Vec<(i64, String, String)> = stmt
@@ -2127,6 +2156,217 @@ impl Database {
             imported_pinboards,
             restored_images,
         })
+    }
+
+    /// Creates a user-authored custom card (Markdown/Text/Code/Link/Color) directly in SQLite.
+    pub fn create_manual_item(
+        &self,
+        content_type: ContentType,
+        title: Option<String>,
+        text_content: String,
+        pinboard_id: Option<i64>,
+    ) -> Result<ClipboardItem, String> {
+        let now = Utc::now().timestamp_millis();
+        let clean_title = title.and_then(|s| {
+            let t = s.trim().to_string();
+            if t.is_empty() { None } else { Some(t) }
+        });
+        let char_count = text_content.chars().count();
+        let mut hasher = Sha256::new();
+        hasher.update(format!("manual::{}::{}::{}", content_type.as_str(), now, text_content).as_bytes());
+        let content_hash = hex::encode(hasher.finalize());
+
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO items (content_type, text_content, alias, source_app, source_color, char_count, content_hash, is_favorite, is_sensitive, sort_order, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, 0, ?8, ?9, ?10)",
+            params![
+                content_type.as_str(),
+                text_content,
+                clean_title,
+                "LikePaste",
+                "#3B82F6",
+                char_count as i64,
+                content_hash,
+                now,
+                now,
+                now,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        let new_id = conn.last_insert_rowid();
+        if let Some(pid) = pinboard_id {
+            let _ = conn.execute(
+                "INSERT OR IGNORE INTO item_pinboards (item_id, pinboard_id, sort_order) VALUES (?1, ?2, ?3)",
+                params![new_id, pid, now],
+            );
+        }
+        Self::get_item_by_id_locked(&conn, new_id)?.ok_or_else(|| "创建卡片失败".to_string())
+    }
+
+    pub fn count_pinned_cards(&self) -> Result<usize, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let c: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pinned_cards", [], |r| r.get(0))
+            .unwrap_or(0);
+        Ok(c.max(0) as usize)
+    }
+
+    pub fn create_pinned_card(
+        &self,
+        item_id: Option<i64>,
+        kind: &str,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        form: &str,
+        title: Option<String>,
+        color: &str,
+    ) -> Result<crate::models::PinnedCard, String> {
+        let now = Utc::now().timestamp_millis();
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO pinned_cards (item_id, kind, x, y, w, h, capsule_w, capsule_h, opacity, form, always_on_top, title, color, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 220, 38, 1.0, ?7, 1, ?8, ?9, ?10, ?11)",
+            params![item_id, kind, x, y, w, h, form, title, color, now, now],
+        )
+        .map_err(|e| e.to_string())?;
+        let id = conn.last_insert_rowid();
+        Self::get_pinned_card_locked(&conn, id)?.ok_or_else(|| "创建桌面卡片失败".to_string())
+    }
+
+    fn get_pinned_card_locked(
+        conn: &Connection,
+        id: i64,
+    ) -> Result<Option<crate::models::PinnedCard>, String> {
+        conn.query_row(
+            "SELECT id, item_id, kind, x, y, w, h, capsule_w, capsule_h, opacity, form, always_on_top, title, color, content_override, created_at, updated_at
+             FROM pinned_cards WHERE id = ?1",
+            params![id],
+            |r| {
+                Ok(crate::models::PinnedCard {
+                    id: r.get(0)?,
+                    item_id: r.get(1)?,
+                    kind: r.get(2)?,
+                    x: r.get(3)?,
+                    y: r.get(4)?,
+                    w: r.get(5)?,
+                    h: r.get(6)?,
+                    capsule_w: r.get(7)?,
+                    capsule_h: r.get(8)?,
+                    opacity: r.get(9)?,
+                    form: r.get(10)?,
+                    always_on_top: r.get::<_, i64>(11)? != 0,
+                    title: r.get(12)?,
+                    color: r.get(13)?,
+                    content_override: r.get(14)?,
+                    created_at: r.get(15)?,
+                    updated_at: r.get(16)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| e.to_string())
+    }
+
+    pub fn get_pinned_card(&self, id: i64) -> Result<Option<crate::models::PinnedCard>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        Self::get_pinned_card_locked(&conn, id)
+    }
+
+    pub fn list_pinned_cards(&self) -> Result<Vec<crate::models::PinnedCard>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, item_id, kind, x, y, w, h, capsule_w, capsule_h, opacity, form, always_on_top, title, color, content_override, created_at, updated_at
+                 FROM pinned_cards ORDER BY updated_at ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(crate::models::PinnedCard {
+                    id: r.get(0)?,
+                    item_id: r.get(1)?,
+                    kind: r.get(2)?,
+                    x: r.get(3)?,
+                    y: r.get(4)?,
+                    w: r.get(5)?,
+                    h: r.get(6)?,
+                    capsule_w: r.get(7)?,
+                    capsule_h: r.get(8)?,
+                    opacity: r.get(9)?,
+                    form: r.get(10)?,
+                    always_on_top: r.get::<_, i64>(11)? != 0,
+                    title: r.get(12)?,
+                    color: r.get(13)?,
+                    content_override: r.get(14)?,
+                    created_at: r.get(15)?,
+                    updated_at: r.get(16)?,
+                })
+            })
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .collect();
+        Ok(rows)
+    }
+
+    pub fn update_pinned_card(
+        &self,
+        id: i64,
+        patch: crate::models::PinnedCardPatch,
+    ) -> Result<Option<crate::models::PinnedCard>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let Some(mut card) = Self::get_pinned_card_locked(&conn, id)? else {
+            return Ok(None);
+        };
+        if let Some(v) = patch.x { card.x = v; }
+        if let Some(v) = patch.y { card.y = v; }
+        if let Some(v) = patch.w { card.w = v.max(120); }
+        if let Some(v) = patch.h { card.h = v.max(32); }
+        if let Some(v) = patch.capsule_w { card.capsule_w = v.clamp(140, 420); }
+        if let Some(v) = patch.capsule_h { card.capsule_h = v.clamp(30, 64); }
+        if let Some(v) = patch.opacity { card.opacity = v.clamp(0.25, 1.0); }
+        if let Some(v) = patch.form { card.form = v; }
+        if let Some(v) = patch.always_on_top { card.always_on_top = v; }
+        if let Some(v) = patch.title {
+            let trimmed = v.trim().to_string();
+            card.title = if trimmed.is_empty() { None } else { Some(trimmed) };
+        }
+        if let Some(v) = patch.color { card.color = v; }
+        if let Some(v) = patch.content_override { card.content_override = Some(v); }
+        card.updated_at = Utc::now().timestamp_millis();
+
+        conn.execute(
+            "UPDATE pinned_cards
+             SET x=?1, y=?2, w=?3, h=?4, capsule_w=?5, capsule_h=?6, opacity=?7, form=?8, always_on_top=?9, title=?10, color=?11, content_override=?12, updated_at=?13
+             WHERE id=?14",
+            params![
+                card.x,
+                card.y,
+                card.w,
+                card.h,
+                card.capsule_w,
+                card.capsule_h,
+                card.opacity,
+                card.form,
+                if card.always_on_top { 1 } else { 0 },
+                card.title,
+                card.color,
+                card.content_override,
+                card.updated_at,
+                id,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(Some(card))
+    }
+
+    pub fn delete_pinned_card(&self, id: i64) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM pinned_cards WHERE id = ?1", params![id])
+            .map_err(|e| e.to_string())?;
+        Ok(())
     }
 }
 

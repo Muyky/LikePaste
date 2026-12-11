@@ -1904,96 +1904,231 @@ async fn start_native_file_drag(app: AppHandle, file_path: String) -> Result<(),
     rx.recv().map_err(|e| format!("拖拽中断: {e}"))?
 }
 
-#[tauri::command]
-async fn open_pin_image_window(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    item_id: i64,
-    start_collapsed: Option<bool>,
+const MAX_PINNED_CARDS: usize = 10;
+
+fn spawn_pinned_card_window(
+    app: &AppHandle,
+    db: Arc<Database>,
+    card: &models::PinnedCard,
+    ratio_override: Option<f64>,
+    img_dims: Option<(u32, u32)>,
 ) -> Result<(), String> {
-    let start_as_capsule = start_collapsed.unwrap_or(false);
-    let item = state
-        .db
-        .get_item_by_id(item_id)?
-        .ok_or_else(|| "未找到该图片记录".to_string())?;
-    if item.content_type != ContentType::Image {
-        return Err("仅支持图片悬浮贴图".to_string());
+    let label = format!("pin_card_{}", card.id);
+    if let Some(existing) = app.get_webview_window(&label) {
+        let _ = existing.show();
+        let _ = existing.set_focus();
+        return Ok(());
     }
 
-    let (img_w, img_h) = item
-        .metadata_json
-        .as_deref()
-        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
-        .map(|v| {
-            (
-                v.get("width").and_then(|n| n.as_f64()).unwrap_or(0.0),
-                v.get("height").and_then(|n| n.as_f64()).unwrap_or(0.0),
-            )
-        })
-        .filter(|(w, h)| *w > 0.0 && *h > 0.0)
-        .unwrap_or_else(|| {
-            let (w, h) = image::image_dimensions(Path::new(&item.text_content)).unwrap_or((420, 300));
-            (w as f64, h as f64)
-        });
-
-    let ratio = (img_w / img_h.max(1.0)).clamp(0.25, 4.0);
     let work_opt = platform::get_cursor_monitor_work_area();
-
-    // Compute DPI-aware physical size: prefer exact 1:1 physical pixel sharpness when image fits within 62% of screen
-    let (scale, max_log_w, max_log_h) = if let Some(ref work) = work_opt {
-        let sf = work.scale_factor.max(1.0);
-        let lw = (work.width as f64) / sf;
-        let lh = (work.height as f64) / sf;
-        (sf, (lw * 0.62).min(760.0).max(260.0), (lh * 0.68).min(620.0).max(180.0))
+    let scale = work_opt
+        .as_ref()
+        .map(|w| w.scale_factor.max(1.0))
+        .unwrap_or(1.0);
+    let is_capsule = card.form == "capsule";
+    let (target_pw, target_ph) = if is_capsule {
+        (
+            ((card.capsule_w as f64) * scale).round() as i32,
+            ((card.capsule_h as f64) * scale).round() as i32,
+        )
     } else {
-        (1.0, 680.0, 560.0)
+        (card.w.max(160), card.h.max(100))
     };
 
-    let mut logical_w = (img_w / scale).clamp(180.0, max_log_w);
-    let mut logical_h = logical_w / ratio;
-    if logical_h > max_log_h {
-        logical_h = max_log_h;
-        logical_w = (logical_h * ratio).clamp(160.0, max_log_w);
-    } else if logical_h < 100.0 {
-        logical_h = 100.0;
-        logical_w = (logical_h * ratio).clamp(160.0, max_log_w);
-    }
+    let init_log_w = ((target_pw as f64) / scale).max(140.0);
+    let init_log_h = ((target_ph as f64) / scale).max(32.0);
+    let ratio = ratio_override.unwrap_or_else(|| {
+        ((card.w.max(1) as f64) / (card.h.max(1) as f64)).clamp(0.25, 4.0)
+    });
+    let (nw, nh) = img_dims.unwrap_or((0, 0));
 
-    let label = format!("pin_{}_{}", item_id, chrono::Utc::now().timestamp_millis() % 100000);
     let url = format!(
-        "index.html?view=pin&id={}&ratio={:.6}&nw={}&nh={}{}",
-        item_id,
+        "index.html?view=pin&cardId={}&id={}&ratio={:.6}&nw={}&nh={}{}",
+        card.id,
+        card.item_id.unwrap_or(0),
         ratio,
-        img_w.round() as u32,
-        img_h.round() as u32,
-        if start_as_capsule { "&collapsed=1" } else { "" }
+        nw,
+        nh,
+        if is_capsule { "&collapsed=1" } else { "" }
     );
 
-    let init_w = if start_as_capsule { 204.0 } else { logical_w };
-    let init_h = if start_as_capsule { 38.0 } else { logical_h };
-
-    // IMPORTANT: `async fn` runs off the Windows UI thread, preventing WebView2 creation deadlock!
-    let win = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(url.into()))
-        .title("LikePaste · 悬浮贴图")
-        .inner_size(init_w, init_h)
+    let win = tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::App(url.into()))
+        .title("LikePaste · 桌面卡片")
+        .inner_size(init_log_w, init_log_h)
         .resizable(true)
         .decorations(false)
         .transparent(true)
-        .always_on_top(true)
+        .always_on_top(card.always_on_top)
         .skip_taskbar(true)
         .visible(false)
         .shadow(false)
         .build()
-        .map_err(|e| format!("创建悬浮贴图窗口失败: {e}"))?;
+        .map_err(|e| format!("创建桌面卡片窗口失败: {e}"))?;
 
-    if let Some(work) = work_opt {
-        let pw = (init_w * scale).round() as i32;
-        let ph = (init_h * scale).round() as i32;
+    let (clamped_x, clamped_y) = if let Some(work) = work_opt {
+        (
+            card.x.clamp(work.x + 8, (work.x + work.width - target_pw - 8).max(work.x + 8)),
+            card.y.clamp(work.y + 8, (work.y + work.height - target_ph - 8).max(work.y + 8)),
+        )
+    } else {
+        (card.x, card.y)
+    };
 
-        // Prefer spawning near the Image Quick Access overlay if it is currently visible
-        let anchor_center = app
-            .get_webview_window("image_quick_access")
-            .and_then(|qa| {
+    #[cfg(target_os = "windows")]
+    if let Ok(hwnd) = win.hwnd() {
+        platform::set_window_bounds_atomic_z(
+            hwnd.0 as isize,
+            clamped_x,
+            clamped_y,
+            target_pw,
+            target_ph,
+            card.always_on_top,
+        );
+        platform::remove_window_border_artifacts(hwnd.0 as isize, true);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = win.set_position(PhysicalPosition::new(clamped_x, clamped_y));
+    }
+
+    // Persist position & size changes directly from native window events (avoids Windows startDragging missed mouseup)
+    let card_id = card.id;
+    let db_evt = db.clone();
+    win.on_window_event(move |event| match event {
+        tauri::WindowEvent::Moved(pos) => {
+            let _ = db_evt.update_pinned_card(
+                card_id,
+                models::PinnedCardPatch {
+                    x: Some(pos.x),
+                    y: Some(pos.y),
+                    ..Default::default()
+                },
+            );
+        }
+        tauri::WindowEvent::Resized(sz) => {
+            if sz.width >= 120 && sz.height >= 80 {
+                if let Ok(Some(cur)) = db_evt.get_pinned_card(card_id) {
+                    if cur.form != "capsule" {
+                        let _ = db_evt.update_pinned_card(
+                            card_id,
+                            models::PinnedCardPatch {
+                                w: Some(sz.width as i32),
+                                h: Some(sz.height as i32),
+                                ..Default::default()
+                            },
+                        );
+                    }
+                }
+            }
+        }
+        _ => {}
+    });
+
+    let _ = win.show();
+    Ok(())
+}
+
+#[tauri::command]
+async fn create_manual_item(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    content_type: String,
+    title: Option<String>,
+    text_content: String,
+    pinboard_id: Option<i64>,
+) -> Result<ClipboardItem, String> {
+    if text_content.trim().is_empty() {
+        return Err("卡片内容不能为空".to_string());
+    }
+    let ctype = ContentType::from_str(&content_type);
+    let db = state.db.clone();
+    let item = tauri::async_runtime::spawn_blocking(move || {
+        db.create_manual_item(ctype, title, text_content, pinboard_id)
+    })
+    .await
+    .map_err(|e| format!("创建卡片异常: {e}"))??;
+    let _ = app.emit("clipboard-updated", item.clone());
+    Ok(item)
+}
+
+#[tauri::command]
+async fn open_pin_card(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    item_id: i64,
+    start_collapsed: Option<bool>,
+) -> Result<models::PinnedCard, String> {
+    let start_as_capsule = start_collapsed.unwrap_or(false);
+    let count = state.db.count_pinned_cards()?;
+    if count >= MAX_PINNED_CARDS {
+        return Err(format!(
+            "桌面最多同时钉住 {MAX_PINNED_CARDS} 张卡片，请先关闭部分卡片"
+        ));
+    }
+
+    let item = state
+        .db
+        .get_item_by_id(item_id)?
+        .ok_or_else(|| "未找到该记录".to_string())?;
+
+    let work_opt = platform::get_cursor_monitor_work_area();
+    let scale = work_opt
+        .as_ref()
+        .map(|w| w.scale_factor.max(1.0))
+        .unwrap_or(1.0);
+
+    let (logical_w, logical_h, ratio, img_dims) = if item.content_type == ContentType::Image {
+        let (img_w, img_h) = item
+            .metadata_json
+            .as_deref()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+            .map(|v| {
+                (
+                    v.get("width").and_then(|n| n.as_f64()).unwrap_or(0.0),
+                    v.get("height").and_then(|n| n.as_f64()).unwrap_or(0.0),
+                )
+            })
+            .filter(|(w, h)| *w > 0.0 && *h > 0.0)
+            .unwrap_or_else(|| {
+                let (w, h) = image::image_dimensions(Path::new(&item.text_content))
+                    .unwrap_or((420, 300));
+                (w as f64, h as f64)
+            });
+        let ratio = (img_w / img_h.max(1.0)).clamp(0.25, 4.0);
+        let (max_log_w, max_log_h) = if let Some(ref work) = work_opt {
+            let lw = (work.width as f64) / scale;
+            let lh = (work.height as f64) / scale;
+            ((lw * 0.62).min(760.0).max(260.0), (lh * 0.68).min(620.0).max(180.0))
+        } else {
+            (680.0, 560.0)
+        };
+        let mut lw = (img_w / scale).clamp(180.0, max_log_w);
+        let mut lh = lw / ratio;
+        if lh > max_log_h {
+            lh = max_log_h;
+            lw = (lh * ratio).clamp(160.0, max_log_w);
+        } else if lh < 100.0 {
+            lh = 100.0;
+            lw = (lh * ratio).clamp(160.0, max_log_w);
+        }
+        (lw, lh, ratio, Some((img_w.round() as u32, img_h.round() as u32)))
+    } else {
+        let (lw, lh) = match item.content_type {
+            ContentType::Color => (260.0, 210.0),
+            ContentType::Files => (340.0, 250.0),
+            ContentType::Link => (340.0, 220.0),
+            ContentType::Code => (400.0, 320.0),
+            _ => (340.0, 280.0),
+        };
+        (lw, lh, lw / lh, None)
+    };
+
+    let pw = (logical_w * scale).round() as i32;
+    let ph = (logical_h * scale).round() as i32;
+
+    let (x, y) = if let Some(ref work) = work_opt {
+        let anchor_center = if item.content_type == ContentType::Image {
+            app.get_webview_window("image_quick_access").and_then(|qa| {
                 if qa.is_visible().unwrap_or(false) {
                     let pos = qa.outer_position().ok()?;
                     let sz = qa.outer_size().ok()?;
@@ -2005,34 +2140,118 @@ async fn open_pin_image_window(
                     }
                 }
                 None
-            });
+            })
+        } else {
+            None
+        };
 
         let (raw_x, raw_y) = if let Some((acx, acy)) = anchor_center {
             (acx - pw / 2, acy - ph / 2)
         } else {
             let offset =
-                ((chrono::Utc::now().timestamp_millis() % 5) as i32) * (22.0 * scale).round() as i32;
+                ((count as i32) % 6) * (26.0 * scale).round() as i32;
             (
                 work.x + (work.width - pw) / 2 + offset,
                 work.y + (work.height - ph) / 2 + offset,
             )
         };
+        (
+            raw_x.clamp(work.x + 12, (work.x + work.width - pw - 12).max(work.x + 12)),
+            raw_y.clamp(work.y + 12, (work.y + work.height - ph - 12).max(work.y + 12)),
+        )
+    } else {
+        (120, 120)
+    };
 
-        let x = raw_x.clamp(work.x + 12, (work.x + work.width - pw - 12).max(work.x + 12));
-        let y = raw_y.clamp(work.y + 12, (work.y + work.height - ph - 12).max(work.y + 12));
-        #[cfg(target_os = "windows")]
-        if let Ok(hwnd) = win.hwnd() {
-            platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, pw, ph);
-            platform::remove_window_border_artifacts(hwnd.0 as isize, true);
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            let _ = win.set_position(PhysicalPosition::new(x, y));
+    let form = if start_as_capsule { "capsule" } else { "card" };
+    let default_title = item.alias.clone().filter(|s| !s.trim().is_empty());
+    let card = state.db.create_pinned_card(
+        Some(item.id),
+        item.content_type.as_str(),
+        x,
+        y,
+        pw,
+        ph,
+        form,
+        default_title,
+        "default",
+    )?;
+
+    spawn_pinned_card_window(&app, state.db.clone(), &card, Some(ratio), img_dims)?;
+    Ok(card)
+}
+
+#[tauri::command]
+async fn open_pin_image_window(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    item_id: i64,
+    start_collapsed: Option<bool>,
+) -> Result<(), String> {
+    let _ = open_pin_card(app, state, item_id, start_collapsed).await?;
+    Ok(())
+}
+
+#[tauri::command]
+fn get_pinned_card(state: State<AppState>, card_id: i64) -> Result<Option<models::PinnedCard>, String> {
+    state.db.get_pinned_card(card_id)
+}
+
+#[tauri::command]
+fn list_pinned_cards(state: State<AppState>) -> Result<Vec<models::PinnedCard>, String> {
+    state.db.list_pinned_cards()
+}
+
+#[tauri::command]
+fn update_pinned_card(
+    app: AppHandle,
+    state: State<AppState>,
+    card_id: i64,
+    patch: models::PinnedCardPatch,
+) -> Result<Option<models::PinnedCard>, String> {
+    let next_topmost = patch.always_on_top;
+    let updated = state.db.update_pinned_card(card_id, patch)?;
+    if let Some(topmost) = next_topmost {
+        let label = format!("pin_card_{card_id}");
+        if let Some(win) = app.get_webview_window(&label) {
+            let _ = win.set_always_on_top(topmost);
         }
     }
+    Ok(updated)
+}
 
-    let _ = win.show();
+#[tauri::command]
+fn close_pinned_card(app: AppHandle, state: State<AppState>, card_id: i64) -> Result<(), String> {
+    let _ = state.db.delete_pinned_card(card_id);
+    let label = format!("pin_card_{card_id}");
+    if let Some(win) = app.get_webview_window(&label) {
+        let _ = win.close();
+    }
     Ok(())
+}
+
+#[tauri::command]
+fn show_all_pinned_cards(app: AppHandle, state: State<AppState>) -> Result<(), String> {
+    let cards = state.db.list_pinned_cards()?;
+    for card in cards {
+        let label = format!("pin_card_{}", card.id);
+        if let Some(win) = app.get_webview_window(&label) {
+            let _ = win.show();
+            let _ = win.set_focus();
+        } else {
+            let _ = spawn_pinned_card_window(&app, state.db.clone(), &card, None, None);
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn hide_all_pinned_cards(app: AppHandle) {
+    for (label, win) in app.webview_windows() {
+        if label.starts_with("pin_card_") {
+            let _ = win.hide();
+        }
+    }
 }
 
 #[tauri::command]
@@ -2948,16 +3167,28 @@ pub fn run() {
 
             let _ = sync_global_shortcuts(app.handle(), &initial_settings);
 
-            // Windows System Tray right-click menu (Show / Stack / Scratchpad / Settings / Quit)
-            let show_item = MenuItem::with_id(app, "show", "打开 LikePaste", true, None::<&str>)?;
-            let stack_item = MenuItem::with_id(app, "stack", "连续粘贴队列...", true, None::<&str>)?;
-            let scratch_item = MenuItem::with_id(app, "scratchpad", "临时收集箱笔记...", true, None::<&str>)?;
-            let settings_item = MenuItem::with_id(app, "settings", "偏好设置...", true, None::<&str>)?;
+            // Windows System Tray right-click menu
+            let is_en = initial_settings.language.starts_with("en");
+            let show_item = MenuItem::with_id(app, "show", if is_en { "Open LikePaste" } else { "打开 LikePaste" }, true, None::<&str>)?;
+            let stack_item = MenuItem::with_id(app, "stack", if is_en { "Paste Stack..." } else { "连续粘贴队列..." }, true, None::<&str>)?;
+            let scratch_item = MenuItem::with_id(app, "scratchpad", if is_en { "Scratchpad Inbox..." } else { "临时收集箱笔记..." }, true, None::<&str>)?;
+            let show_pins_item = MenuItem::with_id(app, "show_pins", if is_en { "Show Desktop Cards" } else { "显示所有桌面卡片" }, true, None::<&str>)?;
+            let hide_pins_item = MenuItem::with_id(app, "hide_pins", if is_en { "Hide Desktop Cards" } else { "收起所有桌面卡片" }, true, None::<&str>)?;
+            let settings_item = MenuItem::with_id(app, "settings", if is_en { "Preferences..." } else { "偏好设置..." }, true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", if is_en { "Quit" } else { "退出" }, true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
-                &[&show_item, &stack_item, &scratch_item, &settings_item, &sep, &quit_item],
+                &[
+                    &show_item,
+                    &stack_item,
+                    &scratch_item,
+                    &show_pins_item,
+                    &hide_pins_item,
+                    &settings_item,
+                    &sep,
+                    &quit_item,
+                ],
             )?;
 
             let mut tray_builder = TrayIconBuilder::new()
@@ -2967,6 +3198,27 @@ pub fn run() {
                     "show" => show_shelf_on_active_monitor(app),
                     "stack" => show_stack_window(app),
                     "scratchpad" => show_scratchpad_window(app),
+                    "show_pins" => {
+                        if let Some(st) = app.try_state::<AppState>() {
+                            if let Ok(cards) = st.db.list_pinned_cards() {
+                                for card in cards {
+                                    let label = format!("pin_card_{}", card.id);
+                                    if let Some(w) = app.get_webview_window(&label) {
+                                        let _ = w.show();
+                                    } else {
+                                        let _ = spawn_pinned_card_window(app, st.db.clone(), &card, None, None);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    "hide_pins" => {
+                        for (label, w) in app.webview_windows() {
+                            if label.starts_with("pin_card_") {
+                                let _ = w.hide();
+                            }
+                        }
+                    }
                     "settings" => show_settings_window(app),
                     "quit" => app.exit(0),
                     _ => {}
@@ -3019,6 +3271,18 @@ pub fn run() {
                             );
                             let _ = db_img_backfill.update_item_metadata_json(id, merged);
                         }
+                    }
+                }
+            });
+
+            // Restore persistent desktop pinned cards after startup settles
+            let db_restore = db.clone();
+            let app_restore = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(450));
+                if let Ok(cards) = db_restore.list_pinned_cards() {
+                    for card in cards.into_iter().take(MAX_PINNED_CARDS) {
+                        let _ = spawn_pinned_card_window(&app_restore, db_restore.clone(), &card, None, None);
                     }
                 }
             });
@@ -3091,7 +3355,15 @@ pub fn run() {
             hide_image_quick_access,
             resize_image_quick_access_stack,
             start_native_file_drag,
+            create_manual_item,
+            open_pin_card,
             open_pin_image_window,
+            get_pinned_card,
+            list_pinned_cards,
+            update_pinned_card,
+            close_pinned_card,
+            show_all_pinned_cards,
+            hide_all_pinned_cards,
             resize_pin_window,
             save_edited_image,
             save_item_image_to_desktop,

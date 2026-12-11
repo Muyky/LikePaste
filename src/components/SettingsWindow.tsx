@@ -46,6 +46,7 @@ import {
   testSmartAction,
 } from '../lib/api';
 import { DEFAULT_APP_SETTINGS } from '../lib/defaultSettings';
+import { translate } from '../lib/i18n';
 import { LAYOUT_MODE_OPTIONS } from '../lib/layouts';
 import { playCopySound } from '../lib/sound';
 import { LayoutMiniPreview } from './LayoutSwitcherMenu';
@@ -72,17 +73,6 @@ type TabId =
   | 'privacy'
   | 'stats'
   | 'guide';
-
-const TAB_META: Record<TabId, { title: string; subtitle: string }> = {
-  general: { title: '通用与外观', subtitle: '主题配色、启动交互、新手引导与格式回放偏好' },
-  overlays: { title: '悬浮窗与提醒', subtitle: '统一配置智能动作、图片快捷浮窗与复制轻提示的位置与时长' },
-  layout: { title: '窗口与尺寸', subtitle: '切换 6 种界面形态并微调面板、卡片与预览窗口尺寸' },
-  rules: { title: '智能规则', subtitle: '按来源应用或关键词自动归类看板、净化链接与设置脱敏' },
-  shortcuts: { title: '快捷键', subtitle: '自定义全局呼出、粘贴栈与面板操作热键' },
-  privacy: { title: '隐私与存储', subtitle: '忽略敏感应用、自动清理策略与完整数据导出 / 导入备份' },
-  stats: { title: '数据统计', subtitle: '本地离线剪贴板使用习惯与类型分布概览' },
-  guide: { title: '使用指南', subtitle: '核心功能亮点、快捷键速查与进阶使用技巧' },
-};
 
 const SIZE_PRESETS = [
   {
@@ -259,6 +249,8 @@ export const SettingsWindow: React.FC = () => {
     await persist({ ...draft, ...DEFAULT_SHORTCUTS }, '已恢复默认快捷键');
   };
 
+  const t = (key: Parameters<typeof translate>[1]) => translate(draft.language, key);
+
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white/94 text-slate-800 shadow-2xl backdrop-blur-2xl dark:border-white/12 dark:bg-zinc-900/94 dark:text-slate-100">
       {/* Draggable Titlebar */}
@@ -268,7 +260,7 @@ export const SettingsWindow: React.FC = () => {
       >
         <div className="pointer-events-none flex items-center gap-2">
           <Sliders className="h-4 w-4 text-blue-500" />
-          <span className="text-sm font-semibold">LikePaste · 偏好设置</span>
+          <span className="text-sm font-semibold">{t('settings.title')}</span>
           <span className="rounded-md bg-blue-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-600 dark:text-blue-400">
             v{pkg.version}
           </span>
@@ -288,25 +280,25 @@ export const SettingsWindow: React.FC = () => {
           {(
             [
               {
-                group: '基础配置',
+                group: t('settings.group.basic'),
                 items: [
-                  { id: 'general', label: '通用与外观', Icon: Sliders },
-                  { id: 'overlays', label: '悬浮窗与提醒', Icon: Bell },
-                  { id: 'layout', label: '窗口与尺寸', Icon: Maximize2 },
-                  { id: 'shortcuts', label: '快捷键', Icon: Keyboard },
+                  { id: 'general', label: t('settings.tab.general'), Icon: Sliders },
+                  { id: 'overlays', label: t('settings.tab.overlays'), Icon: Bell },
+                  { id: 'layout', label: t('settings.tab.layout'), Icon: Maximize2 },
+                  { id: 'shortcuts', label: t('settings.tab.shortcuts'), Icon: Keyboard },
                 ],
               },
               {
-                group: '自动化与数据',
+                group: t('settings.group.auto'),
                 items: [
-                  { id: 'rules', label: '智能规则', Icon: Sparkles },
-                  { id: 'privacy', label: '隐私与存储', Icon: Shield },
-                  { id: 'stats', label: '数据统计', Icon: BarChart3 },
+                  { id: 'rules', label: t('settings.tab.rules'), Icon: Sparkles },
+                  { id: 'privacy', label: t('settings.tab.privacy'), Icon: Shield },
+                  { id: 'stats', label: t('settings.tab.stats'), Icon: BarChart3 },
                 ],
               },
               {
-                group: '帮助',
-                items: [{ id: 'guide', label: '使用指南', Icon: BookOpen }],
+                group: t('settings.group.help'),
+                items: [{ id: 'guide', label: t('settings.tab.guide'), Icon: BookOpen }],
               },
             ] as const
           ).map(({ group, items }) => (
@@ -338,15 +330,56 @@ export const SettingsWindow: React.FC = () => {
         <main className="shelf-scroll-y flex-1 space-y-4 overflow-y-auto px-5 py-4 text-xs">
           <div className="border-b border-slate-900/6 pb-2.5 dark:border-white/8">
             <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">
-              {TAB_META[tab].title}
+              {t(`settings.tab.${tab}` as Parameters<typeof translate>[1])}
             </h2>
             <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-              {TAB_META[tab].subtitle}
+              {t(`settings.sub.${tab}` as Parameters<typeof translate>[1])}
             </p>
           </div>
 
           {tab === 'general' && (
           <>
+            {/* Display Language */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-600 dark:text-slate-300">
+                  {t('settings.language')}
+                </span>
+                <span className="text-[10.5px] text-slate-400">
+                  {draft.language === 'en-US' ? 'English' : '简体中文'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                {(
+                  [
+                    { id: 'zh-CN', label: '简体中文', desc: '默认中文界面' },
+                    { id: 'en-US', label: 'English', desc: 'English UI' },
+                  ] as const
+                ).map((lang) => (
+                  <button
+                    key={lang.id}
+                    type="button"
+                    onClick={() =>
+                      void persist(
+                        { ...draft, language: lang.id },
+                        lang.id === 'en-US' ? 'Switched to English' : '已切换为简体中文'
+                      )
+                    }
+                    className={[
+                      'flex flex-col items-start gap-0.5 rounded-xl border px-3 py-2 text-left transition-colors',
+                      (draft.language || 'zh-CN') === lang.id
+                        ? 'border-blue-500 bg-blue-500/10 text-blue-600 dark:text-blue-400'
+                        : 'border-slate-900/10 hover:bg-slate-900/5 dark:border-white/10 dark:hover:bg-white/6',
+                    ].join(' ')}
+                  >
+                    <span className="font-semibold">{lang.label}</span>
+                    <span className="text-[10.5px] opacity-70">{lang.desc}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="text-[10.5px] text-slate-400">{t('settings.languageDesc')}</div>
+            </div>
+
             {/* Theme */}
             <div className="space-y-2">
               <div className="font-semibold text-slate-600 dark:text-slate-300">外观主题</div>
@@ -2160,14 +2193,14 @@ export const SettingsWindow: React.FC = () => {
             onClick={() => void closeSettings()}
             className="rounded-xl px-3.5 py-1.5 text-xs text-slate-500 hover:bg-slate-900/6 dark:hover:bg-white/10"
           >
-            关闭
+            {t('settings.close')}
           </button>
           <button
             type="button"
             onClick={() => void handleSaveAll()}
             className="rounded-xl bg-blue-500 px-4 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-600"
           >
-            保存设置
+            {t('settings.save')}
           </button>
         </div>
       </footer>

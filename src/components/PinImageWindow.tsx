@@ -1,36 +1,90 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Copy, Maximize2, Minimize2, Pencil, RotateCcw, ScanText, X } from 'lucide-react';
+import {
+  Check,
+  Code2,
+  Copy,
+  ExternalLink,
+  Maximize2,
+  Minimize2,
+  Pencil,
+  Pin,
+  PinOff,
+  RotateCcw,
+  ScanText,
+  X,
+} from 'lucide-react';
 import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
 import {
+  closePinnedCard,
+  copyTextOnly,
   getItemById,
+  getPinnedCard,
+  getSettings,
+  openExternalUrl,
   openImageStudio,
   pasteItem,
   resizePinWindow,
   resolveImageSrc,
+  subscribeSettingsUpdated,
   updateItemContent,
+  updatePinnedCard,
 } from '../lib/api';
-import type { ClipboardItem } from '../types';
+import { translate } from '../lib/i18n';
+import type { AppLanguage, ClipboardItem, PinnedCard, ThemeMode } from '../types';
 import { LiveTextImage } from './LiveTextImage';
+import { looksLikeMarkdown, MarkdownView } from './MarkdownView';
+
+const STICKY_THEMES = [
+  { id: 'default', dot: '#64748B', light: 'bg-white/94 text-slate-800 border-slate-900/12', dark: 'dark:bg-zinc-900/94 dark:text-slate-100 dark:border-white/14' },
+  { id: 'yellow', dot: '#F59E0B', light: 'bg-amber-50/96 text-amber-950 border-amber-400/35', dark: 'dark:bg-amber-950/92 dark:text-amber-50 dark:border-amber-400/30' },
+  { id: 'blue', dot: '#3B82F6', light: 'bg-sky-50/96 text-sky-950 border-sky-400/35', dark: 'dark:bg-slate-900/94 dark:text-sky-50 dark:border-sky-400/30' },
+  { id: 'green', dot: '#10B981', light: 'bg-emerald-50/96 text-emerald-950 border-emerald-400/35', dark: 'dark:bg-emerald-950/92 dark:text-emerald-50 dark:border-emerald-400/30' },
+  { id: 'pink', dot: '#EC4899', light: 'bg-rose-50/96 text-rose-950 border-rose-400/35', dark: 'dark:bg-rose-950/92 dark:text-rose-50 dark:border-rose-400/30' },
+  { id: 'purple', dot: '#8B5CF6', light: 'bg-violet-50/96 text-violet-950 border-violet-400/35', dark: 'dark:bg-violet-950/92 dark:text-violet-50 dark:border-violet-400/30' },
+] as const;
+
+function getCapsuleFallbackLabel(card: PinnedCard | null, item: ClipboardItem | null): string {
+  if (card?.title?.trim()) return card.title.trim();
+  if (item?.alias?.trim()) return item.alias.trim();
+  if (!item) return '桌面卡片';
+  if (item.contentType === 'image') return item.previewTitle || '悬浮图片';
+  const firstLine = item.textContent
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find((l) => l.length > 0);
+  if (!firstLine) return '空白便签';
+  return firstLine.length > 26 ? `${firstLine.slice(0, 26)}…` : firstLine;
+}
 
 export const PinImageWindow: React.FC = () => {
+  const [cardId, setCardId] = useState<number>(0);
+  const [card, setCard] = useState<PinnedCard | null>(null);
   const [item, setItem] = useState<ClipboardItem | null>(null);
+  const [language, setLanguage] = useState<AppLanguage>('zh-CN');
   const [ratio, setRatio] = useState<number>(1.33);
   const [naturalPx, setNaturalPx] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [opacity, setOpacity] = useState(1);
+  const [alwaysOnTop, setAlwaysOnTop] = useState(true);
+  const [stickyColor, setStickyColor] = useState<string>('default');
   const [collapsed, setCollapsed] = useState(false);
-  const [capsuleSize, setCapsuleSize] = useState<{ w: number; h: number }>({ w: 204, h: 38 });
+  const [capsuleSize, setCapsuleSize] = useState<{ w: number; h: number }>({ w: 220, h: 38 });
   const [renamingCapsule, setRenamingCapsule] = useState(false);
   const [capsuleNameDraft, setCapsuleNameDraft] = useState('');
+  const [editingNote, setEditingNote] = useState(false);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [mdRender, setMdRender] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [liveTextEnabled, setLiveTextEnabled] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
   const [hint, setHint] = useState<string | null>(null);
 
-  const savedSizeRef = useRef<{ w: number; h: number }>({ w: 420, h: 300 });
+  const savedSizeRef = useRef<{ w: number; h: number }>({ w: 360, h: 280 });
   const hintTimerRef = useRef<number | null>(null);
   const targetRatioFactorRef = useRef(1);
   const zoomInFlightRef = useRef(false);
   const zoomRafRef = useRef<number | null>(null);
+
+  const t = (key: Parameters<typeof translate>[1]) => translate(language, key);
 
   const flashHint = useCallback((msg: string) => {
     setHint(msg);
@@ -38,64 +92,122 @@ export const PinImageWindow: React.FC = () => {
     hintTimerRef.current = window.setTimeout(() => setHint(null), 1100);
   }, []);
 
+  // Sync theme & display language
+  useEffect(() => {
+    const applyTheme = (mode: ThemeMode) => {
+      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.classList.toggle('dark', mode === 'dark' || (mode === 'system' && prefersDark));
+    };
+    void getSettings().then((s) => {
+      applyTheme(s.theme);
+      setLanguage(s.language || 'zh-CN');
+    });
+    let unsub: (() => void) | null = null;
+    void subscribeSettingsUpdated((s) => {
+      applyTheme(s.theme);
+      setLanguage(s.language || 'zh-CN');
+    }).then((fn) => {
+      unsub = fn;
+    });
+    return () => {
+      unsub?.();
+    };
+  }, []);
+
   useEffect(() => {
     document.documentElement.style.background = 'transparent';
     document.body.style.background = 'transparent';
 
     const params = new URLSearchParams(window.location.search);
-    const id = Number(params.get('id'));
+    const cid = Number(params.get('cardId') || 0);
+    const id = Number(params.get('id') || 0);
     const r = Number(params.get('ratio'));
     const nw = Number(params.get('nw'));
     const nh = Number(params.get('nh'));
     const startCollapsed = params.get('collapsed') === '1';
-    if (Number.isFinite(r) && r > 0.1 && r < 10) {
-      setRatio(r);
-    }
+
+    if (cid > 0) setCardId(cid);
+    if (Number.isFinite(r) && r > 0.1 && r < 10) setRatio(r);
     if (Number.isFinite(nw) && nw > 0 && Number.isFinite(nh) && nh > 0) {
       setNaturalPx({ w: nw, h: nh });
-      if (startCollapsed) {
-        const dpr = window.devicePixelRatio || 1;
-        const w = Math.max(220, Math.min(540, Math.round(nw / dpr)));
-        const h = Math.max(140, Math.min(440, Math.round(w / (r > 0.1 ? r : 1.33))));
-        savedSizeRef.current = { w, h };
+    }
+    if (startCollapsed) setCollapsed(true);
+
+    const loadData = async () => {
+      let targetItemId = id;
+      if (cid > 0) {
+        const persisted = await getPinnedCard(cid).catch(() => null);
+        if (persisted) {
+          setCard(persisted);
+          setOpacity(persisted.opacity || 1);
+          setAlwaysOnTop(persisted.alwaysOnTop);
+          setStickyColor(persisted.color || 'default');
+          setCapsuleSize({ w: persisted.capsuleW || 220, h: persisted.capsuleH || 38 });
+          setCollapsed(persisted.form === 'capsule' || startCollapsed);
+          const dpr = window.devicePixelRatio || 1;
+          savedSizeRef.current = {
+            w: Math.max(180, Math.round(persisted.w / dpr)),
+            h: Math.max(120, Math.round(persisted.h / dpr)),
+          };
+          if (persisted.itemId) targetItemId = persisted.itemId;
+        }
       }
-    }
-    if (startCollapsed) {
-      setCollapsed(true);
-    }
-    if (id > 0) {
-      getItemById(id)
-        .then((found) => {
-          if (found) setItem(found);
+      if (targetItemId > 0) {
+        const found = await getItemById(targetItemId).catch(() => null);
+        if (found) {
+          setItem(found);
+          setNoteDraft(found.textContent);
+          setMdRender(
+            (found.contentType === 'text' || found.contentType === 'code') &&
+              looksLikeMarkdown(found.textContent)
+          );
+        }
+      }
+    };
+    void loadData();
+  }, []);
+
+  const persistCardPatch = useCallback(
+    (patch: Parameters<typeof updatePinnedCard>[1]) => {
+      if (cardId <= 0) return;
+      void updatePinnedCard(cardId, patch)
+        .then((updated) => {
+          if (updated) setCard(updated);
         })
         .catch(() => {});
-    }
-  }, []);
+    },
+    [cardId]
+  );
 
   const closeWindow = useCallback(() => {
-    void getCurrentWindow().close();
-  }, []);
+    if (cardId > 0) {
+      void closePinnedCard(cardId);
+    } else {
+      void getCurrentWindow().close();
+    }
+  }, [cardId]);
 
-  // Reset to exact 1:1 native physical pixel size for razor-sharp clarity
+  const isImage = item?.contentType === 'image';
+
+  // Reset to exact 1:1 native physical pixel size for razor-sharp clarity (image cards)
   const resetToNativeSize = useCallback(async () => {
     setCtxMenu(null);
-    if (naturalPx.w <= 0 || naturalPx.h <= 0) return;
+    if (!isImage || naturalPx.w <= 0 || naturalPx.h <= 0) return;
     const dpr = window.devicePixelRatio || 1;
     const curPhysW = Math.max(1, window.innerWidth * dpr);
     const factor = naturalPx.w / curPhysW;
     if (Math.abs(factor - 1) < 0.01) {
-      flashHint('当前已是 100% 原图');
+      flashHint('100%');
       return;
     }
     try {
       await resizePinWindow(factor, ratio);
-      flashHint('100% 原图大小');
+      flashHint('100%');
     } catch {
-      // ignore in browser preview
+      // ignore
     }
-  }, [naturalPx, ratio, flashHint]);
+  }, [isImage, naturalPx, ratio, flashHint]);
 
-  // Dismiss context menu on outside click or blur
   useEffect(() => {
     if (!ctxMenu) return;
     const dismiss = () => setCtxMenu(null);
@@ -107,10 +219,9 @@ export const PinImageWindow: React.FC = () => {
     };
   }, [ctxMenu]);
 
-  // Keyboard shortcuts: Esc closes menu -> exits live text -> closes window; '0' resets 100% native size
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (renamingCapsule) return;
+      if (renamingCapsule || editingNote) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         if (ctxMenu) {
@@ -123,16 +234,16 @@ export const PinImageWindow: React.FC = () => {
           return;
         }
         closeWindow();
-      } else if (e.key === '0' && !liveTextEnabled && !collapsed) {
+      } else if (e.key === '0' && isImage && !liveTextEnabled && !collapsed) {
         e.preventDefault();
         void resetToNativeSize();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [closeWindow, ctxMenu, liveTextEnabled, collapsed, flashHint, resetToNativeSize, renamingCapsule]);
+  }, [closeWindow, ctxMenu, liveTextEnabled, collapsed, isImage, flashHint, resetToNativeSize, renamingCapsule, editingNote]);
 
-  // Damped 60fps zoom pump: smoothly interpolates toward accumulated wheel target without stutter
+  // Damped 60fps zoom pump for image cards
   const pumpZoom = useCallback(() => {
     if (zoomInFlightRef.current) return;
     const remaining = targetRatioFactorRef.current;
@@ -141,8 +252,6 @@ export const PinImageWindow: React.FC = () => {
       targetRatioFactorRef.current = 1;
       return;
     }
-
-    // Apply smooth exponential damping step (faster when far, buttery deceleration as it settles)
     const stepFactor = diff < 0.025 ? remaining : Math.pow(remaining, 0.44);
     targetRatioFactorRef.current = remaining / stepFactor;
     zoomInFlightRef.current = true;
@@ -151,13 +260,10 @@ export const PinImageWindow: React.FC = () => {
       .then((res) => {
         const newPhysW = res?.[0] ?? 0;
         if (naturalPx.w > 0 && newPhysW > 0) {
-          const pct = Math.round((newPhysW / naturalPx.w) * 100);
-          flashHint(`${pct}%`);
+          flashHint(`${Math.round((newPhysW / naturalPx.w) * 100)}%`);
         }
       })
-      .catch(() => {
-        // ignore in browser preview
-      })
+      .catch(() => {})
       .finally(() => {
         zoomInFlightRef.current = false;
         if (Math.abs(targetRatioFactorRef.current - 1) >= 0.004) {
@@ -173,27 +279,25 @@ export const PinImageWindow: React.FC = () => {
 
   useEffect(() => {
     return () => {
-      if (zoomRafRef.current !== null) {
-        window.cancelAnimationFrame(zoomRafRef.current);
-      }
+      if (zoomRafRef.current !== null) window.cancelAnimationFrame(zoomRafRef.current);
     };
   }, []);
 
-  // Wheel: smooth damped center-anchored resize in Rust; Ctrl+Wheel: opacity
   const handleWheel = useCallback(
     (e: React.WheelEvent) => {
-      e.preventDefault();
       if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
         const delta = e.deltaY < 0 ? 0.08 : -0.08;
         setOpacity((prev) => {
           const next = Math.max(0.25, Math.min(1, +(prev + delta).toFixed(2)));
-          flashHint(`透明度 ${Math.round(next * 100)}%`);
+          flashHint(`${Math.round(next * 100)}%`);
+          persistCardPatch({ opacity: next });
           return next;
         });
         return;
       }
-
-      if (collapsed) return;
+      if (!isImage || collapsed) return;
+      e.preventDefault();
       const clampedDelta = Math.max(-160, Math.min(160, e.deltaY));
       const tickFactor = Math.pow(1.00115, -clampedDelta);
       targetRatioFactorRef.current = Math.max(
@@ -207,65 +311,97 @@ export const PinImageWindow: React.FC = () => {
         });
       }
     },
-    [collapsed, flashHint, pumpZoom]
+    [isImage, collapsed, flashHint, pumpZoom, persistCardPatch]
   );
 
   const toggleCollapse = async () => {
     setCtxMenu(null);
     setRenamingCapsule(false);
+    setEditingNote(false);
     try {
       if (!collapsed) {
         savedSizeRef.current = { w: window.innerWidth, h: window.innerHeight };
         await getCurrentWindow().setSize(new LogicalSize(capsuleSize.w, capsuleSize.h));
         setCollapsed(true);
+        persistCardPatch({ form: 'capsule' });
       } else {
         await getCurrentWindow().setSize(
           new LogicalSize(savedSizeRef.current.w, savedSizeRef.current.h)
         );
         setCollapsed(false);
+        persistCardPatch({ form: 'card' });
       }
     } catch {
       setCollapsed((v) => !v);
     }
   };
 
-  const resizeCapsuleByWheel = useCallback(async (e: React.WheelEvent) => {
-    e.preventDefault();
-    if (e.ctrlKey || e.metaKey) {
-      const delta = e.deltaY < 0 ? 0.08 : -0.08;
-      setOpacity((prev) => Math.max(0.25, Math.min(1, +(prev + delta).toFixed(2))));
-      return;
-    }
-    const grow = e.deltaY < 0;
-    const nextW = Math.max(152, Math.min(380, capsuleSize.w + (grow ? 18 : -18)));
-    const nextH = Math.max(32, Math.min(56, capsuleSize.h + (grow ? 2 : -2)));
-    setCapsuleSize({ w: nextW, h: nextH });
-    try {
-      await getCurrentWindow().setSize(new LogicalSize(nextW, nextH));
-    } catch {
-      // ignore in browser preview
-    }
-  }, [capsuleSize]);
+  const toggleAlwaysOnTop = () => {
+    const next = !alwaysOnTop;
+    setAlwaysOnTop(next);
+    persistCardPatch({ alwaysOnTop: next });
+    flashHint(next ? t('pin.topmost') : t('pin.normalLayer'));
+  };
+
+  const changeStickyColor = (colorId: string) => {
+    setStickyColor(colorId);
+    persistCardPatch({ color: colorId });
+  };
+
+  const resizeCapsuleByWheel = useCallback(
+    async (e: React.WheelEvent) => {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) {
+        const delta = e.deltaY < 0 ? 0.08 : -0.08;
+        setOpacity((prev) => {
+          const next = Math.max(0.25, Math.min(1, +(prev + delta).toFixed(2)));
+          persistCardPatch({ opacity: next });
+          return next;
+        });
+        return;
+      }
+      const grow = e.deltaY < 0;
+      const nextW = Math.max(152, Math.min(380, capsuleSize.w + (grow ? 18 : -18)));
+      const nextH = Math.max(32, Math.min(56, capsuleSize.h + (grow ? 2 : -2)));
+      setCapsuleSize({ w: nextW, h: nextH });
+      persistCardPatch({ capsuleW: nextW, capsuleH: nextH });
+      try {
+        await getCurrentWindow().setSize(new LogicalSize(nextW, nextH));
+      } catch {
+        // ignore
+      }
+    },
+    [capsuleSize, persistCardPatch]
+  );
 
   const startCapsuleRename = () => {
-    if (!item) return;
-    setCapsuleNameDraft(item.alias ?? '');
+    setCapsuleNameDraft(card?.title ?? item?.alias ?? '');
     setRenamingCapsule(true);
   };
 
   const commitCapsuleRename = async () => {
-    if (!item) {
-      setRenamingCapsule(false);
-      return;
-    }
-    const nextAlias = capsuleNameDraft.trim();
+    const nextTitle = capsuleNameDraft.trim();
     setRenamingCapsule(false);
-    if (nextAlias === (item.alias ?? '').trim()) return;
+    if (cardId > 0) {
+      // Save to pinned card's own independent title (does not pollute global item.alias)
+      persistCardPatch({ title: nextTitle });
+    } else if (item) {
+      const updated = await updateItemContent(item.id, nextTitle || null, item.textContent).catch(
+        () => null
+      );
+      if (updated) setItem(updated);
+    }
+  };
+
+  const commitNoteEdit = async () => {
+    setEditingNote(false);
+    if (!item || noteDraft === item.textContent) return;
     try {
-      const updated = await updateItemContent(item.id, nextAlias || null, item.textContent);
+      const updated = await updateItemContent(item.id, item.alias ?? null, noteDraft);
       setItem(updated);
+      flashHint('已保存');
     } catch {
-      // ignore error
+      // ignore
     }
   };
 
@@ -273,36 +409,38 @@ export const PinImageWindow: React.FC = () => {
     setCtxMenu(null);
     setLiveTextEnabled((prev) => {
       const next = !prev;
-      flashHint(next ? '已开启选字模式（可划选图内文字）' : '已切回贴图拖动模式');
+      flashHint(next ? '已开启选字模式' : '已切回拖动模式');
       return next;
     });
   }, [flashHint]);
 
   const startDrag = (e: React.MouseEvent, forceAllow = false) => {
     if (e.button !== 0) return;
-    if ((e.target as HTMLElement).closest('button, [data-pin-menu]')) return;
+    if ((e.target as HTMLElement).closest('button, input, textarea, [data-pin-menu]')) return;
     if (liveTextEnabled && !forceAllow) return;
     void getCurrentWindow().startDragging();
   };
 
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
-    const menuW = 172;
-    const menuH = 228;
+    const menuW = 176;
+    const menuH = isImage ? 236 : 190;
     const x = Math.max(6, Math.min(window.innerWidth - menuW - 6, e.clientX));
     const y = Math.max(6, Math.min(window.innerHeight - menuH - 6, e.clientY));
     setCtxMenu({ x, y });
   };
 
+  const activeTheme = STICKY_THEMES.find((c) => c.id === stickyColor) ?? STICKY_THEMES[0];
+
   if (!item) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center rounded-lg bg-zinc-900/85 text-xs text-white/75 backdrop-blur-xl">
-        加载中...
+      <div className="flex h-screen w-screen items-center justify-center rounded-xl bg-zinc-900/85 text-xs text-white/75 backdrop-blur-xl">
+        ...
       </div>
     );
   }
 
-  // Collapsed compact pill mode (resizable via wheel, supports inline rename synced to item alias)
+  // ---------- 1. Capsule Mode (all card types, theme-aware, independent title & persisted size) ----------
   if (collapsed) {
     return (
       <div
@@ -316,11 +454,14 @@ export const PinImageWindow: React.FC = () => {
           if ((e.target as HTMLElement).closest('input, button')) return;
           void toggleCollapse();
         }}
-        title="滚轮调节胶囊大小 · 双击展开贴图"
-        className="flex h-screen w-screen cursor-move items-center justify-between gap-2 rounded-full border border-white/20 bg-zinc-900/92 px-3 text-[11.5px] font-medium text-white backdrop-blur-xl select-none"
+        title="滚轮调节胶囊大小 · 双击展开卡片"
+        className={`flex h-screen w-screen cursor-move items-center justify-between gap-2 rounded-full border px-3 text-[11.5px] font-medium shadow-lg backdrop-blur-2xl select-none ${activeTheme.light} ${activeTheme.dark}`}
       >
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <span className="h-2 w-2 shrink-0 rounded-full bg-blue-400" />
+          <span
+            style={{ backgroundColor: activeTheme.dot }}
+            className="h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white/25"
+          />
           {renamingCapsule ? (
             <input
               type="text"
@@ -338,8 +479,8 @@ export const PinImageWindow: React.FC = () => {
                   setRenamingCapsule(false);
                 }
               }}
-              placeholder="输入胶囊名称..."
-              className="min-w-0 flex-1 rounded-md bg-white/12 px-1.5 py-0.5 text-[11px] text-white outline-none ring-1 ring-blue-400/70"
+              placeholder={t('pin.renameCapsule')}
+              className="min-w-0 flex-1 rounded-md bg-black/10 px-1.5 py-0.5 text-[11px] outline-none ring-1 ring-blue-400/70 dark:bg-white/12"
             />
           ) : (
             <span
@@ -347,10 +488,10 @@ export const PinImageWindow: React.FC = () => {
                 e.stopPropagation();
                 startCapsuleRename();
               }}
-              title="双击重命名胶囊"
-              className="truncate cursor-text"
+              title={t('pin.renameCapsule')}
+              className="cursor-text truncate"
             >
-              {item.alias?.trim() || '已折叠贴图'}
+              {getCapsuleFallbackLabel(card, item)}
             </span>
           )}
         </div>
@@ -358,26 +499,26 @@ export const PinImageWindow: React.FC = () => {
           {!renamingCapsule && (
             <button
               type="button"
-              title="重命名胶囊"
+              title={t('pin.renameCapsule')}
               onClick={startCapsuleRename}
-              className="rounded-full p-1 text-white/65 hover:bg-white/15 hover:text-white"
+              className="rounded-full p-1 opacity-65 hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/15"
             >
               <Pencil className="h-3 w-3" />
             </button>
           )}
           <button
             type="button"
-            title="展开贴图"
+            title={t('pin.expand')}
             onClick={() => void toggleCollapse()}
-            className="rounded-full p-1 text-white/75 hover:bg-white/15 hover:text-white"
+            className="rounded-full p-1 opacity-75 hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/15"
           >
             <Maximize2 className="h-3 w-3" />
           </button>
           <button
             type="button"
-            title="关闭 (Esc)"
+            title={t('pin.close')}
             onClick={closeWindow}
-            className="rounded-full p-1 text-white/75 hover:bg-red-500/80 hover:text-white"
+            className="rounded-full p-1 opacity-75 hover:bg-red-500/80 hover:text-white hover:opacity-100"
           >
             <X className="h-3 w-3" />
           </button>
@@ -386,200 +527,355 @@ export const PinImageWindow: React.FC = () => {
     );
   }
 
+  // ---------- 2. Image Pin Card Mode (1:1 crisp full-bleed + smooth zoom + optional Live Text) ----------
+  if (isImage) {
+    return (
+      <div
+        style={{ opacity }}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        onWheel={handleWheel}
+        onMouseDown={(e) => startDrag(e)}
+        onContextMenu={handleContextMenu}
+        onDoubleClick={(e) => {
+          if (liveTextEnabled) return;
+          if (!(e.target as HTMLElement).closest('button, [data-pin-menu]')) {
+            void toggleCollapse();
+          }
+        }}
+        className={[
+          'relative flex h-screen w-screen items-center justify-center overflow-hidden rounded-lg bg-zinc-950 select-none',
+          liveTextEnabled ? 'cursor-text' : 'cursor-move',
+        ].join(' ')}
+      >
+        {liveTextEnabled ? (
+          <LiveTextImage
+            item={item}
+            interactive={true}
+            autoFetchLayout={true}
+            onItemUpdated={(updated) => setItem(updated)}
+            onCopiedText={(txt) => flashHint(`${txt.length} 字`)}
+          />
+        ) : (
+          <img
+            src={resolveImageSrc(item.textContent)}
+            alt={item.previewTitle || '悬浮贴图'}
+            draggable={false}
+            decoding="sync"
+            onLoad={(e) => {
+              const img = e.currentTarget;
+              if (img.naturalWidth > 0 && img.naturalHeight > 0 && naturalPx.w === 0) {
+                setNaturalPx({ w: img.naturalWidth, h: img.naturalHeight });
+              }
+            }}
+            className="block h-full w-full select-none object-fill"
+          />
+        )}
+
+        <div
+          className={[
+            'pointer-events-none absolute inset-0 rounded-lg ring-1 ring-inset',
+            liveTextEnabled ? 'ring-blue-400/75' : 'ring-white/22',
+          ].join(' ')}
+        />
+
+        {/* Floating Hover Pill */}
+        <div
+          onMouseDown={(e) => startDrag(e, true)}
+          className={[
+            'absolute top-2 left-1/2 z-30 flex -translate-x-1/2 cursor-move items-center gap-0.5 rounded-full border border-white/15 bg-zinc-900/85 px-1.5 py-1 text-white shadow-xl backdrop-blur-xl transition-all duration-150',
+            hovered || liveTextEnabled
+              ? 'translate-y-0 opacity-100'
+              : 'pointer-events-none -translate-y-1.5 opacity-0',
+          ].join(' ')}
+        >
+          <button
+            type="button"
+            title={t('pin.liveText')}
+            onClick={toggleLiveText}
+            className={[
+              'rounded-full p-1.5 transition-colors',
+              liveTextEnabled ? 'bg-blue-500 text-white' : 'text-white/80 hover:bg-white/15 hover:text-white',
+            ].join(' ')}
+          >
+            <ScanText className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title={alwaysOnTop ? t('pin.topmost') : t('pin.normalLayer')}
+            onClick={toggleAlwaysOnTop}
+            className={[
+              'rounded-full p-1.5 transition-colors',
+              alwaysOnTop ? 'text-sky-400 hover:bg-white/15' : 'text-white/55 hover:bg-white/15',
+            ].join(' ')}
+          >
+            {alwaysOnTop ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            type="button"
+            title={t('pin.copy')}
+            onClick={async () => {
+              await pasteItem(item, false, false);
+              flashHint('已复制');
+            }}
+            className="rounded-full p-1.5 text-white/80 hover:bg-white/15 hover:text-white"
+          >
+            <Copy className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title={t('pin.edit')}
+            onClick={() => void openImageStudio(item.id)}
+            className="rounded-full p-1.5 text-white/80 hover:bg-white/15 hover:text-white"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title={t('pin.toCapsule')}
+            onClick={() => void toggleCollapse()}
+            className="rounded-full p-1.5 text-white/80 hover:bg-white/15 hover:text-white"
+          >
+            <Minimize2 className="h-3.5 w-3.5" />
+          </button>
+          <span className="mx-0.5 h-3.5 w-px bg-white/15" />
+          <button
+            type="button"
+            title={t('pin.close')}
+            onClick={closeWindow}
+            className="rounded-full p-1.5 text-white/80 hover:bg-red-500/85 hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        {ctxMenu && (
+          <div
+            data-pin-menu="1"
+            onMouseDown={(e) => e.stopPropagation()}
+            style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }}
+            className="fixed z-40 w-44 rounded-xl border border-white/15 bg-zinc-900/95 p-1 text-[11.5px] text-white/90 shadow-2xl backdrop-blur-xl"
+          >
+            <button
+              type="button"
+              onClick={toggleLiveText}
+              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/12"
+            >
+              <span className="flex items-center gap-2">
+                <ScanText className="h-3.5 w-3.5 text-blue-400" />
+                {t('pin.liveText')}
+              </span>
+              <span className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold ${liveTextEnabled ? 'bg-blue-500 text-white' : 'bg-white/10 text-white/55'}`}>
+                {liveTextEnabled ? 'ON' : 'OFF'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void resetToNativeSize()}
+              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/12"
+            >
+              <span className="flex items-center gap-2">
+                <RotateCcw className="h-3.5 w-3.5 text-white/70" />
+                {t('pin.nativeSize')}
+              </span>
+              <span className="font-mono text-[9.5px] text-white/45">0</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCtxMenu(null);
+                toggleAlwaysOnTop();
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/12"
+            >
+              {alwaysOnTop ? <PinOff className="h-3.5 w-3.5 text-white/70" /> : <Pin className="h-3.5 w-3.5 text-sky-400" />}
+              {alwaysOnTop ? t('pin.normalLayer') : t('pin.topmost')}
+            </button>
+            <button
+              type="button"
+              onClick={() => void toggleCollapse()}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/12"
+            >
+              <Minimize2 className="h-3.5 w-3.5 text-white/70" />
+              {t('pin.toCapsule')}
+            </button>
+            <div className="my-1 h-px bg-white/10" />
+            <button
+              type="button"
+              onClick={closeWindow}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-red-400 hover:bg-red-500/20"
+            >
+              <X className="h-3.5 w-3.5" />
+              {t('pin.close')}
+            </button>
+          </div>
+        )}
+
+        {hint && (
+          <div className="pointer-events-none absolute bottom-2.5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/78 px-2.5 py-0.5 text-[10.5px] font-medium text-white shadow-lg backdrop-blur-md">
+            <Check className="h-3 w-3 text-emerald-400" />
+            {hint}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ---------- 3. General Desktop Sticky Card Mode (Text / Markdown / Code / Link / Color / Files) ----------
+  const isEditable = item.contentType === 'text' || item.contentType === 'code' || item.contentType === 'link';
+
   return (
     <div
       style={{ opacity }}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
       onWheel={handleWheel}
-      onMouseDown={(e) => startDrag(e)}
       onContextMenu={handleContextMenu}
-      onDoubleClick={(e) => {
-        if (liveTextEnabled) return;
-        if (!(e.target as HTMLElement).closest('button, [data-pin-menu]')) {
-          void toggleCollapse();
-        }
-      }}
-      className={[
-        'relative flex h-screen w-screen items-center justify-center overflow-hidden rounded-lg bg-zinc-950 select-none',
-        liveTextEnabled ? 'cursor-text' : 'cursor-move',
-      ].join(' ')}
+      className={`relative flex h-screen w-screen flex-col overflow-hidden rounded-2xl border shadow-2xl backdrop-blur-2xl ${activeTheme.light} ${activeTheme.dark}`}
     >
-      {/* Full-bleed exact 100%x100% image with zero border pixel inset so 1:1 display is razor-sharp */}
-      {liveTextEnabled ? (
-        <LiveTextImage
-          item={item}
-          interactive={true}
-          autoFetchLayout={true}
-          onItemUpdated={(updated) => setItem(updated)}
-          onCopiedText={(txt) => flashHint(`已复制 ${txt.length} 字`)}
-        />
-      ) : (
-        <img
-          src={resolveImageSrc(item.textContent)}
-          alt={item.previewTitle || '悬浮贴图'}
-          draggable={false}
-          decoding="sync"
-          onLoad={(e) => {
-            const img = e.currentTarget;
-            if (img.naturalWidth > 0 && img.naturalHeight > 0 && naturalPx.w === 0) {
-              setNaturalPx({ w: img.naturalWidth, h: img.naturalHeight });
-            }
-          }}
-          className="block h-full w-full select-none object-fill"
-        />
-      )}
-
-      {/* Zero-layout-cost crisp inset frame overlay (never steals 2px from image pixels or slows resize) */}
-      <div
-        className={[
-          'pointer-events-none absolute inset-0 rounded-lg ring-1 ring-inset',
-          liveTextEnabled ? 'ring-blue-400/75' : 'ring-white/22',
-        ].join(' ')}
-      />
-
-      {/* CleanShot-style Floating Hover Pill (invisible when not hovered; always draggable even in Live Text mode) */}
-      <div
+      {/* Draggable Sticky Header */}
+      <header
         onMouseDown={(e) => startDrag(e, true)}
-        className={[
-          'absolute top-2 left-1/2 z-30 flex -translate-x-1/2 cursor-move items-center gap-0.5 rounded-full border border-white/15 bg-zinc-900/85 px-1.5 py-1 text-white shadow-xl backdrop-blur-xl transition-all duration-150',
-          hovered || liveTextEnabled
-            ? 'translate-y-0 opacity-100'
-            : 'pointer-events-none -translate-y-1.5 opacity-0',
-        ].join(' ')}
+        onDoubleClick={(e) => {
+          if (!(e.target as HTMLElement).closest('button')) void toggleCollapse();
+        }}
+        className="flex h-9 shrink-0 cursor-move items-center justify-between gap-2 border-b border-black/8 px-3 select-none dark:border-white/10"
       >
-        <button
-          type="button"
-          title={liveTextEnabled ? '退出选字模式（恢复整窗拖动）' : '开启选字模式 (Live Text)'}
-          onClick={toggleLiveText}
-          className={[
-            'rounded-full p-1.5 transition-colors',
-            liveTextEnabled
-              ? 'bg-blue-500 text-white hover:bg-blue-600'
-              : 'text-white/80 hover:bg-white/15 hover:text-white',
-          ].join(' ')}
-        >
-          <ScanText className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          title="复制图片"
-          onClick={async () => {
-            await pasteItem(item, false, false);
-            flashHint('已复制图片');
-          }}
-          className="rounded-full p-1.5 text-white/80 transition-colors hover:bg-white/15 hover:text-white"
-        >
-          <Copy className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          title="编辑图片"
-          onClick={() => void openImageStudio(item.id)}
-          className="rounded-full p-1.5 text-white/80 transition-colors hover:bg-white/15 hover:text-white"
-        >
-          <Pencil className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          title="转化为胶囊（双击可展开）"
-          onClick={() => void toggleCollapse()}
-          className="rounded-full p-1.5 text-white/80 transition-colors hover:bg-white/15 hover:text-white"
-        >
-          <Minimize2 className="h-3.5 w-3.5" />
-        </button>
-        <span className="mx-0.5 h-3.5 w-px bg-white/15" />
-        <button
-          type="button"
-          title="关闭贴图 (Esc)"
-          onClick={closeWindow}
-          className="rounded-full p-1.5 text-white/80 transition-colors hover:bg-red-500/85 hover:text-white"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
-      </div>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span
+            style={{ backgroundColor: activeTheme.dot }}
+            className="h-2.5 w-2.5 shrink-0 rounded-full"
+          />
+          <span className="truncate text-[11.5px] font-semibold">
+            {getCapsuleFallbackLabel(card, item)}
+          </span>
+        </div>
 
-      {/* Right-click context menu */}
-      {ctxMenu && (
-        <div
-          data-pin-menu="1"
-          onMouseDown={(e) => e.stopPropagation()}
-          style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }}
-          className="fixed z-40 w-43 rounded-xl border border-white/15 bg-zinc-900/95 p-1 text-[11.5px] text-white/90 shadow-2xl backdrop-blur-xl"
-        >
-          <button
-            type="button"
-            onClick={toggleLiveText}
-            className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-white/12"
-          >
-            <span className="flex items-center gap-2">
-              <ScanText className="h-3.5 w-3.5 text-blue-400" />
-              选字模式
-            </span>
-            <span
-              className={[
-                'rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold',
-                liveTextEnabled ? 'bg-blue-500 text-white' : 'bg-white/10 text-white/55',
-              ].join(' ')}
+        <div className="flex shrink-0 items-center gap-0.5">
+          {/* 6 Low-Saturation Sticky Color Dots */}
+          <div className="mr-1 hidden items-center gap-1 sm:flex">
+            {STICKY_THEMES.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => changeStickyColor(c.id)}
+                style={{ backgroundColor: c.dot }}
+                className={[
+                  'h-2.5 w-2.5 rounded-full transition-transform hover:scale-125',
+                  stickyColor === c.id ? 'ring-2 ring-blue-500 ring-offset-1 dark:ring-offset-zinc-900' : 'opacity-65',
+                ].join(' ')}
+              />
+            ))}
+          </div>
+
+          {isEditable && (
+            <button
+              type="button"
+              title={editingNote ? t('pin.done') : t('pin.edit')}
+              onClick={() => (editingNote ? void commitNoteEdit() : setEditingNote(true))}
+              className={`rounded-md p-1 transition-colors ${editingNote ? 'bg-blue-500 text-white' : 'opacity-70 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/12'}`}
             >
-              {liveTextEnabled ? '开' : '关'}
-            </span>
-          </button>
+              <Pencil className="h-3 w-3" />
+            </button>
+          )}
+          {(item.contentType === 'text' || item.contentType === 'code') && !editingNote && (
+            <button
+              type="button"
+              title="Markdown"
+              onClick={() => setMdRender((v) => !v)}
+              className={`rounded-md p-1 transition-colors ${mdRender ? 'bg-blue-500/18 text-blue-500' : 'opacity-70 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/12'}`}
+            >
+              <Code2 className="h-3 w-3" />
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => void resetToNativeSize()}
-            className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-white/12"
-          >
-            <span className="flex items-center gap-2">
-              <RotateCcw className="h-3.5 w-3.5 text-white/70" />
-              100% 原图大小
-            </span>
-            <span className="font-mono text-[9.5px] text-white/45">0</span>
-          </button>
-          <button
-            type="button"
+            title={t('pin.copy')}
             onClick={async () => {
-              setCtxMenu(null);
-              await pasteItem(item, false, false);
-              flashHint('已复制图片');
+              await copyTextOnly(noteDraft || item.textContent);
+              flashHint('已复制');
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-white/12"
+            className="rounded-md p-1 opacity-70 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/12"
           >
-            <Copy className="h-3.5 w-3.5 text-white/70" />
-            复制图片
+            <Copy className="h-3 w-3" />
           </button>
           <button
             type="button"
-            onClick={() => {
-              setCtxMenu(null);
-              void openImageStudio(item.id);
-            }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-white/12"
+            title={alwaysOnTop ? t('pin.topmost') : t('pin.normalLayer')}
+            onClick={toggleAlwaysOnTop}
+            className={`rounded-md p-1 transition-colors ${alwaysOnTop ? 'text-blue-500' : 'opacity-55 hover:opacity-100'}`}
           >
-            <Pencil className="h-3.5 w-3.5 text-white/70" />
-            编辑图片
+            {alwaysOnTop ? <Pin className="h-3 w-3" /> : <PinOff className="h-3 w-3" />}
           </button>
           <button
             type="button"
+            title={t('pin.toCapsule')}
             onClick={() => void toggleCollapse()}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-white/12"
+            className="rounded-md p-1 opacity-70 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/12"
           >
-            <Minimize2 className="h-3.5 w-3.5 text-white/70" />
-            折叠为胶囊
+            <Minimize2 className="h-3 w-3" />
           </button>
-          <div className="my-1 h-px bg-white/10" />
           <button
             type="button"
+            title={t('pin.close')}
             onClick={closeWindow}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-red-400 transition-colors hover:bg-red-500/20"
+            className="rounded-md p-1 opacity-70 hover:bg-red-500/80 hover:text-white hover:opacity-100"
           >
-            <X className="h-3.5 w-3.5" />
-            关闭贴图
+            <X className="h-3 w-3" />
           </button>
         </div>
-      )}
+      </header>
 
-      {/* Transient feedback toast */}
+      {/* Sticky Card Body */}
+      <div className="shelf-scroll-y min-h-0 flex-1 overflow-auto p-3.5 text-xs">
+        {item.contentType === 'color' ? (
+          <div
+            style={{ backgroundColor: item.textContent.trim() }}
+            className="flex h-full min-h-[120px] items-center justify-center rounded-xl font-mono text-xl font-bold text-white shadow-inner"
+          >
+            {item.textContent.trim().toUpperCase()}
+          </div>
+        ) : item.contentType === 'link' && !editingNote ? (
+          <div onDoubleClick={() => setEditingNote(true)} className="space-y-2.5">
+            <div className="break-all font-mono text-[12px] leading-relaxed select-text">
+              {item.textContent}
+            </div>
+            <button
+              type="button"
+              onClick={() => void openExternalUrl(item.textContent.trim())}
+              className="inline-flex items-center gap-1 rounded-lg bg-blue-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-600"
+            >
+              <ExternalLink className="h-3 w-3" />
+              打开链接
+            </button>
+          </div>
+        ) : editingNote ? (
+          <textarea
+            autoFocus
+            value={noteDraft}
+            onChange={(e) => setNoteDraft(e.target.value)}
+            onBlur={() => void commitNoteEdit()}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                void commitNoteEdit();
+              }
+            }}
+            spellCheck={false}
+            className="h-full min-h-[160px] w-full resize-none bg-transparent font-mono text-[12.5px] leading-relaxed outline-none"
+          />
+        ) : mdRender ? (
+          <div onDoubleClick={() => setEditingNote(true)} className="cursor-text">
+            <MarkdownView content={noteDraft} />
+          </div>
+        ) : (
+          <div
+            onDoubleClick={() => isEditable && setEditingNote(true)}
+            className="whitespace-pre-wrap break-words font-sans text-[13px] leading-relaxed select-text"
+          >
+            {noteDraft}
+          </div>
+        )}
+      </div>
+
       {hint && (
         <div className="pointer-events-none absolute bottom-2.5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/78 px-2.5 py-0.5 text-[10.5px] font-medium text-white shadow-lg backdrop-blur-md">
           <Check className="h-3 w-3 text-emerald-400" />

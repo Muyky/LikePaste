@@ -105,10 +105,16 @@ pub struct Pinboard {
     pub item_count: i64,
 }
 
+fn default_language() -> String {
+    "zh-CN".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
-    pub theme: String, // "system" | "dark" | "light"
+    pub theme: String,
+    #[serde(default = "default_language")]
+    pub language: String, // "system" | "dark" | "light"
     pub card_color_mode: String, // "app" | "type"
     pub layout_mode: String, // "bottom" | "top" | "side-right" | "side-left" | "center-spotlight" | "cursor-popover"
     pub keep_open: bool,
@@ -157,6 +163,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             theme: "system".to_string(),
+            language: default_language(),
             card_color_mode: "app".to_string(),
             layout_mode: "bottom".to_string(),
             keep_open: false,
@@ -313,6 +320,45 @@ pub struct StorageInfo {
     pub db_size_bytes: u64,
     pub images_size_bytes: u64,
     pub image_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PinnedCard {
+    pub id: i64,
+    pub item_id: Option<i64>,
+    pub kind: String,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    pub capsule_w: i32,
+    pub capsule_h: i32,
+    pub opacity: f64,
+    pub form: String, // "card" | "capsule"
+    pub always_on_top: bool,
+    pub title: Option<String>,
+    pub color: String, // "default" | "yellow" | "blue" | "green" | "pink" | "purple"
+    pub content_override: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PinnedCardPatch {
+    pub x: Option<i32>,
+    pub y: Option<i32>,
+    pub w: Option<i32>,
+    pub h: Option<i32>,
+    pub capsule_w: Option<i32>,
+    pub capsule_h: Option<i32>,
+    pub opacity: Option<f64>,
+    pub form: Option<String>,
+    pub always_on_top: Option<bool>,
+    pub title: Option<String>,
+    pub color: Option<String>,
+    pub content_override: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

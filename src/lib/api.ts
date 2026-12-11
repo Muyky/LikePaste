@@ -11,6 +11,8 @@ import type {
   OcrLayout,
   OcrLayoutPayload,
   Pinboard,
+  PinnedCard,
+  PinnedCardPatch,
   RunningAppInfo,
   ScratchpadState,
   SmartActionPayload,
@@ -1005,12 +1007,98 @@ export async function subscribeImageQuickAccessShow(
   return listen<ImageQuickAccessPayload>('image-quick-access-show', (e) => onShow(e.payload));
 }
 
+export async function createManualItem(
+  contentType: string,
+  title: string | null,
+  textContent: string,
+  pinboardId: number | null = null
+): Promise<ClipboardItem> {
+  if (isTauriRuntime()) {
+    return invoke<ClipboardItem>('create_manual_item', {
+      contentType,
+      title,
+      textContent,
+      pinboardId,
+    });
+  }
+  const now = Date.now();
+  const created: ClipboardItem = {
+    id: now,
+    contentType: (contentType as ClipboardItem['contentType']) || 'text',
+    textContent,
+    alias: title,
+    sourceApp: 'LikePaste',
+    sourceColor: '#3B82F6',
+    charCount: textContent.length,
+    contentHash: String(now),
+    isFavorite: false,
+    isSensitive: false,
+    createdAt: now,
+    updatedAt: now,
+    pinboardIds: pinboardId ? [pinboardId] : [],
+  };
+  mockItems = [created, ...mockItems];
+  return created;
+}
+
+export async function openPinCard(
+  itemId: number,
+  startCollapsed = false
+): Promise<PinnedCard | null> {
+  if (isTauriRuntime()) {
+    return invoke<PinnedCard>('open_pin_card', { itemId, startCollapsed });
+  }
+  return null;
+}
+
 export async function openPinImageWindow(
   itemId: number,
   startCollapsed = false
 ): Promise<void> {
   if (isTauriRuntime()) {
     return invoke('open_pin_image_window', { itemId, startCollapsed });
+  }
+}
+
+export async function getPinnedCard(cardId: number): Promise<PinnedCard | null> {
+  if (isTauriRuntime()) {
+    return invoke<PinnedCard | null>('get_pinned_card', { cardId });
+  }
+  return null;
+}
+
+export async function listPinnedCards(): Promise<PinnedCard[]> {
+  if (isTauriRuntime()) {
+    return invoke<PinnedCard[]>('list_pinned_cards');
+  }
+  return [];
+}
+
+export async function updatePinnedCard(
+  cardId: number,
+  patch: PinnedCardPatch
+): Promise<PinnedCard | null> {
+  if (isTauriRuntime()) {
+    return invoke<PinnedCard | null>('update_pinned_card', { cardId, patch });
+  }
+  return null;
+}
+
+export async function closePinnedCard(cardId: number): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('close_pinned_card', { cardId });
+  }
+}
+
+export async function showAllPinnedCards(): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('show_all_pinned_cards');
+  }
+}
+
+export async function hideAllPinnedCards(): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('hide_all_pinned_cards');
   }
 }
 

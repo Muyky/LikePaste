@@ -1,6 +1,7 @@
 export type ContentType = 'text' | 'code' | 'link' | 'color' | 'image' | 'files';
 
 export type ThemeMode = 'system' | 'dark' | 'light';
+export type AppLanguage = 'zh-CN' | 'en-US';
 export type CardColorMode = 'app' | 'type';
 export type CopyToastPosition =
   | 'top-left'
@@ -146,6 +147,41 @@ export interface StorageInfo {
   imageCount: number;
 }
 
+export interface PinnedCard {
+  id: number;
+  itemId?: number | null;
+  kind: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  capsuleW: number;
+  capsuleH: number;
+  opacity: number;
+  form: 'card' | 'capsule' | string;
+  alwaysOnTop: boolean;
+  title?: string | null;
+  color: string;
+  contentOverride?: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PinnedCardPatch {
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  capsuleW?: number;
+  capsuleH?: number;
+  opacity?: number;
+  form?: string;
+  alwaysOnTop?: boolean;
+  title?: string;
+  color?: string;
+  contentOverride?: string;
+}
+
 export interface FileEntryInfo {
   path: string;
   name: string;
@@ -197,6 +233,7 @@ export interface SmartActionPayload {
 
 export interface AppSettings {
   theme: ThemeMode;
+  language: AppLanguage;
   cardColorMode: CardColorMode;
   layoutMode: LayoutMode;
   keepOpen: boolean;

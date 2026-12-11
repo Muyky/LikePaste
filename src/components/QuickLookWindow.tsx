@@ -782,6 +782,15 @@ export const QuickLookWindow: React.FC = () => {
               {noviceMode && 'MD'}
             </button>
           )}
+          <button
+            type="button"
+            title={isImage ? '悬浮贴图置顶到屏幕 (Pin)' : '钉到桌面为持久便签卡片'}
+            onClick={() => void openPinImageWindow(item.id, false)}
+            className="flex items-center gap-1 rounded-lg bg-blue-500/10 px-2 py-1 text-[11px] font-medium text-blue-600 transition-colors hover:bg-blue-500/20 dark:text-blue-400"
+          >
+            <Pin className="h-3.5 w-3.5" />
+            {noviceMode && (isImage ? '贴图' : '钉桌面')}
+          </button>
           {isImage && (
             <>
               <button
@@ -807,15 +816,6 @@ export const QuickLookWindow: React.FC = () => {
                 className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-900/6 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
               >
                 <FolderOpen className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                title="悬浮贴图置顶到屏幕 (Pin)"
-                onClick={() => void openPinImageWindow(item.id)}
-                className="flex items-center gap-1 rounded-lg bg-blue-500/10 px-2 py-1 text-[11px] font-medium text-blue-600 transition-colors hover:bg-blue-500/20 dark:text-blue-400"
-              >
-                <Pin className="h-3.5 w-3.5" />
-                {noviceMode && '贴图'}
               </button>
               <button
                 type="button"

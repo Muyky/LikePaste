@@ -11,6 +11,7 @@ import {
   FolderOpen,
   Layers,
   Lock,
+  Minimize2,
   NotebookPen,
   Pencil,
   Pin,
@@ -52,6 +53,7 @@ interface ContextMenuProps {
   onRunOcr: () => void;
   onFindSimilarImages?: () => void;
   onPinImage?: () => void;
+  onPinCapsule?: () => void;
   onOpenImageStudio?: () => void;
   onToggleSensitive: () => void;
   onSendToScratchpad: () => void;
@@ -84,6 +86,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onRunOcr,
   onFindSimilarImages,
   onPinImage,
+  onPinCapsule,
   onOpenImageStudio,
   onToggleSensitive,
   onSendToScratchpad,
@@ -348,7 +351,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         摘录到收集箱笔记
       </button>
 
-      {isImage && (onPinImage || onOpenImageStudio) && (
+      {(onPinImage || onPinCapsule) && (
         <div className="my-0.5 grid grid-cols-2 gap-1 px-0.5">
           {onPinImage && (
             <button
@@ -360,23 +363,37 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               className="flex items-center justify-center gap-1 rounded-lg bg-blue-500/10 px-2 py-1 text-[11px] font-medium text-blue-600 transition-colors hover:bg-blue-500 hover:text-white dark:text-blue-400"
             >
               <Pin className="h-3 w-3" />
-              贴图置顶
+              {isImage ? '贴图置顶' : '钉到桌面'}
             </button>
           )}
-          {onOpenImageStudio && (
+          {onPinCapsule && (
             <button
               type="button"
               onClick={() => {
-                onOpenImageStudio();
+                onPinCapsule();
                 onClose();
               }}
-              className="flex items-center justify-center gap-1 rounded-lg bg-fuchsia-500/10 px-2 py-1 text-[11px] font-medium text-fuchsia-600 transition-colors hover:bg-fuchsia-500 hover:text-white dark:text-fuchsia-400"
+              className="flex items-center justify-center gap-1 rounded-lg bg-violet-500/10 px-2 py-1 text-[11px] font-medium text-violet-600 transition-colors hover:bg-violet-500 hover:text-white dark:text-violet-400"
             >
-              <Wand2 className="h-3 w-3" />
-              编辑图片
+              <Minimize2 className="h-3 w-3" />
+              转为胶囊
             </button>
           )}
         </div>
+      )}
+
+      {isImage && onOpenImageStudio && (
+        <button
+          type="button"
+          onClick={() => {
+            onOpenImageStudio();
+            onClose();
+          }}
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-fuchsia-600 transition-colors hover:bg-fuchsia-500/12 dark:text-fuchsia-400"
+        >
+          <Wand2 className="h-3.5 w-3.5" />
+          编辑图片（标注 / 打码 / 套壳）
+        </button>
       )}
 
       {isImage && onFindSimilarImages && (
