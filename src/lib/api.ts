@@ -26,7 +26,7 @@ export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
-export function resolveImageSrc(rawPath: string): string {
+export function resolveImageSrc(rawPath: string, maxDim?: number): string {
   if (!rawPath) return '';
   if (rawPath.startsWith('data:') || rawPath.startsWith('http://') || rawPath.startsWith('https://')) {
     return rawPath;
@@ -34,7 +34,8 @@ export function resolveImageSrc(rawPath: string): string {
   if (isTauriRuntime()) {
     const parts = rawPath.split(/[/\\]/);
     const fileName = parts[parts.length - 1] || rawPath;
-    return convertFileSrc(fileName, 'likepaste-img');
+    const base = convertFileSrc(fileName, 'likepaste-img');
+    return maxDim ? `${base}?max=${Math.round(maxDim)}` : base;
   }
   return rawPath;
 }

@@ -6,13 +6,16 @@ import {
   ClipboardCopy,
   Code2,
   Copy,
+  Download,
   Eye,
   EyeOff,
   FileText,
+  FolderOpen,
   Pencil,
   Pin,
   QrCode,
   ScanText,
+  Tag,
   X,
 } from 'lucide-react';
 import { listen } from '@tauri-apps/api/event';
@@ -27,7 +30,9 @@ import {
   pasteItem,
   resizeQuickLookForMode,
   resolveImageSrc,
+  revealInExplorer,
   runItemOcr,
+  saveItemImageToDesktop,
   updateItemContent,
 } from '../lib/api';
 import { ImageEditorPane } from './ImageStudioWindow';
@@ -144,6 +149,10 @@ export const QuickLookWindow: React.FC = () => {
   const [ocrLoading, setOcrLoading] = useState(false);
   const [ocrError, setOcrError] = useState<string | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
+  const [quickToast, setQuickToast] = useState<string | null>(null);
+  const quickToastTimerRef = useRef<number | null>(null);
   const [draftText, setDraftText] = useState('');
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const saveTimerRef = useRef<number | null>(null);
@@ -212,6 +221,8 @@ export const QuickLookWindow: React.FC = () => {
     setRevealSensitive(false);
     setOcrError(null);
     setExtractOpen(false);
+    setEditingTitle(false);
+    setTitleDraft(item.alias ?? '');
     setOcrLayout(getCachedOcrLayout(item.id) ?? parseOcrLayout(item.metadataJson));
     setExtractedText('');
     setExtractCopied(false);
@@ -315,10 +326,54 @@ export const QuickLookWindow: React.FC = () => {
     }
   }, [item, extractOpen, extractMode, ocrLayout, computeExtracted]);
 
+  const flashQuickToast = useCallback((msg: string) => {
+    setQuickToast(msg);
+    if (quickToastTimerRef.current) window.clearTimeout(quickToastTimerRef.current);
+    quickToastTimerRef.current = window.setTimeout(() => setQuickToast(null), 1600);
+  }, []);
+
+  const commitInlineTitle = useCallback(async () => {
+    if (!item) {
+      setEditingTitle(false);
+      return;
+    }
+    const nextAlias = titleDraft.trim();
+    setEditingTitle(false);
+    if (nextAlias === (item.alias ?? '').trim()) return;
+    try {
+      const updated = await updateItemContent(
+        item.id,
+        nextAlias || null,
+        isEditableText ? draftText : item.textContent
+      );
+      setItem(updated);
+      flashQuickToast(nextAlias ? '已保存卡片标题' : '已清除自定义标题');
+    } catch {
+      // ignore
+    }
+  }, [item, titleDraft, isEditableText, draftText, flashQuickToast]);
+
+  const handleCopyImage = useCallback(async () => {
+    if (!item || item.contentType !== 'image') return;
+    await pasteItem(item, false, false);
+    flashQuickToast('已复制图片到剪贴板');
+  }, [item, flashQuickToast]);
+
+  const handleSaveImage = useCallback(async () => {
+    if (!item || item.contentType !== 'image') return;
+    try {
+      const savedPath = await saveItemImageToDesktop(item.id);
+      flashQuickToast(`已保存至桌面：${savedPath.split(/[/\\]/).pop() || '图片'}`);
+    } catch (e) {
+      flashQuickToast(String(e));
+    }
+  }, [item, flashQuickToast]);
+
   useEffect(() => {
     return () => {
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
       if (savedBadgeTimerRef.current) window.clearTimeout(savedBadgeTimerRef.current);
+      if (quickToastTimerRef.current) window.clearTimeout(quickToastTimerRef.current);
     };
   }, []);
 
@@ -382,6 +437,33 @@ export const QuickLookWindow: React.FC = () => {
         return;
       }
 
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && item) {
+        if (item.contentType === 'image') {
+          e.preventDefault();
+          void handleSaveImage();
+          return;
+        }
+        if (isEditableText) {
+          e.preventDefault();
+          void flushSave(item, draftText);
+          return;
+        }
+      }
+
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.key.toLowerCase() === 'c' &&
+        item?.contentType === 'image' &&
+        !inTextarea
+      ) {
+        const sel = window.getSelection();
+        if (!sel || sel.isCollapsed) {
+          e.preventDefault();
+          void handleCopyImage();
+          return;
+        }
+      }
+
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && item) {
         e.preventDefault();
         void (async () => {
@@ -419,7 +501,7 @@ export const QuickLookWindow: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [item, draftText, isEditableText, flushSave]);
+  }, [item, draftText, isEditableText, flushSave, handleCopyImage, handleSaveImage]);
 
   if (!item) {
     return (
@@ -469,12 +551,60 @@ export const QuickLookWindow: React.FC = () => {
               className="h-2.5 w-2.5 shrink-0 rounded-full"
             />
           )}
-          <span className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
-            {item.sourceApp}
-          </span>
+          {editingTitle ? (
+            <input
+              type="text"
+              autoFocus
+              value={titleDraft}
+              onMouseDown={(e) => e.stopPropagation()}
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onBlur={() => void commitInlineTitle()}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void commitInlineTitle();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setEditingTitle(false);
+                }
+              }}
+              placeholder="输入自定义卡片标题（可供搜索）..."
+              className="w-44 rounded-lg border border-blue-500/60 bg-white/90 px-2 py-0.5 text-xs font-medium text-slate-800 outline-none dark:bg-zinc-800 dark:text-white"
+            />
+          ) : (
+            <button
+              type="button"
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={() => {
+                setTitleDraft(item.alias ?? '');
+                setEditingTitle(true);
+              }}
+              title={
+                item.alias?.trim()
+                  ? `自定义标题：${item.alias}（点击修改）`
+                  : '点击设置自定义卡片标题（可供搜索）'
+              }
+              className="group/title flex min-w-0 items-center gap-1 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
+            >
+              {item.alias?.trim() && (
+                <Tag className="h-3 w-3 shrink-0 text-amber-500" />
+              )}
+              <span className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
+                {item.alias?.trim() || item.sourceApp}
+              </span>
+              <Pencil className="h-2.5 w-2.5 shrink-0 text-slate-400 opacity-0 transition-opacity group-hover/title:opacity-100" />
+            </button>
+          )}
           <span className="shrink-0 rounded-md bg-slate-900/5 px-1.5 py-0.5 text-[10.5px] text-slate-500 dark:bg-white/8 dark:text-slate-300">
             {isImage ? item.previewTitle || 'PNG' : `${isEditableText ? draftText.length : item.charCount} 字`}
           </span>
+          {quickToast && (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-emerald-500/12 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400">
+              <Check className="h-2.5 w-2.5" />
+              {quickToast}
+            </span>
+          )}
           {isEditableText && !mdMode && saveState !== 'idle' && (
             <span
               className={[
@@ -541,6 +671,30 @@ export const QuickLookWindow: React.FC = () => {
           )}
           {isImage && (
             <>
+              <button
+                type="button"
+                title="复制图片 (Ctrl+C)"
+                onClick={() => void handleCopyImage()}
+                className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-900/6 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+              >
+                <Copy className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title="保存到桌面 (Ctrl+S)"
+                onClick={() => void handleSaveImage()}
+                className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-900/6 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+              >
+                <Download className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title="在资源管理器中显示原图"
+                onClick={() => void revealInExplorer(item.textContent)}
+                className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-900/6 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+              </button>
               <button
                 type="button"
                 title="悬浮贴图置顶到屏幕 (Pin)"
@@ -688,12 +842,15 @@ export const QuickLookWindow: React.FC = () => {
             <span>{item.textContent.trim().toUpperCase()}</span>
           </div>
         ) : isImage ? (
-          <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-xl bg-slate-900/[0.04] p-2.5 dark:bg-black/40">
+          <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-xl bg-slate-900/[0.04] dark:bg-black/40">
             <LiveTextImage
               item={item}
-              imgClassName="rounded-lg shadow-lg"
+              zoomable={true}
+              checkerboard={true}
+              imgClassName="rounded-md shadow-md"
               onItemUpdated={(updated) => setItem(updated)}
               onLayoutLoaded={(layout) => setOcrLayout(layout)}
+              onCopiedText={(txt) => flashQuickToast(`已复制 ${txt.length} 字`)}
             />
           </div>
         ) : mdMode ? (

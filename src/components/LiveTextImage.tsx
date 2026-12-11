@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, ScanText } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Copy, Hand, Maximize2, Minus, Plus, ScanText } from 'lucide-react';
 import { copyTextOnly, ensureItemOcrLayout, resolveImageSrc } from '../lib/api';
 import type { ClipboardItem, OcrLayout, OcrWordBox } from '../types';
 
@@ -8,6 +8,8 @@ interface LiveTextImageProps {
   highlightQuery?: string;
   interactive?: boolean;
   autoFetchLayout?: boolean;
+  zoomable?: boolean;
+  checkerboard?: boolean;
   className?: string;
   imgClassName?: string;
   onItemUpdated?: (updated: ClipboardItem) => void;
@@ -183,6 +185,8 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
   highlightQuery,
   interactive = true,
   autoFetchLayout = true,
+  zoomable = false,
+  checkerboard = false,
   className = '',
   imgClassName = '',
   onItemUpdated,
@@ -200,6 +204,15 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
 
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [boxSize, setBoxSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [imgReady, setImgReady] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [panMode, setPanMode] = useState(false);
+  const [spacePanning, setSpacePanning] = useState(false);
+  const [isDraggingPan, setIsDraggingPan] = useState(false);
+  const [useOriginalSrc, setUseOriginalSrc] = useState(!zoomable);
+  const panDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+
   const [localLayout, setLocalLayout] = useState<OcrLayout | null>(
     () => getCachedOcrLayout(item.id) ?? parseOcrLayout(item.metadataJson)
   );
@@ -207,6 +220,29 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
   const [selectedText, setSelectedText] = useState('');
   const [pillPos, setPillPos] = useState<{ x: number; y: number; below: boolean } | null>(null);
   const [copiedFlash, setCopiedFlash] = useState(false);
+
+  // Parse true original image dimensions from metadata if available (so ?max=2048 still reports accurate 100% scale)
+  const metaNaturalDims = useMemo(() => {
+    if (!item.metadataJson) return null;
+    try {
+      const m = JSON.parse(item.metadataJson);
+      if (typeof m?.width === 'number' && m.width > 0 && typeof m?.height === 'number' && m.height > 0) {
+        return { w: m.width as number, h: m.height as number };
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  }, [item.metadataJson]);
+
+  // Reset zoom/pan/ready state whenever item changes
+  useEffect(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setPanMode(false);
+    setUseOriginalSrc(!zoomable);
+    setImgReady(false);
+  }, [item.id, zoomable]);
 
   // Sync layout and reset natural size when item changes.
   // IMPORTANT: callbacks are stored in refs so parent re-renders never cancel an in-flight OCR request.
@@ -285,15 +321,198 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
     };
   }, [item.textContent]);
 
+  const effectiveNatural = useMemo(() => {
+    if (metaNaturalDims && metaNaturalDims.w > 0 && metaNaturalDims.h > 0) {
+      return metaNaturalDims;
+    }
+    return naturalSize;
+  }, [metaNaturalDims, naturalSize]);
+
   const renderedSize = useMemo(() => {
     if (boxSize.w <= 0 || boxSize.h <= 0) return { w: 0, h: 0 };
-    if (naturalSize.w <= 0 || naturalSize.h <= 0) return { w: 0, h: 0 };
-    const ratio = Math.min(boxSize.w / naturalSize.w, boxSize.h / naturalSize.h);
+    if (effectiveNatural.w <= 0 || effectiveNatural.h <= 0) return { w: 0, h: 0 };
+    const ratio = Math.min(boxSize.w / effectiveNatural.w, boxSize.h / effectiveNatural.h);
     return {
-      w: Math.max(1, Math.floor(naturalSize.w * ratio)),
-      h: Math.max(1, Math.floor(naturalSize.h * ratio)),
+      w: Math.max(1, Math.floor(effectiveNatural.w * ratio)),
+      h: Math.max(1, Math.floor(effectiveNatural.h * ratio)),
     };
-  }, [boxSize, naturalSize]);
+  }, [boxSize, effectiveNatural]);
+
+  // Upgrade preview image to full original resolution seamlessly once zoomed in
+  useEffect(() => {
+    if (zoomable && !useOriginalSrc && zoom > 1.2) {
+      setUseOriginalSrc(true);
+    }
+  }, [zoomable, useOriginalSrc, zoom]);
+
+  const actualPct = useMemo(() => {
+    if (effectiveNatural.w <= 0 || renderedSize.w <= 0) return Math.round(zoom * 100);
+    return Math.max(1, Math.round(((renderedSize.w * zoom) / effectiveNatural.w) * 100));
+  }, [effectiveNatural.w, renderedSize.w, zoom]);
+
+  const zoomToPoint = useCallback(
+    (nextZoomRaw: number, clientX?: number, clientY?: number) => {
+      const clamped = Math.max(0.5, Math.min(8, nextZoomRaw));
+      if (clamped <= 1.01) {
+        setZoom(1);
+        setPan({ x: 0, y: 0 });
+        return;
+      }
+      setZoom((prevZoom) => {
+        const k = clamped / prevZoom;
+        if (clientX !== undefined && clientY !== undefined && containerRef.current) {
+          const rect = containerRef.current.getBoundingClientRect();
+          const cx = clientX - (rect.left + rect.width / 2);
+          const cy = clientY - (rect.top + rect.height / 2);
+          setPan((prevPan) => ({
+            x: cx - (cx - prevPan.x) * k,
+            y: cy - (cy - prevPan.y) * k,
+          }));
+        } else {
+          setPan((prevPan) => ({ x: prevPan.x * k, y: prevPan.y * k }));
+        }
+        return clamped;
+      });
+    },
+    []
+  );
+
+  const toggleFitOrActual = useCallback(
+    (clientX?: number, clientY?: number) => {
+      if (!zoomable || renderedSize.w <= 0 || effectiveNatural.w <= 0) return;
+      const actualZoom = Math.max(1, Math.min(8, effectiveNatural.w / renderedSize.w));
+      if (zoom > 1.05 || actualZoom <= 1.05) {
+        if (zoom > 1.05) {
+          setZoom(1);
+          setPan({ x: 0, y: 0 });
+        } else {
+          zoomToPoint(2, clientX, clientY);
+        }
+      } else {
+        setUseOriginalSrc(true);
+        zoomToPoint(actualZoom, clientX, clientY);
+      }
+    },
+    [zoomable, renderedSize.w, effectiveNatural.w, zoom, zoomToPoint]
+  );
+
+  // Keyboard zoom/pan shortcuts: Ctrl+/-/0/9, Space hold for hand pan, Arrow keys pan when zoomed
+  useEffect(() => {
+    if (!zoomable) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+
+      if (e.code === 'Space' && zoom > 1.01 && !e.repeat) {
+        e.preventDefault();
+        e.stopPropagation();
+        setSpacePanning(true);
+        return;
+      }
+
+      if (e.ctrlKey || e.metaKey) {
+        if (e.key === '=' || e.key === '+') {
+          e.preventDefault();
+          zoomToPoint(zoom * 1.25);
+          return;
+        }
+        if (e.key === '-') {
+          e.preventDefault();
+          zoomToPoint(zoom / 1.25);
+          return;
+        }
+        if (e.key === '0') {
+          e.preventDefault();
+          if (renderedSize.w > 0 && effectiveNatural.w > 0) {
+            setUseOriginalSrc(true);
+            zoomToPoint(Math.max(0.5, Math.min(8, effectiveNatural.w / renderedSize.w)));
+          }
+          return;
+        }
+        if (e.key === '9') {
+          e.preventDefault();
+          setZoom(1);
+          setPan({ x: 0, y: 0 });
+          return;
+        }
+      }
+
+      if (zoom > 1.01) {
+        const step = 48;
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          e.stopPropagation();
+          setPan((p) => ({ ...p, x: p.x + step }));
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          e.stopPropagation();
+          setPan((p) => ({ ...p, x: p.x - step }));
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          e.stopPropagation();
+          setPan((p) => ({ ...p, y: p.y + step }));
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          e.stopPropagation();
+          setPan((p) => ({ ...p, y: p.y - step }));
+        }
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setSpacePanning(false);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [zoomable, zoom, renderedSize.w, effectiveNatural.w, zoomToPoint]);
+
+  const isPanActive = zoomable && zoom > 1.01 && (panMode || spacePanning);
+
+  const handleStageWheel = useCallback(
+    (e: React.WheelEvent) => {
+      if (!zoomable) return;
+      e.preventDefault();
+      const clamped = Math.max(-180, Math.min(180, e.deltaY));
+      const factor = Math.pow(e.ctrlKey ? 1.006 : 1.0018, -clamped);
+      zoomToPoint(zoom * factor, e.clientX, e.clientY);
+    },
+    [zoomable, zoom, zoomToPoint]
+  );
+
+  const handleStageMouseDown = (e: React.MouseEvent) => {
+    if (!zoomable || zoom <= 1.01) return;
+    // Allow panning with middle button, Alt+Left, Space+Left, or active Pan Mode
+    if (e.button === 1 || (e.button === 0 && (isPanActive || e.altKey))) {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsDraggingPan(true);
+      panDragRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        origX: pan.x,
+        origY: pan.y,
+      };
+      const onMove = (ev: MouseEvent) => {
+        const drag = panDragRef.current;
+        if (!drag) return;
+        setPan({
+          x: drag.origX + (ev.clientX - drag.startX),
+          y: drag.origY + (ev.clientY - drag.startY),
+        });
+      };
+      const onUp = () => {
+        panDragRef.current = null;
+        setIsDraggingPan(false);
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    }
+  };
 
   // Listen to word-level selection inside the overlay and compute smart copy text + floating pill coords
   useEffect(() => {
@@ -406,29 +625,65 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
   }, [highlightQuery]);
 
   const lines = localLayout?.lines ?? [];
-  const coordW = localLayout?.width || naturalSize.w || 1;
-  const coordH = localLayout?.height || naturalSize.h || 1;
+  const coordW = localLayout?.width || effectiveNatural.w || 1;
+  const coordH = localLayout?.height || effectiveNatural.h || 1;
   const layerScale = renderedSize.w > 0 && coordW > 0 ? renderedSize.w / coordW : 1;
+  const imgSrc = resolveImageSrc(item.textContent, useOriginalSrc ? undefined : 2048);
+  const isPixelated = zoomable && actualPct >= 400;
 
   return (
     <div
       ref={containerRef}
-      className={`relative flex h-full w-full items-center justify-center overflow-hidden ${className}`}
+      onWheel={zoomable ? handleStageWheel : undefined}
+      onMouseDown={zoomable ? handleStageMouseDown : undefined}
+      onDoubleClick={
+        zoomable
+          ? (e) => {
+              if ((e.target as HTMLElement).closest('button')) return;
+              toggleFitOrActual(e.clientX, e.clientY);
+            }
+          : undefined
+      }
+      style={
+        checkerboard
+          ? {
+              backgroundImage:
+                'linear-gradient(45deg, rgba(128,128,128,0.12) 25%, transparent 25%), linear-gradient(-45deg, rgba(128,128,128,0.12) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(128,128,128,0.12) 75%), linear-gradient(-45deg, transparent 75%, rgba(128,128,128,0.12) 75%)',
+              backgroundSize: '16px 16px',
+              backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px',
+            }
+          : undefined
+      }
+      className={[
+        `relative flex h-full w-full items-center justify-center overflow-hidden ${className}`,
+        isDraggingPan ? 'cursor-grabbing' : isPanActive ? 'cursor-grab' : '',
+      ].join(' ')}
     >
       <div
         ref={imageBoxRef}
-        style={
-          renderedSize.w > 0 && renderedSize.h > 0
+        style={{
+          ...(renderedSize.w > 0 && renderedSize.h > 0
             ? { width: renderedSize.w, height: renderedSize.h }
-            : undefined
-        }
-        className="relative flex max-h-full max-w-full shrink-0 items-center justify-center leading-none"
+            : {}),
+          ...(zoomable
+            ? {
+                transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+                transformOrigin: 'center center',
+                willChange: zoom > 1.01 ? 'transform' : undefined,
+              }
+            : {}),
+        }}
+        className={[
+          'relative flex max-h-full max-w-full shrink-0 items-center justify-center leading-none transition-opacity duration-120',
+          imgReady ? 'opacity-100' : 'opacity-0',
+        ].join(' ')}
       >
         <img
           ref={imgRef}
-          src={resolveImageSrc(item.textContent)}
+          src={imgSrc}
           alt={item.previewTitle || '剪贴板图片'}
           draggable={false}
+          style={isPixelated ? { imageRendering: 'pixelated' } : undefined}
           onLoad={(e) => {
             const target = e.currentTarget;
             if (target.naturalWidth > 0 && target.naturalHeight > 0) {
@@ -436,6 +691,14 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
                 w: target.naturalWidth,
                 h: target.naturalHeight,
               });
+            }
+            if (typeof target.decode === 'function') {
+              target
+                .decode()
+                .catch(() => {})
+                .finally(() => setImgReady(true));
+            } else {
+              setImgReady(true);
             }
           }}
           className={
@@ -452,7 +715,7 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
         {renderedSize.w > 10 && renderedSize.h > 10 && lines.length > 0 && (
           <div
             ref={overlayRef}
-            onMouseDown={interactive ? (e) => e.stopPropagation() : undefined}
+            onMouseDown={interactive && !isPanActive ? (e) => e.stopPropagation() : undefined}
             style={{
               position: 'absolute',
               left: 0,
@@ -463,7 +726,7 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
               transform: `scale(${layerScale})`,
             }}
             className={
-              interactive
+              interactive && !isPanActive
                 ? 'pointer-events-auto cursor-text overflow-hidden select-text'
                 : 'pointer-events-none overflow-hidden select-none'
             }
@@ -581,6 +844,73 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
           </div>
         )}
       </div>
+      {/* Compact Zoom & Resolution Floating Control Bar (Preview Mode) */}
+      {zoomable && (
+        <div
+          onMouseDown={(e) => e.stopPropagation()}
+          className="absolute bottom-2.5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/15 bg-zinc-900/78 px-2 py-1 text-[10.5px] font-medium text-white/90 shadow-lg backdrop-blur-md transition-opacity hover:bg-zinc-900/92"
+        >
+          <button
+            type="button"
+            title="缩小 (Ctrl+-)"
+            onClick={() => zoomToPoint(zoom / 1.25)}
+            className="rounded-full p-1 text-white/80 hover:bg-white/15 hover:text-white"
+          >
+            <Minus className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            title="点击切换 100% 实际像素 / 适合窗口 (双击图片也可切换)"
+            onClick={() => toggleFitOrActual()}
+            className="min-w-[42px] rounded-full px-1.5 py-0.5 text-center font-mono text-[10.5px] tabular-nums hover:bg-white/15"
+          >
+            {actualPct}%
+          </button>
+          <button
+            type="button"
+            title="放大 (Ctrl+=)"
+            onClick={() => zoomToPoint(zoom * 1.25)}
+            className="rounded-full p-1 text-white/80 hover:bg-white/15 hover:text-white"
+          >
+            <Plus className="h-3 w-3" />
+          </button>
+          {zoom > 1.01 && (
+            <>
+              <span className="mx-0.5 h-3 w-px bg-white/18" />
+              <button
+                type="button"
+                title={panMode ? '切回选字模式' : '抓手平移模式（也可按住 Space 或中键拖动）'}
+                onClick={() => setPanMode((v) => !v)}
+                className={[
+                  'rounded-full p-1 transition-colors',
+                  panMode ? 'bg-blue-500 text-white' : 'text-white/80 hover:bg-white/15 hover:text-white',
+                ].join(' ')}
+              >
+                <Hand className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                title="适合窗口 (Ctrl+9)"
+                onClick={() => {
+                  setZoom(1);
+                  setPan({ x: 0, y: 0 });
+                }}
+                className="rounded-full p-1 text-white/80 hover:bg-white/15 hover:text-white"
+              >
+                <Maximize2 className="h-3 w-3" />
+              </button>
+            </>
+          )}
+          {effectiveNatural.w > 0 && effectiveNatural.h > 0 && (
+            <>
+              <span className="mx-0.5 h-3 w-px bg-white/18" />
+              <span className="px-1 font-mono text-[10px] text-white/65">
+                {effectiveNatural.w}×{effectiveNatural.h}
+              </span>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 };

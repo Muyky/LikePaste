@@ -8,9 +8,11 @@ import {
   GripHorizontal,
   Layers,
   Lock,
+  Pencil,
   Pin,
   ScanText,
   Star,
+  Tag,
   Trash2,
 } from 'lucide-react';
 import { resolveImageSrc, startNativeFileDrag } from '../lib/api';
@@ -40,6 +42,7 @@ export interface ClipboardCardProps {
   onPaste: (plainText: boolean) => void;
   onQuickLook: () => void;
   onDelete: () => void;
+  onEditTitle?: () => void;
   onToggleFavorite: () => void;
   onTogglePinboard: (pinboardId: number) => void;
   onToggleStack: () => void;
@@ -68,6 +71,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
   onPaste,
   onQuickLook,
   onDelete,
+  onEditTitle,
   onToggleFavorite,
   onTogglePinboard,
   onToggleStack,
@@ -158,7 +162,10 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
             )}
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
+              {item.alias?.trim() && (
+                <Tag className="h-2.5 w-2.5 shrink-0 text-amber-200/95" />
+              )}
               <span className="truncate text-[12px] font-semibold leading-tight">
                 {getItemDisplayTitle(item)}
               </span>
@@ -179,6 +186,19 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
             <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white text-blue-600 shadow-xs">
               <Check className="h-3 w-3 stroke-[3]" />
             </span>
+          )}
+          {onEditTitle && (
+            <button
+              type="button"
+              title={item.alias?.trim() ? `修改卡片标题：${item.alias} (F2)` : '设置卡片标题 (F2)'}
+              onClick={(e) => {
+                e.stopPropagation();
+                onEditTitle();
+              }}
+              className="rounded-md p-0.5 text-white/65 opacity-0 transition-all hover:text-white group-hover:opacity-100"
+            >
+              <Pencil className="h-3 w-3" />
+            </button>
           )}
           <button
             type="button"

@@ -4,9 +4,18 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ChevronLeft,
+  ChevronRight,
+  Code2,
+  FileText,
+  FolderOpen,
+  Image as ImageIcon,
   Layers,
+  LayoutGrid,
+  Link2,
   ListChecks,
   NotebookPen,
+  Palette,
   Pause,
   Pencil,
   Pin,
@@ -15,6 +24,7 @@ import {
   Search,
   Settings,
   Sparkles,
+  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -127,15 +137,19 @@ const BOARD_COLORS = [
   '#64748B',
 ];
 
-const TYPE_FILTERS: { id: 'all' | 'favorite' | ContentType; label: string }[] = [
-  { id: 'all', label: '全部' },
-  { id: 'favorite', label: '★ 置顶' },
-  { id: 'text', label: '文本' },
-  { id: 'code', label: '代码' },
-  { id: 'link', label: '链接' },
-  { id: 'image', label: '图片' },
-  { id: 'color', label: '颜色' },
-  { id: 'files', label: '文件' },
+const TYPE_FILTERS: {
+  id: 'all' | 'favorite' | ContentType;
+  label: string;
+  Icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: 'all', label: '全部类型', Icon: LayoutGrid },
+  { id: 'favorite', label: '星标置顶', Icon: Star },
+  { id: 'text', label: '纯文本', Icon: FileText },
+  { id: 'code', label: '代码', Icon: Code2 },
+  { id: 'link', label: '链接', Icon: Link2 },
+  { id: 'image', label: '图片', Icon: ImageIcon },
+  { id: 'color', label: '颜色', Icon: Palette },
+  { id: 'files', label: '文件', Icon: FolderOpen },
 ];
 
 const IMAGE_COLOR_BUCKETS = [
@@ -190,6 +204,13 @@ export function App() {
   }, [query]);
   const [activePinboardId, setActivePinboardId] = useState<number | null>(null);
   const [activeType, setActiveType] = useState<'all' | 'favorite' | ContentType>('all');
+  const [typeBarCollapsed, setTypeBarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('likepaste_typebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [imageColor, setImageColor] = useState<string>('all');
   const [imageAspect, setImageAspect] = useState<string>('all');
   const [similarSourceItem, setSimilarSourceItem] = useState<ClipboardItem | null>(null);
@@ -1449,6 +1470,18 @@ export function App() {
         }
       }
 
+      if (e.key === 'F2' && items[selectedIndex] && !inInput) {
+        e.preventDefault();
+        const target = items[selectedIndex];
+        setEditingItem({
+          id: target.id,
+          alias: target.alias ?? '',
+          textContent: target.textContent,
+          isImage: target.contentType === 'image',
+        });
+        return;
+      }
+
       if (items[selectedIndex] && matchesShortcut(e, settings.plainTextShortcut)) {
         e.preventDefault();
         void handlePaste(items[selectedIndex], true);
@@ -1594,39 +1627,92 @@ export function App() {
     </div>
   );
 
-  const renderTypeFilters = (compact = false) => (
-    <div
-      className={[
-        'shelf-scroll items-center rounded-xl bg-slate-900/[0.05] p-0.5 dark:bg-white/[0.06]',
-        compact ? 'flex min-w-0 overflow-x-auto' : 'hidden md:flex',
-      ].join(' ')}
-    >
-      {TYPE_FILTERS.map((f) => (
+  const toggleTypeBarCollapsed = () => {
+    setTypeBarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('likepaste_typebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const renderTypeFilters = (compact = false) => {
+    const activeFilter = TYPE_FILTERS.find((f) => f.id === activeType) ?? TYPE_FILTERS[0];
+    const ActiveIcon = activeFilter.Icon;
+
+    if (typeBarCollapsed) {
+      return (
         <button
-          key={f.id}
           type="button"
-          onClick={() => {
-            setActiveType(f.id);
-            if (f.id !== 'image') {
-              setImageColor('all');
-              setImageAspect('all');
-              setSimilarSourceItem(null);
-            }
-            setSelectedIndex(0);
-          }}
+          title={`当前分类：${activeFilter.label}（点击展开全部分类图标）`}
+          onClick={toggleTypeBarCollapsed}
           className={[
-            'shrink-0 rounded-lg font-medium transition-colors',
-            compact ? 'px-1.5 py-0.5 text-[10.5px]' : 'px-2 py-1 text-[11px]',
-            activeType === f.id
-              ? 'bg-white text-slate-900 shadow-xs dark:bg-white/15 dark:text-white'
-              : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
+            'flex shrink-0 items-center gap-1 rounded-xl bg-slate-900/[0.06] text-slate-600 transition-colors hover:bg-slate-900/12 hover:text-slate-900 dark:bg-white/[0.08] dark:text-slate-200 dark:hover:bg-white/14',
+            compact ? 'px-1.5 py-1' : 'px-2 py-1',
+            activeType !== 'all' ? 'ring-1 ring-blue-500/45 text-blue-600 dark:text-blue-400' : '',
           ].join(' ')}
         >
-          {f.label}
+          <ActiveIcon className={activeType === 'favorite' ? 'h-3.5 w-3.5 fill-current' : 'h-3.5 w-3.5'} />
+          <ChevronRight className="h-3 w-3 opacity-65" />
         </button>
-      ))}
-    </div>
-  );
+      );
+    }
+
+    return (
+      <div
+        className={[
+          'shelf-scroll flex items-center gap-0.5 rounded-xl bg-slate-900/[0.05] p-0.5 dark:bg-white/[0.06]',
+          compact ? 'min-w-0 overflow-x-auto' : 'shrink-0',
+        ].join(' ')}
+      >
+        {TYPE_FILTERS.map((f) => {
+          const Icon = f.Icon;
+          const isActive = activeType === f.id;
+          return (
+            <button
+              key={f.id}
+              type="button"
+              title={f.label}
+              aria-label={f.label}
+              onClick={() => {
+                setActiveType(f.id);
+                if (f.id !== 'image') {
+                  setImageColor('all');
+                  setImageAspect('all');
+                  setSimilarSourceItem(null);
+                }
+                setSelectedIndex(0);
+              }}
+              className={[
+                'flex shrink-0 items-center justify-center rounded-lg transition-all',
+                compact ? 'h-6 w-6' : 'h-6.5 w-7',
+                isActive
+                  ? 'bg-white text-blue-600 shadow-xs dark:bg-white/16 dark:text-blue-400'
+                  : 'text-slate-500 hover:bg-slate-900/5 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/8 dark:hover:text-slate-100',
+              ].join(' ')}
+            >
+              <Icon className={f.id === 'favorite' && isActive ? 'h-3.5 w-3.5 fill-current text-amber-500' : 'h-3.5 w-3.5'} />
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          title="折叠分类栏"
+          aria-label="折叠分类栏"
+          onClick={toggleTypeBarCollapsed}
+          className={[
+            'flex shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-900/6 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-slate-200',
+            compact ? 'h-6 w-5' : 'h-6.5 w-5.5',
+          ].join(' ')}
+        >
+          <ChevronLeft className="h-3 w-3" />
+        </button>
+      </div>
+    );
+  };
 
   const renderPinboardNav = (compact = false) => (
     <nav className="shelf-scroll flex min-w-0 items-center gap-1 overflow-x-auto py-0.5">
@@ -2123,6 +2209,14 @@ export function App() {
                   onPaste={(plain) => void handlePaste(item, plain)}
                   onQuickLook={() => handleOpenQuickLook(item)}
                   onDelete={() => void handleDelete(item.id)}
+                  onEditTitle={() =>
+                    setEditingItem({
+                      id: item.id,
+                      alias: item.alias ?? '',
+                      textContent: item.textContent,
+                      isImage: item.contentType === 'image',
+                    })
+                  }
                   onToggleFavorite={() => void handleToggleFavorite(item.id)}
                   onTogglePinboard={(pid) => void handleTogglePinboard(item.id, pid)}
                   onToggleStack={() => void handleToggleStack(item)}
@@ -2302,6 +2396,14 @@ export function App() {
                         onPaste={(plain) => void handlePaste(item, plain)}
                         onQuickLook={() => handleOpenQuickLook(item)}
                         onDelete={() => void handleDelete(item.id)}
+                        onEditTitle={() =>
+                          setEditingItem({
+                            id: item.id,
+                            alias: item.alias ?? '',
+                            textContent: item.textContent,
+                            isImage: item.contentType === 'image',
+                          })
+                        }
                         onToggleFavorite={() => void handleToggleFavorite(item.id)}
                         onTogglePinboard={(pid) => void handleTogglePinboard(item.id, pid)}
                         onToggleStack={() => void handleToggleStack(item)}

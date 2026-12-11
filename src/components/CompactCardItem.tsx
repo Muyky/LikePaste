@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Check, Eye, FolderOpen, Globe, Layers, Lock, Pin, Star, Trash2 } from 'lucide-react';
+import { Check, Eye, FolderOpen, Globe, Layers, Lock, Pencil, Pin, Star, Trash2 } from 'lucide-react';
 import { resolveImageSrc, startNativeFileDrag } from '../lib/api';
 import {
   formatRelativeTime,
@@ -25,6 +25,7 @@ export interface CompactCardItemProps {
   onPaste: (plainText: boolean) => void;
   onQuickLook: () => void;
   onDelete: () => void;
+  onEditTitle?: () => void;
   onToggleFavorite: () => void;
   onTogglePinboard: (pinboardId: number) => void;
   onToggleStack: () => void;
@@ -52,6 +53,7 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
   onPaste,
   onQuickLook,
   onDelete,
+  onEditTitle,
   onToggleFavorite,
   onTogglePinboard,
   onToggleStack,
@@ -335,6 +337,19 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
             <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-white text-blue-600">
               <Check className="h-2.5 w-2.5 stroke-[3]" />
             </span>
+          )}
+          {onEditTitle && (
+            <button
+              type="button"
+              title={item.alias?.trim() ? `修改卡片标题：${item.alias} (F2)` : '设置卡片标题 (F2)'}
+              onClick={(e) => {
+                e.stopPropagation();
+                onEditTitle();
+              }}
+              className="rounded p-0.5 text-white/65 opacity-0 transition-all hover:text-white group-hover:opacity-100"
+            >
+              <Pencil className="h-3 w-3" />
+            </button>
           )}
           <button
             type="button"

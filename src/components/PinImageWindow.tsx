@@ -7,6 +7,7 @@ import {
   pasteItem,
   resizePinWindow,
   resolveImageSrc,
+  updateItemContent,
 } from '../lib/api';
 import type { ClipboardItem } from '../types';
 import { LiveTextImage } from './LiveTextImage';
@@ -17,6 +18,9 @@ export const PinImageWindow: React.FC = () => {
   const [naturalPx, setNaturalPx] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [opacity, setOpacity] = useState(1);
   const [collapsed, setCollapsed] = useState(false);
+  const [capsuleSize, setCapsuleSize] = useState<{ w: number; h: number }>({ w: 204, h: 38 });
+  const [renamingCapsule, setRenamingCapsule] = useState(false);
+  const [capsuleNameDraft, setCapsuleNameDraft] = useState('');
   const [hovered, setHovered] = useState(false);
   const [liveTextEnabled, setLiveTextEnabled] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
@@ -96,6 +100,7 @@ export const PinImageWindow: React.FC = () => {
   // Keyboard shortcuts: Esc closes menu -> exits live text -> closes window; '0' resets 100% native size
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (renamingCapsule) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         if (ctxMenu) {
@@ -115,7 +120,7 @@ export const PinImageWindow: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [closeWindow, ctxMenu, liveTextEnabled, collapsed, flashHint, resetToNativeSize]);
+  }, [closeWindow, ctxMenu, liveTextEnabled, collapsed, flashHint, resetToNativeSize, renamingCapsule]);
 
   // Damped 60fps zoom pump: smoothly interpolates toward accumulated wheel target without stutter
   const pumpZoom = useCallback(() => {
@@ -197,10 +202,11 @@ export const PinImageWindow: React.FC = () => {
 
   const toggleCollapse = async () => {
     setCtxMenu(null);
+    setRenamingCapsule(false);
     try {
       if (!collapsed) {
         savedSizeRef.current = { w: window.innerWidth, h: window.innerHeight };
-        await getCurrentWindow().setSize(new LogicalSize(188, 36));
+        await getCurrentWindow().setSize(new LogicalSize(capsuleSize.w, capsuleSize.h));
         setCollapsed(true);
       } else {
         await getCurrentWindow().setSize(
@@ -210,6 +216,46 @@ export const PinImageWindow: React.FC = () => {
       }
     } catch {
       setCollapsed((v) => !v);
+    }
+  };
+
+  const resizeCapsuleByWheel = useCallback(async (e: React.WheelEvent) => {
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) {
+      const delta = e.deltaY < 0 ? 0.08 : -0.08;
+      setOpacity((prev) => Math.max(0.25, Math.min(1, +(prev + delta).toFixed(2))));
+      return;
+    }
+    const grow = e.deltaY < 0;
+    const nextW = Math.max(152, Math.min(380, capsuleSize.w + (grow ? 18 : -18)));
+    const nextH = Math.max(32, Math.min(56, capsuleSize.h + (grow ? 2 : -2)));
+    setCapsuleSize({ w: nextW, h: nextH });
+    try {
+      await getCurrentWindow().setSize(new LogicalSize(nextW, nextH));
+    } catch {
+      // ignore in browser preview
+    }
+  }, [capsuleSize]);
+
+  const startCapsuleRename = () => {
+    if (!item) return;
+    setCapsuleNameDraft(item.alias ?? '');
+    setRenamingCapsule(true);
+  };
+
+  const commitCapsuleRename = async () => {
+    if (!item) {
+      setRenamingCapsule(false);
+      return;
+    }
+    const nextAlias = capsuleNameDraft.trim();
+    setRenamingCapsule(false);
+    if (nextAlias === (item.alias ?? '').trim()) return;
+    try {
+      const updated = await updateItemContent(item.id, nextAlias || null, item.textContent);
+      setItem(updated);
+    } catch {
+      // ignore error
     }
   };
 
@@ -246,19 +292,69 @@ export const PinImageWindow: React.FC = () => {
     );
   }
 
-  // Collapsed compact pill mode
+  // Collapsed compact pill mode (resizable via wheel, supports inline rename synced to item alias)
   if (collapsed) {
     return (
       <div
-        onMouseDown={(e) => startDrag(e, true)}
-        onDoubleClick={() => void toggleCollapse()}
-        className="flex h-screen w-screen cursor-move items-center justify-between gap-2 rounded-full border border-white/20 bg-zinc-900/92 px-3 text-[11px] font-medium text-white backdrop-blur-xl select-none"
+        style={{ opacity }}
+        onWheel={(e) => void resizeCapsuleByWheel(e)}
+        onMouseDown={(e) => {
+          if ((e.target as HTMLElement).closest('input, button')) return;
+          startDrag(e, true);
+        }}
+        onDoubleClick={(e) => {
+          if ((e.target as HTMLElement).closest('input, button')) return;
+          void toggleCollapse();
+        }}
+        title="滚轮调节胶囊大小 · 双击展开贴图"
+        className="flex h-screen w-screen cursor-move items-center justify-between gap-2 rounded-full border border-white/20 bg-zinc-900/92 px-3 text-[11.5px] font-medium text-white backdrop-blur-xl select-none"
       >
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <span className="h-2 w-2 shrink-0 rounded-full bg-blue-400" />
-          <span className="truncate">{item.alias || '已折叠贴图'}</span>
+          {renamingCapsule ? (
+            <input
+              type="text"
+              autoFocus
+              value={capsuleNameDraft}
+              onChange={(e) => setCapsuleNameDraft(e.target.value)}
+              onBlur={() => void commitCapsuleRename()}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void commitCapsuleRename();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setRenamingCapsule(false);
+                }
+              }}
+              placeholder="输入胶囊名称..."
+              className="min-w-0 flex-1 rounded-md bg-white/12 px-1.5 py-0.5 text-[11px] text-white outline-none ring-1 ring-blue-400/70"
+            />
+          ) : (
+            <span
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                startCapsuleRename();
+              }}
+              title="双击重命名胶囊"
+              className="truncate cursor-text"
+            >
+              {item.alias?.trim() || '已折叠贴图'}
+            </span>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
+          {!renamingCapsule && (
+            <button
+              type="button"
+              title="重命名胶囊"
+              onClick={startCapsuleRename}
+              className="rounded-full p-1 text-white/65 hover:bg-white/15 hover:text-white"
+            >
+              <Pencil className="h-3 w-3" />
+            </button>
+          )}
           <button
             type="button"
             title="展开贴图"
@@ -373,6 +469,14 @@ export const PinImageWindow: React.FC = () => {
           className="rounded-full p-1.5 text-white/80 transition-colors hover:bg-white/15 hover:text-white"
         >
           <Pencil className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          title="转化为胶囊（双击可展开）"
+          onClick={() => void toggleCollapse()}
+          className="rounded-full p-1.5 text-white/80 transition-colors hover:bg-white/15 hover:text-white"
+        >
+          <Minimize2 className="h-3.5 w-3.5" />
         </button>
         <span className="mx-0.5 h-3.5 w-px bg-white/15" />
         <button
