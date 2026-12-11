@@ -166,7 +166,10 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
               {item.alias?.trim() && (
                 <Tag className="h-2.5 w-2.5 shrink-0 text-amber-200/95" />
               )}
-              <span className="truncate text-[12px] font-semibold leading-tight">
+              <span
+                data-user-content={item.alias?.trim() ? '1' : undefined}
+                className="truncate text-[12px] font-semibold leading-tight"
+              >
                 {getItemDisplayTitle(item)}
               </span>
               {inStackIndex >= 0 && (
@@ -405,7 +408,10 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
           )}
 
           {item.contentType === 'text' && (
-            <p className="line-clamp-6 whitespace-pre-wrap break-words text-[12.5px] leading-[1.55] text-slate-700 dark:text-slate-200">
+            <p
+              data-user-content="1"
+              className="line-clamp-6 whitespace-pre-wrap break-words text-[12.5px] leading-[1.55] text-slate-700 dark:text-slate-200"
+            >
               {item.textContent}
             </p>
           )}

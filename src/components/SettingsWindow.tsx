@@ -47,6 +47,7 @@ import {
 } from '../lib/api';
 import { DEFAULT_APP_SETTINGS } from '../lib/defaultSettings';
 import { translate } from '../lib/i18n';
+import { setGlobalLanguage } from '../lib/i18nDomBridge';
 import { LAYOUT_MODE_OPTIONS } from '../lib/layouts';
 import { playCopySound } from '../lib/sound';
 import { LayoutMiniPreview } from './LayoutSwitcherMenu';
@@ -359,12 +360,13 @@ export const SettingsWindow: React.FC = () => {
                   <button
                     key={lang.id}
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      setGlobalLanguage(lang.id);
                       void persist(
                         { ...draft, language: lang.id },
                         lang.id === 'en-US' ? 'Switched to English' : '已切换为简体中文'
-                      )
-                    }
+                      );
+                    }}
                     className={[
                       'flex flex-col items-start gap-0.5 rounded-xl border px-3 py-2 text-left transition-colors',
                       (draft.language || 'zh-CN') === lang.id
@@ -2158,6 +2160,7 @@ export const SettingsWindow: React.FC = () => {
 
         {tab === 'guide' && (
           <UserGuidePanel
+            language={draft.language}
             noviceMode={draft.noviceMode !== false}
             onToggleNoviceMode={() =>
               void persist(

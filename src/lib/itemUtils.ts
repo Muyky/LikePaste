@@ -8,28 +8,30 @@ import {
   Palette,
 } from 'lucide-react';
 import type { ClipboardItem, ContentType } from '../types';
+import { isEnglishLanguage } from './i18nDomBridge';
 
 export const TYPE_META: Record<
   ContentType,
-  { label: string; color: string; Icon: React.ComponentType<{ className?: string }> }
+  { label: string; labelEn: string; color: string; Icon: React.ComponentType<{ className?: string }> }
 > = {
-  text: { label: '文本', color: '#3B82F6', Icon: FileText },
-  code: { label: '代码', color: '#6366F1', Icon: Code2 },
-  link: { label: '链接', color: '#0EA5E9', Icon: Globe },
-  color: { label: '颜色', color: '#EC4899', Icon: Palette },
-  image: { label: '图片', color: '#8B5CF6', Icon: ImageIcon },
-  files: { label: '文件', color: '#F59E0B', Icon: FolderOpen },
+  text: { label: '文本', labelEn: 'Text', color: '#3B82F6', Icon: FileText },
+  code: { label: '代码', labelEn: 'Code', color: '#6366F1', Icon: Code2 },
+  link: { label: '链接', labelEn: 'Link', color: '#0EA5E9', Icon: Globe },
+  color: { label: '颜色', labelEn: 'Color', color: '#EC4899', Icon: Palette },
+  image: { label: '图片', labelEn: 'Image', color: '#8B5CF6', Icon: ImageIcon },
+  files: { label: '文件', labelEn: 'Files', color: '#F59E0B', Icon: FolderOpen },
 };
 
 export function formatRelativeTime(timestampMs: number): string {
+  const en = isEnglishLanguage();
   const diffSec = Math.max(0, Math.floor((Date.now() - timestampMs) / 1000));
-  if (diffSec < 60) return '刚刚';
+  if (diffSec < 60) return en ? 'Just now' : '刚刚';
   const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin} 分钟前`;
+  if (diffMin < 60) return en ? `${diffMin}m ago` : `${diffMin} 分钟前`;
   const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr} 小时前`;
+  if (diffHr < 24) return en ? `${diffHr}h ago` : `${diffHr} 小时前`;
   const diffDay = Math.floor(diffHr / 24);
-  return `${diffDay} 天前`;
+  return en ? `${diffDay}d ago` : `${diffDay} 天前`;
 }
 
 export function getContrastText(hex: string): string {
@@ -64,5 +66,6 @@ export function parseFiles(item: ClipboardItem): string[] {
 export function getItemDisplayTitle(item: ClipboardItem): string {
   if (item.alias) return item.alias;
   if (item.contentType === 'code' && item.previewTitle) return item.previewTitle;
-  return TYPE_META[item.contentType].label;
+  const meta = TYPE_META[item.contentType];
+  return isEnglishLanguage() ? meta.labelEn : meta.label;
 }

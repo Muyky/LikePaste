@@ -522,5 +522,5 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({ content, className =
     );
   }
 
-  return <div className={`select-text break-words ${className}`}>{blocks}</div>;
+  return <div data-user-content="1" className={`select-text break-words ${className}`}>{blocks}</div>;
 };

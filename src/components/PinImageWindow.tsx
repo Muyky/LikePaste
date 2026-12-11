@@ -1035,6 +1035,7 @@ export const PinImageWindow: React.FC = () => {
           </div>
         ) : (
           <div
+            data-user-content="1"
             onDoubleClick={() => isEditable && setEditingNote(true)}
             className="whitespace-pre-wrap break-words font-sans leading-relaxed select-text"
           >
