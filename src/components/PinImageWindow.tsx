@@ -4,14 +4,22 @@ import {
   Code2,
   Copy,
   ExternalLink,
+  File as FileIcon,
+  FolderOpen,
+  GripHorizontal,
+  Image as ImageIcon,
+  Link2,
   Maximize2,
   Minimize2,
+  Palette,
+  PanelLeftClose,
   PanelRightClose,
   Pencil,
   Pin,
   PinOff,
   RotateCcw,
   ScanText,
+  Type,
   X,
 } from 'lucide-react';
 import { listen } from '@tauri-apps/api/event';
@@ -29,11 +37,14 @@ import {
   peekPinnedStrip,
   resizePinWindow,
   resolveImageSrc,
+  revealInExplorer,
   subscribeSettingsUpdated,
+  undockPinnedCard,
   updateItemContent,
   updatePinnedCard,
 } from '../lib/api';
 import { translate } from '../lib/i18n';
+import { TYPE_META } from '../lib/itemUtils';
 import type { AppLanguage, ClipboardItem, PinnedCard, ThemeMode } from '../types';
 import { LiveTextImage } from './LiveTextImage';
 import { looksLikeMarkdown, MarkdownView } from './MarkdownView';
@@ -51,13 +62,31 @@ function getCapsuleFallbackLabel(card: PinnedCard | null, item: ClipboardItem | 
   if (card?.title?.trim()) return card.title.trim();
   if (item?.alias?.trim()) return item.alias.trim();
   if (!item) return '桌面卡片';
-  if (item.contentType === 'image') return item.previewTitle || '悬浮图片';
+  if (item.contentType === 'image') {
+    const t = item.previewTitle || '悬浮图片';
+    return t.length > 26 ? `${t.slice(0, 26)}…` : t;
+  }
+  if (item.contentType === 'files') {
+    const files = item.textContent.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const first = files[0]?.split(/[/\\]/).pop() || '文件';
+    return files.length > 1 ? `${first} (+${files.length - 1})` : first;
+  }
   const firstLine = item.textContent
     .split(/\r?\n/)
     .map((l) => l.trim())
     .find((l) => l.length > 0);
   if (!firstLine) return '空白便签';
   return firstLine.length > 26 ? `${firstLine.slice(0, 26)}…` : firstLine;
+}
+
+function renderPinTypeIcon(contentType: ClipboardItem['contentType']) {
+  const cls = 'h-3 w-3 shrink-0 opacity-75';
+  if (contentType === 'image') return <ImageIcon className={cls} />;
+  if (contentType === 'code') return <Code2 className={cls} />;
+  if (contentType === 'link') return <Link2 className={cls} />;
+  if (contentType === 'color') return <Palette className={cls} />;
+  if (contentType === 'files') return <FileIcon className={cls} />;
+  return <Type className={cls} />;
 }
 
 export const PinImageWindow: React.FC = () => {
@@ -148,11 +177,23 @@ export const PinImageWindow: React.FC = () => {
     }
 
     let unsubStrip: (() => void) | null = null;
-    void listen<{ form: string; edge?: 'left' | 'right' }>('pin-strip-changed', (ev) => {
+    void listen<{ form: string; edge?: 'left' | 'right' | null }>('pin-strip-changed', (ev) => {
       if (ev.payload?.form === 'strip') {
         setStripEdge(ev.payload.edge === 'left' ? 'left' : 'right');
         setStripPeeking(false);
         setCollapsed(true);
+        if (!localStorage.getItem('likepaste_strip_hint_shown')) {
+          localStorage.setItem('likepaste_strip_hint_shown', '1');
+          flashHint('已贴边，拖离即可取消');
+        }
+      } else if (ev.payload?.form === 'capsule') {
+        setStripEdge(null);
+        setStripPeeking(false);
+        setCollapsed(true);
+      } else if (ev.payload?.form === 'card') {
+        setStripEdge(null);
+        setStripPeeking(false);
+        setCollapsed(false);
       }
     }).then((fn) => {
       unsubStrip = fn;
@@ -369,27 +410,52 @@ export const PinImageWindow: React.FC = () => {
     [isImage, collapsed, flashHint, pumpZoom, persistCardPatch]
   );
 
+  const undockToForm = useCallback(
+    async (toForm: 'capsule' | 'card') => {
+      setCtxMenu(null);
+      setRenamingCapsule(false);
+      setEditingNote(false);
+      setStripPeeking(false);
+      if (cardId > 0) {
+        const updated = await undockPinnedCard(cardId, toForm).catch(() => null);
+        if (updated) setCard(updated);
+      } else {
+        const sz =
+          toForm === 'card'
+            ? new LogicalSize(savedSizeRef.current.w, savedSizeRef.current.h)
+            : new LogicalSize(capsuleSize.w, capsuleSize.h);
+        await getCurrentWindow().setSize(sz).catch(() => {});
+      }
+      setStripEdge(null);
+      setCollapsed(toForm === 'capsule');
+    },
+    [cardId, capsuleSize.w, capsuleSize.h]
+  );
+
   const toggleCollapse = async () => {
     setCtxMenu(null);
     setRenamingCapsule(false);
     setEditingNote(false);
-    setStripEdge(null);
     setStripPeeking(false);
     try {
       if (!collapsed && !stripEdge) {
         savedSizeRef.current = { w: window.innerWidth, h: window.innerHeight };
         await getCurrentWindow().setSize(new LogicalSize(capsuleSize.w, capsuleSize.h));
+        setStripEdge(null);
         setCollapsed(true);
         persistCardPatch({ form: 'capsule', dockEdge: '' });
+      } else if (stripEdge) {
+        await undockToForm('card');
       } else {
         await getCurrentWindow().setSize(
           new LogicalSize(savedSizeRef.current.w, savedSizeRef.current.h)
         );
+        setStripEdge(null);
         setCollapsed(false);
         persistCardPatch({ form: 'card', dockEdge: '' });
       }
     } catch {
-      setCollapsed((v) => !v);
+      // Keep window state aligned if resize fails
     }
   };
 
@@ -397,11 +463,16 @@ export const PinImageWindow: React.FC = () => {
     if (cardId <= 0) return;
     setCtxMenu(null);
     setRenamingCapsule(false);
+    setEditingNote(false);
     setStripEdge(edge);
     setStripPeeking(false);
     setCollapsed(true);
     try {
       await dockPinnedCardStrip(cardId, edge);
+      if (!localStorage.getItem('likepaste_strip_hint_shown')) {
+        localStorage.setItem('likepaste_strip_hint_shown', '1');
+        flashHint('已贴边，拖离即可取消');
+      }
     } catch {
       // ignore
     }
@@ -507,23 +578,216 @@ export const PinImageWindow: React.FC = () => {
     });
   }, [flashHint]);
 
-  const startDrag = (e: React.MouseEvent, forceAllow = false) => {
+  const startDrag = (
+    e: React.MouseEvent,
+    forceAllow = false,
+    beforeDrag?: (altHeld: boolean) => Promise<void> | void
+  ) => {
     if (e.button !== 0) return;
     if ((e.target as HTMLElement).closest('button, input, textarea, [data-pin-menu]')) return;
     if (liveTextEnabled && !forceAllow) return;
-    void getCurrentWindow().startDragging();
+
+    const startX = e.screenX;
+    const startY = e.screenY;
+    const altHeld = e.altKey;
+    let triggered = false;
+
+    const cleanup = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+
+    const onMove = (mv: MouseEvent) => {
+      if (triggered) return;
+      if (Math.hypot(mv.screenX - startX, mv.screenY - startY) < 4) return;
+      triggered = true;
+      cleanup();
+      void (async () => {
+        if (beforeDrag) {
+          await beforeDrag(altHeld);
+        } else if (altHeld && (collapsed || stripEdge)) {
+          await undockToForm('card');
+        }
+        await getCurrentWindow().startDragging();
+      })();
+    };
+
+    const onUp = () => {
+      cleanup();
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
   };
 
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
-    const menuW = 176;
-    const menuH = isImage ? 236 : 190;
+    e.stopPropagation();
+    const menuW = 192;
+    const menuH = isImage ? 290 : 250;
     const x = Math.max(6, Math.min(window.innerWidth - menuW - 6, e.clientX));
     const y = Math.max(6, Math.min(window.innerHeight - menuH - 6, e.clientY));
     setCtxMenu({ x, y });
   };
 
   const activeTheme = STICKY_THEMES.find((c) => c.id === stickyColor) ?? STICKY_THEMES[0];
+  const contentDotColor =
+    item?.contentType === 'color'
+      ? item.textContent.trim()
+      : item
+        ? TYPE_META[item.contentType]?.color ?? activeTheme.dot
+        : activeTheme.dot;
+
+  const renderUnifiedContextMenu = () => {
+    if (!ctxMenu || !item) return null;
+    return (
+      <div
+        data-pin-menu="1"
+        onMouseDown={(e) => e.stopPropagation()}
+        style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }}
+        className="fixed z-50 w-48 rounded-xl border border-white/15 bg-zinc-900/95 p-1 text-[11.5px] text-white/90 shadow-2xl backdrop-blur-xl"
+      >
+        {/* Unified Form Switcher */}
+        <div className="px-2 py-1 text-[10px] font-semibold tracking-wider text-white/45 uppercase">
+          形态切换
+        </div>
+        {(collapsed || stripEdge) && (
+          <button
+            type="button"
+            onClick={() => void undockToForm('card')}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/12"
+          >
+            <Maximize2 className="h-3.5 w-3.5 text-sky-400" />
+            {t('pin.expand')}
+          </button>
+        )}
+        {(!collapsed || stripEdge) && (
+          <button
+            type="button"
+            onClick={() =>
+              stripEdge ? void undockToForm('capsule') : void toggleCollapse()
+            }
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/12"
+          >
+            <Minimize2 className="h-3.5 w-3.5 text-white/75" />
+            {t('pin.toCapsule')}
+          </button>
+        )}
+        {cardId > 0 && stripEdge !== 'left' && (
+          <button
+            type="button"
+            onClick={() => void dockToScreenEdge('left')}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/12"
+          >
+            <PanelLeftClose className="h-3.5 w-3.5 text-white/75" />
+            贴靠屏幕左边
+          </button>
+        )}
+        {cardId > 0 && stripEdge !== 'right' && (
+          <button
+            type="button"
+            onClick={() => void dockToScreenEdge('right')}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/12"
+          >
+            <PanelRightClose className="h-3.5 w-3.5 text-white/75" />
+            贴靠屏幕右边
+          </button>
+        )}
+
+        <div className="my-1 h-px bg-white/10" />
+
+        {isImage && (
+          <>
+            <button
+              type="button"
+              onClick={toggleLiveText}
+              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/12"
+            >
+              <span className="flex items-center gap-2">
+                <ScanText className="h-3.5 w-3.5 text-blue-400" />
+                {t('pin.liveText')}
+              </span>
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold ${liveTextEnabled ? 'bg-blue-500 text-white' : 'bg-white/10 text-white/55'}`}
+              >
+                {liveTextEnabled ? 'ON' : 'OFF'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void resetToNativeSize()}
+              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/12"
+            >
+              <span className="flex items-center gap-2">
+                <RotateCcw className="h-3.5 w-3.5 text-white/70" />
+                {t('pin.nativeSize')}
+              </span>
+              <span className="font-mono text-[9.5px] text-white/45">0</span>
+            </button>
+          </>
+        )}
+
+        <button
+          type="button"
+          onClick={() => {
+            setCtxMenu(null);
+            if (isImage) {
+              void openImageStudio(item.id);
+            } else {
+              void undockToForm('card').then(() => setEditingNote(true));
+            }
+          }}
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/12"
+        >
+          <Pencil className="h-3.5 w-3.5 text-white/75" />
+          {t('pin.edit')}
+        </button>
+
+        <button
+          type="button"
+          onClick={async () => {
+            setCtxMenu(null);
+            if (isImage) {
+              await pasteItem(item, false, false);
+            } else {
+              await copyTextOnly(noteDraft || item.textContent);
+            }
+            flashHint('已复制');
+          }}
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/12"
+        >
+          <Copy className="h-3.5 w-3.5 text-white/75" />
+          {t('pin.copy')}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setCtxMenu(null);
+            toggleAlwaysOnTop();
+          }}
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/12"
+        >
+          {alwaysOnTop ? (
+            <PinOff className="h-3.5 w-3.5 text-white/70" />
+          ) : (
+            <Pin className="h-3.5 w-3.5 text-sky-400" />
+          )}
+          {alwaysOnTop ? t('pin.normalLayer') : t('pin.topmost')}
+        </button>
+
+        <div className="my-1 h-px bg-white/10" />
+        <button
+          type="button"
+          onClick={closeWindow}
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-red-400 hover:bg-red-500/20"
+        >
+          <X className="h-3.5 w-3.5" />
+          {t('pin.close')}
+        </button>
+      </div>
+    );
+  };
 
   if (!item) {
     return (
@@ -533,25 +797,30 @@ export const PinImageWindow: React.FC = () => {
     );
   }
 
-  // ---------- 0. Docked Screen Edge Strip Mode (auto-peek on hover, auto-retract on leave) ----------
+  // ---------- 0. Docked Screen Edge Strip Mode (grab handle to undock, hover to peek, double-click to expand) ----------
   if (stripEdge) {
     if (!stripPeeking) {
       return (
         <div
           onMouseEnter={handleStripMouseEnter}
-          onClick={() => void toggleCollapse()}
-          title={getCapsuleFallbackLabel(card, item)}
+          onMouseDown={(e) =>
+            startDrag(e, true, (altHeld) => undockToForm(altHeld ? 'card' : 'capsule'))
+          }
+          onDoubleClick={() => void undockToForm('card')}
+          onContextMenu={handleContextMenu}
+          title={`${getCapsuleFallbackLabel(card, item)} · 拖离边缘取消吸附 · 双击展开`}
           className={[
-            'flex h-screen w-screen cursor-pointer items-center justify-center border bg-zinc-900/72 backdrop-blur-xl transition-all hover:bg-zinc-900/90',
+            'flex h-screen w-screen cursor-grab items-center justify-center border bg-zinc-900/78 backdrop-blur-xl transition-all hover:bg-zinc-900/92 active:cursor-grabbing',
             stripEdge === 'left'
-              ? 'rounded-r-xl border-l-0 border-white/20'
-              : 'rounded-l-xl border-r-0 border-white/20',
+              ? 'rounded-r-xl border-l-0 border-white/22'
+              : 'rounded-l-xl border-r-0 border-white/22',
           ].join(' ')}
         >
           <span
-            style={{ backgroundColor: activeTheme.dot }}
-            className="h-11 w-1.5 rounded-full shadow-sm"
+            style={{ backgroundColor: contentDotColor }}
+            className="h-12 w-1.5 rounded-full shadow-sm"
           />
+          {renderUnifiedContextMenu()}
         </div>
       );
     }
@@ -561,21 +830,26 @@ export const PinImageWindow: React.FC = () => {
         style={{ opacity }}
         onMouseEnter={handleStripMouseEnter}
         onMouseLeave={handleStripMouseLeave}
-        onDoubleClick={() => void toggleCollapse()}
-        className={`flex h-screen w-screen items-center justify-between gap-2 rounded-full border px-3 text-[11.5px] font-medium shadow-xl backdrop-blur-2xl select-none ${activeTheme.light} ${activeTheme.dark}`}
+        onMouseDown={(e) =>
+          startDrag(e, true, (altHeld) => undockToForm(altHeld ? 'card' : 'capsule'))
+        }
+        onDoubleClick={() => void undockToForm('card')}
+        onContextMenu={handleContextMenu}
+        className={`flex h-screen w-screen cursor-grab items-center justify-between gap-2 rounded-full border px-3 text-[11.5px] font-medium shadow-xl backdrop-blur-2xl select-none active:cursor-grabbing ${activeTheme.light} ${activeTheme.dark}`}
       >
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <span
-            style={{ backgroundColor: activeTheme.dot }}
+            style={{ backgroundColor: contentDotColor }}
             className="h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white/25"
           />
+          {renderPinTypeIcon(item.contentType)}
           <span className="truncate">{getCapsuleFallbackLabel(card, item)}</span>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
             title={t('pin.expand')}
-            onClick={() => void toggleCollapse()}
+            onClick={() => void undockToForm('card')}
             className="rounded-full p-1 opacity-80 hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/15"
           >
             <Maximize2 className="h-3 w-3" />
@@ -589,11 +863,12 @@ export const PinImageWindow: React.FC = () => {
             <X className="h-3 w-3" />
           </button>
         </div>
+        {renderUnifiedContextMenu()}
       </div>
     );
   }
 
-  // ---------- 1. Capsule Mode (all card types, theme-aware, independent title & persisted size) ----------
+  // ---------- 1. Capsule Mode (all card types, TYPE_META icon + color dot, 2 actions) ----------
   if (collapsed) {
     return (
       <div
@@ -607,14 +882,16 @@ export const PinImageWindow: React.FC = () => {
           if ((e.target as HTMLElement).closest('input, button')) return;
           void toggleCollapse();
         }}
-        title="滚轮调节胶囊大小 · 双击展开卡片"
+        onContextMenu={handleContextMenu}
+        title="拖到边缘贴边 · 滚轮调大小 · 双击展开"
         className={`flex h-screen w-screen cursor-move items-center justify-between gap-2 rounded-full border px-3 text-[11.5px] font-medium shadow-lg backdrop-blur-2xl select-none ${activeTheme.light} ${activeTheme.dark}`}
       >
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <span
-            style={{ backgroundColor: activeTheme.dot }}
+            style={{ backgroundColor: contentDotColor }}
             className="h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white/25"
           />
+          {renderPinTypeIcon(item.contentType)}
           {renamingCapsule ? (
             <input
               type="text"
@@ -649,26 +926,6 @@ export const PinImageWindow: React.FC = () => {
           )}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          {!renamingCapsule && cardId > 0 && (
-            <button
-              type="button"
-              title="吸附到屏幕右边缘（也可直接拖到左/右边缘）"
-              onClick={() => void dockToScreenEdge('right')}
-              className="rounded-full p-1 opacity-65 hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/15"
-            >
-              <PanelRightClose className="h-3 w-3" />
-            </button>
-          )}
-          {!renamingCapsule && (
-            <button
-              type="button"
-              title={t('pin.renameCapsule')}
-              onClick={startCapsuleRename}
-              className="rounded-full p-1 opacity-65 hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/15"
-            >
-              <Pencil className="h-3 w-3" />
-            </button>
-          )}
           <button
             type="button"
             title={t('pin.expand')}
@@ -686,6 +943,7 @@ export const PinImageWindow: React.FC = () => {
             <X className="h-3 w-3" />
           </button>
         </div>
+        {renderUnifiedContextMenu()}
       </div>
     );
   }
@@ -721,7 +979,7 @@ export const PinImageWindow: React.FC = () => {
           />
         ) : (
           <img
-            src={resolveImageSrc(item.textContent)}
+            src={resolveImageSrc(item.textContent, 2048)}
             alt={item.previewTitle || '悬浮贴图'}
             draggable={false}
             decoding="sync"
@@ -731,7 +989,7 @@ export const PinImageWindow: React.FC = () => {
                 setNaturalPx({ w: img.naturalWidth, h: img.naturalHeight });
               }
             }}
-            className="block h-full w-full select-none object-fill"
+            className="block h-full w-full select-none object-contain"
           />
         )}
 
@@ -812,67 +1070,7 @@ export const PinImageWindow: React.FC = () => {
           </button>
         </div>
 
-        {ctxMenu && (
-          <div
-            data-pin-menu="1"
-            onMouseDown={(e) => e.stopPropagation()}
-            style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }}
-            className="fixed z-40 w-44 rounded-xl border border-white/15 bg-zinc-900/95 p-1 text-[11.5px] text-white/90 shadow-2xl backdrop-blur-xl"
-          >
-            <button
-              type="button"
-              onClick={toggleLiveText}
-              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/12"
-            >
-              <span className="flex items-center gap-2">
-                <ScanText className="h-3.5 w-3.5 text-blue-400" />
-                {t('pin.liveText')}
-              </span>
-              <span className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold ${liveTextEnabled ? 'bg-blue-500 text-white' : 'bg-white/10 text-white/55'}`}>
-                {liveTextEnabled ? 'ON' : 'OFF'}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void resetToNativeSize()}
-              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/12"
-            >
-              <span className="flex items-center gap-2">
-                <RotateCcw className="h-3.5 w-3.5 text-white/70" />
-                {t('pin.nativeSize')}
-              </span>
-              <span className="font-mono text-[9.5px] text-white/45">0</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setCtxMenu(null);
-                toggleAlwaysOnTop();
-              }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/12"
-            >
-              {alwaysOnTop ? <PinOff className="h-3.5 w-3.5 text-white/70" /> : <Pin className="h-3.5 w-3.5 text-sky-400" />}
-              {alwaysOnTop ? t('pin.normalLayer') : t('pin.topmost')}
-            </button>
-            <button
-              type="button"
-              onClick={() => void toggleCollapse()}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/12"
-            >
-              <Minimize2 className="h-3.5 w-3.5 text-white/70" />
-              {t('pin.toCapsule')}
-            </button>
-            <div className="my-1 h-px bg-white/10" />
-            <button
-              type="button"
-              onClick={closeWindow}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-red-400 hover:bg-red-500/20"
-            >
-              <X className="h-3.5 w-3.5" />
-              {t('pin.close')}
-            </button>
-          </div>
-        )}
+        {renderUnifiedContextMenu()}
 
         {hint && (
           <div className="pointer-events-none absolute bottom-2.5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/78 px-2.5 py-0.5 text-[10.5px] font-medium text-white shadow-lg backdrop-blur-md">
@@ -999,6 +1197,35 @@ export const PinImageWindow: React.FC = () => {
           >
             {item.textContent.trim().toUpperCase()}
           </div>
+        ) : item.contentType === 'files' ? (
+          <div data-user-content="1" className="space-y-1.5">
+            {item.textContent
+              .split(/\r?\n/)
+              .map((l) => l.trim())
+              .filter(Boolean)
+              .map((filePath, idx) => {
+                const name = filePath.split(/[/\\]/).pop() || filePath;
+                return (
+                  <div
+                    key={`${filePath}-${idx}`}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-black/8 bg-black/[0.03] px-2.5 py-1.5 dark:border-white/10 dark:bg-white/[0.04]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[12px] font-medium">{name}</div>
+                      <div className="truncate font-mono text-[10px] opacity-55">{filePath}</div>
+                    </div>
+                    <button
+                      type="button"
+                      title="打开所在文件夹"
+                      onClick={() => void revealInExplorer(filePath)}
+                      className="shrink-0 rounded-md p-1 opacity-70 hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/15"
+                    >
+                      <FolderOpen className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+          </div>
         ) : item.contentType === 'link' && !editingNote ? (
           <div onDoubleClick={() => setEditingNote(true)} className="space-y-2.5">
             <div className="break-all font-mono leading-relaxed select-text">
@@ -1063,6 +1290,24 @@ export const PinImageWindow: React.FC = () => {
           className={`absolute z-30 h-2.5 w-2.5 ${cls}`}
         />
       ))}
+
+      {/* Explicit Form Switcher Grip (bottom-right) */}
+      <button
+        type="button"
+        title="形态切换 / 贴边"
+        onClick={(e) => {
+          e.stopPropagation();
+          setCtxMenu({
+            x: Math.max(6, window.innerWidth - 198),
+            y: Math.max(6, window.innerHeight - 256),
+          });
+        }}
+        className="absolute right-2 bottom-2 z-20 rounded-md p-1 opacity-35 transition-opacity hover:bg-black/8 hover:opacity-90 dark:hover:bg-white/12"
+      >
+        <GripHorizontal className="h-3.5 w-3.5" />
+      </button>
+
+      {renderUnifiedContextMenu()}
 
       {hint && (
         <div className="pointer-events-none absolute bottom-2.5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/78 px-2.5 py-0.5 text-[10.5px] font-medium text-white shadow-lg backdrop-blur-md">

@@ -2061,15 +2061,21 @@ fn spawn_pinned_card_window(
                                 None
                             };
                             if let Some(edge_str) = edge {
-                                let strip_w = (18.0 * sf).round() as i32;
+                                let strip_w = (14.0 * sf).round() as i32;
                                 let strip_h = (96.0 * sf).round() as i32;
                                 let sx = if edge_str == "left" {
                                     work.x
                                 } else {
                                     work.x + work.width - strip_w
                                 };
-                                let sy = final_y
-                                    .clamp(work.y + 16, (work.y + work.height - strip_h - 16).max(work.y + 16));
+                                let sy = compute_non_overlapping_strip_y(
+                                    &db_moved,
+                                    &work,
+                                    edge_str,
+                                    card_id,
+                                    final_y,
+                                    strip_h,
+                                );
                                 let _ = db_moved.update_pinned_card(
                                     card_id,
                                     models::PinnedCardPatch {
@@ -2382,6 +2388,49 @@ async fn open_new_card_window(
     Ok(())
 }
 
+fn compute_non_overlapping_strip_y(
+    db: &db::Database,
+    work: &win32_helper::MonitorRect,
+    edge: &str,
+    card_id: i64,
+    desired_y: i32,
+    strip_h: i32,
+) -> i32 {
+    let min_y = work.y + 16;
+    let max_y = (work.y + work.height - strip_h - 16).max(min_y);
+    let base = desired_y.clamp(min_y, max_y);
+    let existing: Vec<i32> = db
+        .list_pinned_cards()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|c| {
+            c.id != card_id
+                && c.form == "strip"
+                && c.dock_edge.as_deref() == Some(edge)
+        })
+        .map(|c| c.y)
+        .collect();
+    if existing.is_empty() {
+        return base;
+    }
+    let gap = strip_h + 10;
+    let collides = |y: i32| existing.iter().any(|&oy| (oy - y).abs() < strip_h + 8);
+    if !collides(base) {
+        return base;
+    }
+    for k in 1..=20 {
+        let down = base + k * gap;
+        if down <= max_y && !collides(down) {
+            return down;
+        }
+        let up = base - k * gap;
+        if up >= min_y && !collides(up) {
+            return up;
+        }
+    }
+    base
+}
+
 #[tauri::command]
 fn dock_pinned_card_strip(
     app: AppHandle,
@@ -2392,7 +2441,7 @@ fn dock_pinned_card_strip(
     let edge_clean = if edge == "left" { "left" } else { "right" };
     let work = platform::get_cursor_monitor_work_area().ok_or("无法获取屏幕区域")?;
     let sf = work.scale_factor.max(1.0);
-    let strip_w = (18.0 * sf).round() as i32;
+    let strip_w = (14.0 * sf).round() as i32;
     let strip_h = (96.0 * sf).round() as i32;
     let label = format!("pin_card_{card_id}");
     let cur_y = app
@@ -2405,7 +2454,7 @@ fn dock_pinned_card_strip(
     } else {
         work.x + work.width - strip_w
     };
-    let sy = cur_y.clamp(work.y + 16, (work.y + work.height - strip_h - 16).max(work.y + 16));
+    let sy = compute_non_overlapping_strip_y(&state.db, &work, edge_clean, card_id, cur_y, strip_h);
     let _ = state.db.update_pinned_card(
         card_id,
         models::PinnedCardPatch {
@@ -2423,6 +2472,81 @@ fn dock_pinned_card_strip(
         }
     }
     Ok(())
+}
+
+#[tauri::command]
+fn undock_pinned_card(
+    app: AppHandle,
+    state: State<AppState>,
+    card_id: i64,
+    to_form: String,
+) -> Result<Option<models::PinnedCard>, String> {
+    let Some(card) = state.db.get_pinned_card(card_id)? else {
+        return Ok(None);
+    };
+    let work = platform::get_cursor_monitor_work_area().ok_or("无法获取屏幕区域")?;
+    let sf = work.scale_factor.max(1.0);
+    let label = format!("pin_card_{card_id}");
+    let target_form = if to_form == "card" { "card" } else { "capsule" };
+    let (w, h) = if target_form == "card" {
+        (
+            card.w.max((220.0 * sf).round() as i32),
+            card.h.max((140.0 * sf).round() as i32),
+        )
+    } else {
+        (
+            ((card.capsule_w.clamp(152, 380) as f64) * sf).round() as i32,
+            ((card.capsule_h.clamp(32, 56) as f64) * sf).round() as i32,
+        )
+    };
+
+    // Place safely inside the work area (with 52px hysteresis away from edges for capsules so it won't immediately re-dock)
+    let margin = if target_form == "capsule" {
+        (52.0 * sf).round() as i32
+    } else {
+        (16.0 * sf).round() as i32
+    };
+    let cur_pos = app
+        .get_webview_window(&label)
+        .and_then(|win| win.outer_position().ok());
+    let base_x = cur_pos.map(|p| p.x).unwrap_or(card.x);
+    let base_y = cur_pos.map(|p| p.y).unwrap_or(card.y);
+
+    let min_x = work.x + margin;
+    let max_x = (work.x + work.width - w - margin).max(min_x);
+    let nx = if card.dock_edge.as_deref() == Some("left") {
+        min_x
+    } else if card.dock_edge.as_deref() == Some("right") {
+        max_x
+    } else {
+        base_x.clamp(min_x, max_x)
+    };
+    let min_y = work.y + (16.0 * sf).round() as i32;
+    let max_y = (work.y + work.height - h - (16.0 * sf).round() as i32).max(min_y);
+    let ny = base_y.clamp(min_y, max_y);
+
+    let updated = state.db.update_pinned_card(
+        card_id,
+        models::PinnedCardPatch {
+            x: Some(nx),
+            y: Some(ny),
+            form: Some(target_form.to_string()),
+            dock_edge: Some(String::new()),
+            ..Default::default()
+        },
+    )?;
+
+    if let Some(win) = app.get_webview_window(&label) {
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = win.hwnd() {
+            platform::set_window_bounds_fast(hwnd.0 as isize, nx, ny, w, h);
+        }
+        let _ = win.emit(
+            "pin-strip-changed",
+            serde_json::json!({ "form": target_form, "edge": null }),
+        );
+    }
+    Ok(updated)
 }
 
 #[tauri::command]
@@ -2446,15 +2570,9 @@ fn peek_pinned_strip(
         return Ok(());
     };
     let (w, h) = if peeking {
-        (
-            ((card.capsule_w.max(180) as f64) * sf).round() as i32,
-            ((card.capsule_h.max(38) as f64) * sf).round() as i32,
-        )
+        ((208.0 * sf).round() as i32, (38.0 * sf).round() as i32)
     } else {
-        (
-            (18.0 * sf).round() as i32,
-            (96.0 * sf).round() as i32,
-        )
+        ((14.0 * sf).round() as i32, (96.0 * sf).round() as i32)
     };
     let x = if edge == "left" {
         work.x + if peeking { 6 } else { 0 }
@@ -3627,6 +3745,7 @@ pub fn run() {
             update_pinned_card,
             close_pinned_card,
             dock_pinned_card_strip,
+            undock_pinned_card,
             peek_pinned_strip,
             show_all_pinned_cards,
             hide_all_pinned_cards,

@@ -17,7 +17,6 @@ import {
   Pin,
   QrCode,
   ScanText,
-  Shield,
   Sigma,
   Sparkles,
   Star,
@@ -64,7 +63,7 @@ interface ContextMenuProps {
   onDelete: () => void;
 }
 
-type ExpandedSection = 'pinboard' | 'transform' | 'privacy' | null;
+type ExpandedSection = 'pinboard' | 'more' | null;
 
 export const ContextMenu: React.FC<ContextMenuProps> = ({
   x,
@@ -99,9 +98,11 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState<ExpandedSection>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const t = (key: Parameters<typeof translate>[1]) => translate(language, key);
+  const menuWidth = 248;
   const [pos, setPos] = useState<{ left: number; top: number }>({
-    left: Math.max(8, Math.min(x, window.innerWidth - 232)),
+    left: Math.max(8, Math.min(x, window.innerWidth - menuWidth - 8)),
     top: Math.max(6, Math.min(y, Math.max(6, window.innerHeight - 280))),
   });
 
@@ -110,11 +111,10 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     if (!el) return;
     const margin = 6;
     const rect = el.getBoundingClientRect();
-    const w = rect.width || 224;
+    const w = rect.width || menuWidth;
     const h = rect.height || 260;
     const maxLeft = Math.max(margin, window.innerWidth - w - margin);
     const maxTop = Math.max(margin, window.innerHeight - h - margin);
-    // Prefer opening downward from cursor; if it doesn't fit below, flip upward or clamp inside viewport
     let nextTop = y;
     if (nextTop + h > window.innerHeight - margin) {
       const flipped = y - h;
@@ -125,7 +125,11 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     setPos((prev) =>
       prev.left === nextLeft && prev.top === nextTop ? prev : { left: nextLeft, top: nextTop }
     );
-  }, [x, y, expanded, item.id]);
+  }, [x, y, expanded, confirmDelete, item.id]);
+
+  useEffect(() => {
+    setConfirmDelete(false);
+  }, [item.id]);
 
   useEffect(() => {
     const onMouseDown = (e: MouseEvent) => {
@@ -134,13 +138,17 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
     };
     window.addEventListener('mousedown', onMouseDown);
-    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
     return () => {
       window.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
     };
   }, [onClose]);
 
@@ -155,14 +163,13 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     onPasteWordEquation && isTextLike && hasLatexMath(item.textContent)
   );
 
-  const menuWidth = 224;
-
   const toggleSection = (sec: ExpandedSection) =>
     setExpanded((prev) => (prev === sec ? null : sec));
 
   return (
     <div
       ref={menuRef}
+      role="menu"
       style={{
         left: pos.left,
         top: pos.top,
@@ -441,7 +448,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         </button>
       )}
 
-      {/* Collapsible Submenus (keeps default menu ultra-clean & zero-scroll) */}
+      {/* Group 4: Organize & More */}
       <div className="my-1 border-t border-slate-900/8 dark:border-white/10" />
 
       {pinboards.length > 0 && (
@@ -496,103 +503,103 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         </div>
       )}
 
-      {isTextLike && (
-        <div>
-          <button
-            type="button"
-            onClick={() => toggleSection('transform')}
-            className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
-          >
-            <span className="flex items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 opacity-75" />
-              {t('ctx.textTransform')}
-            </span>
-            <ChevronRight
-              className={`h-3.5 w-3.5 opacity-55 transition-transform ${
-                expanded === 'transform' ? 'rotate-90' : ''
-              }`}
-            />
-          </button>
-          {expanded === 'transform' && (
-            <div className="mt-0.5 mb-1 grid grid-cols-2 gap-1 rounded-lg bg-slate-900/[0.03] p-1 dark:bg-white/[0.04]">
-              {TEXT_TRANSFORM_OPTIONS.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  title={t.desc}
-                  onClick={() => {
-                    onTransformPaste(t.id);
-                    onClose();
-                  }}
-                  className="truncate rounded-md bg-white/80 px-2 py-1 text-[11px] transition-colors hover:bg-blue-500 hover:text-white dark:bg-white/[0.06]"
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
       <div>
         <button
           type="button"
-          onClick={() => toggleSection('privacy')}
+          onClick={() => toggleSection('more')}
           className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
         >
           <span className="flex items-center gap-2">
-            <Shield className="h-3.5 w-3.5 opacity-75" />
-            {language.startsWith('en') ? 'Privacy & Ignore' : '隐私与屏蔽'}
+            <Sparkles className="h-3.5 w-3.5 opacity-75" />
+            {language.startsWith('en') ? 'More Actions' : '更多'}
           </span>
           <ChevronRight
             className={`h-3.5 w-3.5 opacity-55 transition-transform ${
-              expanded === 'privacy' ? 'rotate-90' : ''
+              expanded === 'more' ? 'rotate-90' : ''
             }`}
           />
         </button>
-        {expanded === 'privacy' && (
-          <div className="mt-0.5 mb-1 space-y-0.5 rounded-lg bg-slate-900/[0.03] p-1 dark:bg-white/[0.04]">
-            <button
-              type="button"
-              onClick={() => {
-                onToggleSensitive();
-                onClose();
-              }}
-              className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-[11px] transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
-            >
-              <Lock className="h-3 w-3 opacity-80" />
-              {item.isSensitive ? '取消敏感脱敏保护' : '标记敏感脱敏 (自毁)'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onIgnoreSourceApp();
-                onClose();
-              }}
-              className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-[11px] text-amber-600 transition-colors hover:bg-amber-500/12 dark:text-amber-400"
-            >
-              <Ban className="h-3 w-3 shrink-0" />
-              <span className="truncate">屏蔽来自「{item.sourceApp}」</span>
-            </button>
+        {expanded === 'more' && (
+          <div className="mt-0.5 mb-1 space-y-1.5 rounded-lg bg-slate-900/[0.03] p-1.5 dark:bg-white/[0.04]">
+            {isTextLike && (
+              <div>
+                <div className="mb-1 px-1 text-[10px] font-medium text-slate-400 dark:text-zinc-500">
+                  {t('ctx.textTransform')}
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  {TEXT_TRANSFORM_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      title={opt.desc}
+                      onClick={() => {
+                        onTransformPaste(opt.id);
+                        onClose();
+                      }}
+                      className="truncate rounded-md bg-white/85 px-2 py-1 text-[11px] transition-colors hover:bg-blue-500 hover:text-white dark:bg-white/[0.06]"
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="space-y-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleSensitive();
+                  onClose();
+                }}
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-[11px] transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
+              >
+                <Lock className="h-3 w-3 opacity-80" />
+                {item.isSensitive ? '取消敏感脱敏保护' : '标记敏感脱敏 (自毁)'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onIgnoreSourceApp();
+                  onClose();
+                }}
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-[11px] text-amber-600 transition-colors hover:bg-amber-500/12 dark:text-amber-400"
+              >
+                <Ban className="h-3 w-3 shrink-0" />
+                <span className="truncate">屏蔽来自「{item.sourceApp}」</span>
+              </button>
+            </div>
           </div>
         )}
       </div>
 
-      {/* Danger Action */}
+      {/* Group 5: Danger Action (two-click confirm to prevent accidental deletion) */}
       <div className="my-1 border-t border-slate-900/8 dark:border-white/10" />
       <button
         type="button"
         onClick={() => {
+          if (!confirmDelete) {
+            setConfirmDelete(true);
+            return;
+          }
           onDelete();
           onClose();
         }}
-        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-red-500 transition-colors hover:bg-red-500/12"
+        className={[
+          'flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition-colors',
+          confirmDelete
+            ? 'bg-red-500 font-semibold text-white hover:bg-red-600'
+            : 'text-red-500 hover:bg-red-500/12',
+        ].join(' ')}
       >
         <span className="flex items-center gap-2">
           <Trash2 className="h-3.5 w-3.5" />
-          {t('ctx.delete')}
+          {confirmDelete
+            ? language.startsWith('en')
+              ? 'Click again to delete'
+              : '再次点击确认删除'
+            : t('ctx.delete')}
         </span>
-        <span className="text-[10px] opacity-65">Del</span>
+        <span className="text-[10px] opacity-65">{confirmDelete ? '!' : 'Del'}</span>
       </button>
     </div>
   );

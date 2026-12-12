@@ -1108,6 +1108,16 @@ export async function dockPinnedCardStrip(cardId: number, edge: 'left' | 'right'
   }
 }
 
+export async function undockPinnedCard(
+  cardId: number,
+  toForm: 'capsule' | 'card'
+): Promise<PinnedCard | null> {
+  if (isTauriRuntime()) {
+    return invoke<PinnedCard | null>('undock_pinned_card', { cardId, toForm });
+  }
+  return null;
+}
+
 export async function peekPinnedStrip(cardId: number, peeking: boolean): Promise<void> {
   if (isTauriRuntime()) {
     return invoke('peek_pinned_strip', { cardId, peeking });
