@@ -2011,67 +2011,88 @@ fn spawn_pinned_card_window(
         let _ = win.set_position(PhysicalPosition::new(clamped_x, clamped_y));
     }
 
-    // Persist position & size changes directly from native window events (avoids Windows startDragging missed mouseup)
+    // Persist position & size changes directly from native window events (debounced to avoid WAL storms during drag)
     let card_id = card.id;
     let db_evt = db.clone();
     let app_evt = app.clone();
+    let move_state = std::sync::Arc::new((
+        std::sync::atomic::AtomicI32::new(clamped_x),
+        std::sync::atomic::AtomicI32::new(clamped_y),
+        std::sync::atomic::AtomicU64::new(0),
+    ));
     win.on_window_event(move |event| match event {
         tauri::WindowEvent::Moved(pos) => {
-            let _ = db_evt.update_pinned_card(
-                card_id,
-                models::PinnedCardPatch {
-                    x: Some(pos.x),
-                    y: Some(pos.y),
-                    ..Default::default()
-                },
-            );
-            // Auto-dock capsule into sleek screen edge strip when dragged near left/right edge
-            if let Ok(Some(cur)) = db_evt.get_pinned_card(card_id) {
-                if cur.form == "capsule" {
-                    if let Some(work) = platform::get_cursor_monitor_work_area() {
-                        let sf = work.scale_factor.max(1.0);
-                        let cap_pw = ((cur.capsule_w as f64) * sf).round() as i32;
-                        let snap_px = (22.0 * sf).round() as i32;
-                        let edge = if pos.x <= work.x + snap_px {
-                            Some("left")
-                        } else if pos.x + cap_pw >= work.x + work.width - snap_px {
-                            Some("right")
-                        } else {
-                            None
-                        };
-                        if let Some(edge_str) = edge {
-                            let strip_w = (18.0 * sf).round() as i32;
-                            let strip_h = (96.0 * sf).round() as i32;
-                            let sx = if edge_str == "left" {
-                                work.x
+            move_state.0.store(pos.x, std::sync::atomic::Ordering::Relaxed);
+            move_state.1.store(pos.y, std::sync::atomic::Ordering::Relaxed);
+            let seq = move_state
+                .2
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                + 1;
+            let state_clone = move_state.clone();
+            let db_moved = db_evt.clone();
+            let app_moved = app_evt.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(160));
+                if state_clone.2.load(std::sync::atomic::Ordering::SeqCst) != seq {
+                    return;
+                }
+                let final_x = state_clone.0.load(std::sync::atomic::Ordering::Relaxed);
+                let final_y = state_clone.1.load(std::sync::atomic::Ordering::Relaxed);
+                let _ = db_moved.update_pinned_card(
+                    card_id,
+                    models::PinnedCardPatch {
+                        x: Some(final_x),
+                        y: Some(final_y),
+                        ..Default::default()
+                    },
+                );
+                // Auto-dock capsule into sleek screen edge strip when dragged near left/right edge
+                if let Ok(Some(cur)) = db_moved.get_pinned_card(card_id) {
+                    if cur.form == "capsule" {
+                        if let Some(work) = platform::get_cursor_monitor_work_area() {
+                            let sf = work.scale_factor.max(1.0);
+                            let cap_pw = ((cur.capsule_w as f64) * sf).round() as i32;
+                            let snap_px = (22.0 * sf).round() as i32;
+                            let edge = if final_x <= work.x + snap_px {
+                                Some("left")
+                            } else if final_x + cap_pw >= work.x + work.width - snap_px {
+                                Some("right")
                             } else {
-                                work.x + work.width - strip_w
+                                None
                             };
-                            let sy = pos
-                                .y
-                                .clamp(work.y + 16, (work.y + work.height - strip_h - 16).max(work.y + 16));
-                            let _ = db_evt.update_pinned_card(
-                                card_id,
-                                models::PinnedCardPatch {
-                                    x: Some(sx),
-                                    y: Some(sy),
-                                    form: Some("strip".to_string()),
-                                    dock_edge: Some(edge_str.to_string()),
-                                    ..Default::default()
-                                },
-                            );
-                            let lbl = format!("pin_card_{card_id}");
-                            if let Some(w) = app_evt.get_webview_window(&lbl) {
-                                #[cfg(target_os = "windows")]
-                                if let Ok(hwnd) = w.hwnd() {
-                                    platform::set_window_bounds_fast(hwnd.0 as isize, sx, sy, strip_w, strip_h);
+                            if let Some(edge_str) = edge {
+                                let strip_w = (18.0 * sf).round() as i32;
+                                let strip_h = (96.0 * sf).round() as i32;
+                                let sx = if edge_str == "left" {
+                                    work.x
+                                } else {
+                                    work.x + work.width - strip_w
+                                };
+                                let sy = final_y
+                                    .clamp(work.y + 16, (work.y + work.height - strip_h - 16).max(work.y + 16));
+                                let _ = db_moved.update_pinned_card(
+                                    card_id,
+                                    models::PinnedCardPatch {
+                                        x: Some(sx),
+                                        y: Some(sy),
+                                        form: Some("strip".to_string()),
+                                        dock_edge: Some(edge_str.to_string()),
+                                        ..Default::default()
+                                    },
+                                );
+                                let lbl = format!("pin_card_{card_id}");
+                                if let Some(w) = app_moved.get_webview_window(&lbl) {
+                                    #[cfg(target_os = "windows")]
+                                    if let Ok(hwnd) = w.hwnd() {
+                                        platform::set_window_bounds_fast(hwnd.0 as isize, sx, sy, strip_w, strip_h);
+                                    }
+                                    let _ = w.emit("pin-strip-changed", serde_json::json!({ "form": "strip", "edge": edge_str }));
                                 }
-                                let _ = w.emit("pin-strip-changed", serde_json::json!({ "form": "strip", "edge": edge_str }));
                             }
                         }
                     }
                 }
-            }
+            });
         }
         tauri::WindowEvent::Resized(sz) => {
             if sz.width >= 120 && sz.height >= 80 {
@@ -2882,23 +2903,29 @@ fn execute_smart_action(kind: String, value: String) -> Result<(), String> {
     match kind.as_str() {
         "open-url" => {
             let trimmed = value.trim();
-            if !(trimmed.starts_with("http://")
-                || trimmed.starts_with("https://")
-                || trimmed.starts_with("mailto:"))
+            if trimmed.is_empty()
+                || trimmed.len() > 4096
+                || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
             {
+                return Err("链接包含非法空白或控制字符".to_string());
+            }
+            if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+                let rest = trimmed
+                    .strip_prefix("https://")
+                    .or_else(|| trimmed.strip_prefix("http://"))
+                    .unwrap_or("");
+                let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+                if host.is_empty()
+                    || !host
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'))
+                {
+                    return Err("无效的链接主机名".to_string());
+                }
+            } else if !trimmed.starts_with("mailto:") {
                 return Err("不支持的链接协议".to_string());
             }
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                const CREATE_NO_WINDOW: u32 = 0x08000000;
-                std::process::Command::new("cmd")
-                    .args(["/C", "start", "", trimmed])
-                    .creation_flags(CREATE_NO_WINDOW)
-                    .spawn()
-                    .map_err(|e| e.to_string())?;
-            }
-            Ok(())
+            platform::open_url_safe(trimmed)
         }
         "copy-text" => {
             clipboard::suppress_next_event();
@@ -2907,20 +2934,27 @@ fn execute_smart_action(kind: String, value: String) -> Result<(), String> {
         "reveal-file" => reveal_in_explorer(value),
         "open-file" => {
             let trimmed = value.trim();
-            if trimmed.is_empty() {
+            if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control()) {
                 return Err("无效路径".to_string());
             }
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                const CREATE_NO_WINDOW: u32 = 0x08000000;
-                std::process::Command::new("cmd")
-                    .args(["/C", "start", "", trimmed])
-                    .creation_flags(CREATE_NO_WINDOW)
-                    .spawn()
-                    .map_err(|e| e.to_string())?;
+            let path = std::path::Path::new(trimmed);
+            let canon = path.canonicalize().map_err(|_| "文件不存在或无法访问".to_string())?;
+            if canon.is_dir() {
+                return reveal_in_explorer(canon.to_string_lossy().to_string());
             }
-            Ok(())
+            let ext = canon
+                .extension()
+                .and_then(|s| s.to_str())
+                .map(|s| s.to_ascii_lowercase())
+                .unwrap_or_default();
+            if matches!(
+                ext.as_str(),
+                "exe" | "bat" | "cmd" | "ps1" | "vbs" | "vbe" | "js" | "jse" | "wsf" | "wsh"
+                    | "msi" | "msp" | "scr" | "com" | "pif" | "lnk" | "hta" | "cpl" | "reg"
+            ) {
+                return Err("出于安全考虑，禁止直接运行可执行文件".to_string());
+            }
+            platform::open_url_safe(&canon.to_string_lossy())
         }
         _ => Err("未知动作类型".to_string()),
     }

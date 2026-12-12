@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use once_cell::sync::Lazy;
 use sha2::{Digest, Sha256};
@@ -8,16 +8,41 @@ use crate::db::Database;
 use crate::models::{AppSettings, ContentType, NewClipboardPayload};
 use crate::win32_helper::platform;
 
-static SUPPRESS_NEXT_CLIPBOARD_EVENT: AtomicBool = AtomicBool::new(false);
+/// Deadline (unix millis) until which the next self-written clipboard event is ignored.
+/// 0 = no suppression. A deadline (instead of a sticky bool) guarantees that a failed
+/// self-write can never swallow the user's next genuine copy.
+static SUPPRESS_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
+const SUPPRESS_WINDOW_MS: u64 = 1500;
 static LAST_CLIPBOARD_SEQ: AtomicU32 = AtomicU32::new(0);
 static LAST_PAYLOAD_SIG: Lazy<Mutex<String>> = Lazy::new(|| Mutex::new(String::new()));
 
+fn now_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 pub fn suppress_next_event() {
-    SUPPRESS_NEXT_CLIPBOARD_EVENT.store(true, Ordering::SeqCst);
+    SUPPRESS_UNTIL_MS.store(now_millis() + SUPPRESS_WINDOW_MS, Ordering::SeqCst);
 }
 
 pub fn clear_suppress_event() {
-    SUPPRESS_NEXT_CLIPBOARD_EVENT.store(false, Ordering::SeqCst);
+    SUPPRESS_UNTIL_MS.store(0, Ordering::SeqCst);
+}
+
+/// Consume a pending suppression if it has not expired yet.
+fn take_suppression() -> bool {
+    let until = SUPPRESS_UNTIL_MS.swap(0, Ordering::SeqCst);
+    until != 0 && now_millis() <= until
+}
+
+/// Forget the last captured payload signature so that re-copying the same content after
+/// clearing / deleting history is recorded again.
+pub fn reset_payload_signature() {
+    if let Ok(mut last) = LAST_PAYLOAD_SIG.lock() {
+        last.clear();
+    }
 }
 
 pub fn classify_text(text: &str) -> (ContentType, Option<String>, Option<String>) {
@@ -229,11 +254,18 @@ fn save_bmp_to_png(bmp_bytes: &[u8], images_dir: &std::path::Path) -> Option<(St
 }
 
 pub fn detect_sensitive_text(text: &str) -> bool {
-    let trimmed = text.trim();
-    if trimmed.len() < 8 || trimmed.len() > 8000 {
+    let full = text.trim();
+    if full.len() < 8 {
         return false;
     }
-    let lower = trimmed.to_lowercase();
+    // Long texts (.env files, key files) are scanned too, bounded to the first 256 KB.
+    let mut cut = full.len().min(256 * 1024);
+    while cut > 0 && !full.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    let trimmed = &full[..cut];
+    // ASCII lowercase keeps byte offsets identical, so `pos` can safely slice `trimmed`.
+    let lower = trimmed.to_ascii_lowercase();
     if lower.contains("-----begin") && lower.contains("private key-----") {
         return true;
     }
@@ -269,9 +301,12 @@ pub fn detect_sensitive_text(text: &str) -> bool {
         return true;
     }
     // Explicit secret / password key-value pairs
-    for line in lower.lines().take(12) {
+    for line in lower.lines().take(400) {
         let l = line.trim();
-        for key in ["password=", "password:", "passwd=", "api_key=", "apikey=", "secret_key=", "access_token="] {
+        for key in [
+            "password=", "password:", "passwd=", "api_key=", "apikey=", "secret_key=",
+            "access_token=", "client_secret=", "private_key=", "auth_token=", "db_password=",
+        ] {
             if let Some(idx) = l.find(key) {
                 let val = l[idx + key.len()..].trim().trim_matches('"').trim_matches('\'');
                 if val.len() >= 4 {
@@ -403,7 +438,7 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
         return;
     }
 
-    if SUPPRESS_NEXT_CLIPBOARD_EVENT.swap(false, Ordering::SeqCst) {
+    if take_suppression() {
         return;
     }
 

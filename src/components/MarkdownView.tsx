@@ -2,16 +2,34 @@ import React from 'react';
 import katex from 'katex';
 import { openExternalUrl } from '../lib/api';
 
+function hasExcessiveBraceDepth(expr: string, maxDepth = 40): boolean {
+  let depth = 0;
+  for (let i = 0; i < expr.length; i += 1) {
+    const ch = expr.charCodeAt(i);
+    if (ch === 123) {
+      depth += 1;
+      if (depth > maxDepth) return true;
+    } else if (ch === 125 && depth > 0) {
+      depth -= 1;
+    }
+  }
+  return false;
+}
+
 function renderKatexHtml(expr: string, displayMode: boolean): string {
+  const trimmed = expr.trim();
+  if (!trimmed || trimmed.length > 4096 || hasExcessiveBraceDepth(trimmed)) {
+    return '';
+  }
   try {
-    return katex.renderToString(expr.trim(), {
+    return katex.renderToString(trimmed, {
       displayMode,
       throwOnError: false,
       strict: false,
       trust: false,
     });
   } catch {
-    return expr;
+    return '';
   }
 }
 

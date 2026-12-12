@@ -407,7 +407,7 @@ impl Database {
             .ok_or_else(|| "Item not found after insert".to_string())?;
         drop(conn);
         for p in orphan_paths {
-            let _ = std::fs::remove_file(p);
+            self.remove_managed_image(&p);
         }
         Ok(item)
     }
@@ -679,6 +679,11 @@ impl Database {
 
         let mut items_added = 0usize;
         for it in &backup.pinned_items {
+            // Never accept an image row whose file path lives outside our managed images dir:
+            // a later cleanup would otherwise delete an arbitrary user file.
+            if it.content_type.as_str() == "image" && !self.is_managed_image_path(&it.text_content) {
+                continue;
+            }
             let existing: Option<i64> = tx
                 .query_row(
                     "SELECT id FROM items WHERE content_hash = ?1",
@@ -757,38 +762,74 @@ impl Database {
 
         conn.execute("DELETE FROM items WHERE id = ?1", params![id])
             .map_err(|e| e.to_string())?;
+        let _ = conn.execute("DELETE FROM item_ocr_layouts WHERE item_id = ?1", params![id]);
+        drop(conn);
+        crate::clipboard::reset_payload_signature();
 
         if let Some(p) = img_path {
-            let _ = std::fs::remove_file(p);
+            self.remove_managed_image(&p);
         }
         Ok(())
     }
 
-    pub fn clear_unpinned(&self) -> Result<(), String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT text_content FROM items
-                 WHERE content_type = 'image'
-                 AND is_favorite = 0
-                 AND id NOT IN (SELECT item_id FROM item_pinboards)",
-            )
-            .map_err(|e| e.to_string())?;
-        let paths: Vec<String> = stmt
-            .query_map([], |r| r.get(0))
-            .map_err(|e| e.to_string())?
-            .filter_map(Result::ok)
-            .collect();
-        drop(stmt);
+    /// True only when `p` resolves to an existing file directly inside our images dir.
+    pub fn is_managed_image_path(&self, p: &str) -> bool {
+        if p.trim().is_empty() {
+            return false;
+        }
+        let canon_dir = self
+            .images_dir
+            .canonicalize()
+            .unwrap_or_else(|_| self.images_dir.clone());
+        match Path::new(p).canonicalize() {
+            Ok(c) => c.is_file() && c.parent().map(|pp| pp == canon_dir).unwrap_or(false),
+            Err(_) => false,
+        }
+    }
 
-        conn.execute(
-            "DELETE FROM items WHERE is_favorite = 0 AND id NOT IN (SELECT item_id FROM item_pinboards)",
+    /// Delete an image file only if it is managed by LikePaste (never touches arbitrary paths).
+    pub fn remove_managed_image(&self, p: &str) {
+        if self.is_managed_image_path(p) {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+
+    pub fn clear_unpinned(&self) -> Result<(), String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        // Same invariant as prune: keep favorites, pinboard items AND desktop-pinned cards.
+        const KEEP: &str = "is_favorite = 0
+                 AND id NOT IN (SELECT item_id FROM item_pinboards)
+                 AND id NOT IN (SELECT item_id FROM pinned_cards WHERE item_id IS NOT NULL)";
+        let paths: Vec<String> = {
+            let mut stmt = conn
+                .prepare(&format!(
+                    "SELECT text_content FROM items WHERE content_type = 'image' AND {KEEP}"
+                ))
+                .map_err(|e| e.to_string())?;
+            let v = stmt
+                .query_map([], |r| r.get(0))
+                .map_err(|e| e.to_string())?
+                .filter_map(Result::ok)
+                .collect();
+            v
+        };
+
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM item_ocr_layouts WHERE item_id IN (SELECT id FROM items WHERE is_favorite = 0
+                 AND id NOT IN (SELECT item_id FROM item_pinboards)
+                 AND id NOT IN (SELECT item_id FROM pinned_cards WHERE item_id IS NOT NULL))",
             [],
         )
         .map_err(|e| e.to_string())?;
+        tx.execute(&format!("DELETE FROM items WHERE {KEEP}"), [])
+            .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        drop(conn);
+        crate::clipboard::reset_payload_signature();
 
         for p in paths {
-            let _ = std::fs::remove_file(p);
+            self.remove_managed_image(&p);
         }
         Ok(())
     }
@@ -1202,23 +1243,28 @@ impl Database {
         let mut img_paths = Vec::new();
         let mut deleted = 0usize;
         for id in ids {
-            if let Ok(Some(p)) = tx
+            let img: Option<String> = tx
                 .query_row(
                     "SELECT text_content FROM items WHERE id = ?1 AND content_type = 'image'",
                     params![id],
                     |r| r.get::<_, String>(0),
                 )
                 .optional()
-            {
+                .map_err(|e| e.to_string())?;
+            // Any failure aborts the whole transaction (tx drop = rollback) before files are touched.
+            deleted += tx
+                .execute("DELETE FROM items WHERE id = ?1", params![id])
+                .map_err(|e| e.to_string())?;
+            let _ = tx.execute("DELETE FROM item_ocr_layouts WHERE item_id = ?1", params![id]);
+            if let Some(p) = img {
                 img_paths.push(p);
-            }
-            if let Ok(n) = tx.execute("DELETE FROM items WHERE id = ?1", params![id]) {
-                deleted += n;
             }
         }
         tx.commit().map_err(|e| e.to_string())?;
+        drop(conn);
+        crate::clipboard::reset_payload_signature();
         for p in img_paths {
-            let _ = std::fs::remove_file(p);
+            self.remove_managed_image(&p);
         }
         Ok(deleted)
     }
@@ -1261,38 +1307,46 @@ impl Database {
             return Ok(0);
         }
         let cutoff = Utc::now().timestamp_millis() - (retention_days as i64) * 86_400_000;
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT i.id, i.content_type, i.text_content FROM items i
-                 LEFT JOIN item_pinboards ip ON i.id = ip.item_id
-                 WHERE ip.item_id IS NULL AND i.is_favorite = 0 AND i.updated_at < ?1",
-            )
-            .map_err(|e| e.to_string())?;
-        let old_rows: Vec<(i64, String, String)> = stmt
-            .query_map(params![cutoff], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-            .map_err(|e| e.to_string())?
-            .filter_map(Result::ok)
-            .collect();
-        drop(stmt);
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let old_rows: Vec<(i64, String, String)> = {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT i.id, i.content_type, i.text_content FROM items i
+                     LEFT JOIN item_pinboards ip ON i.id = ip.item_id
+                     LEFT JOIN pinned_cards pc ON i.id = pc.item_id
+                     WHERE ip.item_id IS NULL AND pc.item_id IS NULL
+                       AND i.is_favorite = 0 AND i.updated_at < ?1",
+                )
+                .map_err(|e| e.to_string())?;
+            let v = stmt
+                .query_map(params![cutoff], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .map_err(|e| e.to_string())?
+                .filter_map(Result::ok)
+                .collect();
+            v
+        };
 
         if old_rows.is_empty() {
             return Ok(0);
         }
         let count = old_rows.len();
         let mut img_paths = Vec::new();
-        let _ = conn.execute("BEGIN IMMEDIATE", []);
-        for (id, ctype, path) in old_rows {
-            let _ = conn.execute("DELETE FROM items WHERE id = ?1", params![id]);
-            if ctype == "image" {
-                img_paths.push(path);
+        {
+            let tx = conn.transaction().map_err(|e| e.to_string())?;
+            for (id, ctype, path) in old_rows {
+                tx.execute("DELETE FROM items WHERE id = ?1", params![id])
+                    .map_err(|e| e.to_string())?;
+                let _ = tx.execute("DELETE FROM item_ocr_layouts WHERE item_id = ?1", params![id]);
+                if ctype == "image" {
+                    img_paths.push(path);
+                }
             }
+            tx.commit().map_err(|e| e.to_string())?;
         }
-        let _ = conn.execute("COMMIT", []);
         let _ = conn.execute_batch("PRAGMA optimize;");
         drop(conn);
         for path in img_paths {
-            let _ = std::fs::remove_file(path);
+            self.remove_managed_image(&path);
         }
         Ok(count)
     }
@@ -1366,18 +1420,27 @@ impl Database {
         let count = expired.len();
         let mut img_paths = Vec::new();
         let _ = conn.execute("BEGIN IMMEDIATE", []);
+        let mut ok = true;
         for (id, ctype, path) in expired {
-            let _ = conn.execute("DELETE FROM items WHERE id = ?1", params![id]);
+            if conn.execute("DELETE FROM items WHERE id = ?1", params![id]).is_err() {
+                ok = false;
+                break;
+            }
+            let _ = conn.execute("DELETE FROM item_ocr_layouts WHERE item_id = ?1", params![id]);
             if ctype == "image" {
                 img_paths.push(path);
             }
         }
-        let _ = conn.execute("COMMIT", []);
-        drop(conn);
-        for path in img_paths {
-            let _ = std::fs::remove_file(path);
+        if ok && conn.execute("COMMIT", []).is_ok() {
+            drop(conn);
+            for path in img_paths {
+                self.remove_managed_image(&path);
+            }
+            Ok(count)
+        } else {
+            let _ = conn.execute("ROLLBACK", []);
+            Err("清理过期条目失败".to_string())
         }
-        Ok(count)
     }
 
     pub fn get_clipboard_stats(&self) -> Result<ClipboardStats, String> {
@@ -1833,6 +1896,7 @@ impl Database {
         // 2. Items (skip expired)
         let now = Utc::now().timestamp_millis();
         let mut items = Vec::new();
+        let mut image_paths: Vec<Option<String>> = Vec::new();
         let mut image_count = 0usize;
         {
             let mut stmt = conn
@@ -1841,7 +1905,7 @@ impl Database {
                             source_app, source_color, char_count, content_hash,
                             is_favorite, is_sensitive, expires_at, created_at, updated_at
                      FROM items
-                     WHERE expires_at IS NULL OR expires_at > ?1
+                     WHERE (expires_at IS NULL OR expires_at > ?1) AND is_sensitive = 0
                      ORDER BY updated_at DESC",
                 )
                 .map_err(|e| e.to_string())?;
@@ -1881,26 +1945,13 @@ impl Database {
                     .filter_map(|pid| pb_map.get(&pid).cloned())
                     .collect();
 
-                let (image_base64, image_ext) = if content_type == "image" {
-                    let path = std::path::Path::new(&text_content);
-                    if let Ok(bytes) = std::fs::read(path) {
-                        if !bytes.is_empty() && bytes.len() <= 12 * 1024 * 1024 {
-                            let ext = path
-                                .extension()
-                                .and_then(|s| s.to_str())
-                                .unwrap_or("png")
-                                .to_ascii_lowercase();
-                            image_count += 1;
-                            (Some(b64_encode(&bytes)), Some(ext))
-                        } else {
-                            (None, None)
-                        }
-                    } else {
-                        (None, None)
-                    }
+                let image_path = if content_type == "image" {
+                    Some(text_content.clone())
                 } else {
-                    (None, None)
+                    None
                 };
+                image_paths.push(image_path);
+                let (image_base64, image_ext): (Option<String>, Option<String>) = (None, None);
 
                 items.push(BackupItem {
                     content_type,
@@ -1922,6 +1973,28 @@ impl Database {
                     image_base64,
                     image_ext,
                 });
+            }
+        }
+
+        // Release the DB lock before heavy file IO / base64 / JSON so clipboard capture never stalls.
+        drop(conn);
+        for (item, path) in items.iter_mut().zip(image_paths.into_iter()) {
+            let Some(p) = path else { continue };
+            if !self.is_managed_image_path(&p) {
+                continue;
+            }
+            let path = std::path::Path::new(&p);
+            if let Ok(bytes) = std::fs::read(path) {
+                if !bytes.is_empty() && bytes.len() <= 12 * 1024 * 1024 {
+                    let ext = path
+                        .extension()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("png")
+                        .to_ascii_lowercase();
+                    image_count += 1;
+                    item.image_base64 = Some(b64_encode(&bytes));
+                    item.image_ext = Some(ext);
+                }
             }
         }
 
@@ -1994,6 +2067,20 @@ impl Database {
 
         let replace_mode = mode == "replace";
         let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+
+        // Old managed images that may become orphaned in replace mode (removed after commit).
+        let mut old_image_paths: Vec<String> = Vec::new();
+        if replace_mode {
+            let mut stmt = conn
+                .prepare("SELECT text_content FROM items WHERE content_type = 'image'")
+                .map_err(|e| e.to_string())?;
+            old_image_paths = stmt
+                .query_map([], |r| r.get::<_, String>(0))
+                .map_err(|e| e.to_string())?
+                .filter_map(Result::ok)
+                .collect();
+        }
+
         let tx = conn.transaction().map_err(|e| e.to_string())?;
 
         if replace_mode {
@@ -2001,6 +2088,9 @@ impl Database {
                 .map_err(|e| e.to_string())?;
             tx.execute("DELETE FROM item_pinboards", [])
                 .map_err(|e| e.to_string())?;
+            let _ = tx.execute("DELETE FROM item_ocr_layouts", []);
+            // Desktop cards bound to wiped items would become permanent blank windows.
+            let _ = tx.execute("DELETE FROM pinned_cards WHERE item_id IS NOT NULL", []);
             tx.execute("DELETE FROM items", [])
                 .map_err(|e| e.to_string())?;
             tx.execute("DELETE FROM pinboards", [])
@@ -2060,6 +2150,7 @@ impl Database {
 
         for mut it in archive.items {
             if it.content_type == "image" {
+                let mut restored = false;
                 if let Some(ref b64) = it.image_base64 {
                     if let Ok(bytes) = b64_decode(b64) {
                         if !bytes.is_empty() && bytes.len() <= 15 * 1024 * 1024 {
@@ -2094,10 +2185,17 @@ impl Database {
                                 if write_ok {
                                     it.text_content = target.to_string_lossy().to_string();
                                     restored_images += 1;
+                                    restored = true;
                                 }
                             }
                         }
                     }
+                }
+                // Image rows MUST point to a file we just restored inside images_dir.
+                // Otherwise skip: an attacker-controlled path would later be deleted by cleanup.
+                if !restored {
+                    skipped_items += 1;
+                    continue;
                 }
             }
 
@@ -2154,6 +2252,30 @@ impl Database {
         }
 
         tx.commit().map_err(|e| e.to_string())?;
+
+        // Remove old images no longer referenced after a replace import.
+        if replace_mode && !old_image_paths.is_empty() {
+            let still_used: std::collections::HashSet<String> = {
+                let mut stmt = conn
+                    .prepare("SELECT text_content FROM items WHERE content_type = 'image'")
+                    .map_err(|e| e.to_string())?;
+                let v = stmt
+                    .query_map([], |r| r.get::<_, String>(0))
+                    .map_err(|e| e.to_string())?
+                    .filter_map(Result::ok)
+                    .collect();
+                v
+            };
+            drop(conn);
+            for p in old_image_paths {
+                if !still_used.contains(&p) {
+                    self.remove_managed_image(&p);
+                }
+            }
+        } else {
+            drop(conn);
+        }
+        crate::clipboard::reset_payload_signature();
         Ok(crate::models::BackupImportResult {
             imported_items,
             skipped_items,
