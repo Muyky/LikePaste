@@ -1,15 +1,16 @@
 import React, { useRef, useState } from 'react';
 import {
   Check,
+  ExternalLink,
   Eye,
   EyeOff,
+  FolderKanban,
   FolderOpen,
   Globe,
   GripHorizontal,
   Layers,
   Lock,
   Pencil,
-  Pin,
   ScanText,
   Star,
   Tag,
@@ -51,6 +52,7 @@ export interface ClipboardCardProps {
   onDragOverCard: (e: React.DragEvent<HTMLDivElement>) => void;
   onDragLeaveCard: () => void;
   onDropOnCard: (e: React.DragEvent<HTMLDivElement>) => void;
+  onCtrlPinDragStart?: (item: ClipboardItem) => void;
   onContextMenuCard: (e: React.MouseEvent<HTMLDivElement>) => void;
 }
 
@@ -80,6 +82,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
   onDragOverCard,
   onDragLeaveCard,
   onDropOnCard,
+  onCtrlPinDragStart,
   onContextMenuCard,
 }) => {
   const [pinMenuOpen, setPinMenuOpen] = useState(false);
@@ -87,6 +90,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
   const [peekSensitive, setPeekSensitive] = useState(false);
   const imgDragStartRef = useRef<{ x: number; y: number } | null>(null);
   const imgDraggedRef = useRef(false);
+  const ctrlDragStartRef = useRef<{ x: number; y: number } | null>(null);
   const { color: typeColor, Icon } = TYPE_META[item.contentType];
   const headerColor = colorMode === 'type' ? typeColor : item.sourceColor;
   const isColor = item.contentType === 'color';
@@ -100,8 +104,32 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
     <div
       role="option"
       aria-selected={selected || multiSelected}
-      draggable={!isImage}
-      onDragStart={isImage ? undefined : onDragStartCard}
+      draggable
+      onPointerDown={(e) => {
+        if (e.button === 0 && e.ctrlKey && onCtrlPinDragStart) {
+          ctrlDragStartRef.current = { x: e.clientX, y: e.clientY };
+        } else {
+          ctrlDragStartRef.current = null;
+        }
+      }}
+      onPointerMove={(e) => {
+        if (!ctrlDragStartRef.current || !onCtrlPinDragStart) return;
+        if (Math.hypot(e.clientX - ctrlDragStartRef.current.x, e.clientY - ctrlDragStartRef.current.y) > 6) {
+          ctrlDragStartRef.current = null;
+          onCtrlPinDragStart(item);
+        }
+      }}
+      onPointerUp={() => {
+        ctrlDragStartRef.current = null;
+      }}
+      onDragStart={(e) => {
+        if (e.ctrlKey && onCtrlPinDragStart) {
+          e.preventDefault();
+          onCtrlPinDragStart(item);
+          return;
+        }
+        onDragStartCard(e);
+      }}
       onDragEnd={onDragEndCard}
       onDragOver={onDragOverCard}
       onDragLeave={(e) => {
@@ -139,10 +167,8 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
         <div className="pointer-events-none absolute inset-y-2 right-0 z-40 w-1 rounded-full bg-blue-500 shadow-[0_0_8px_#3B82F6]" />
       )}
 
-      {/* macOS Paste signature colored header bar (draggable for card reorder / queue drop) */}
+      {/* macOS Paste signature colored header bar */}
       <div
-        draggable={isImage}
-        onDragStart={isImage ? onDragStartCard : undefined}
         style={{ backgroundColor: headerColor }}
         className="relative flex h-[44px] shrink-0 items-center justify-between px-3 text-white"
       >
@@ -262,9 +288,10 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
         </div>
       ) : isImage ? (
         <div
-          title="拖动图片可直接发送/插入到微信、Word、浏览器等外部软件 · 拖顶栏可排序"
+          title="拖动卡片可交换位置/归类看板 · Ctrl+拖出生成桌面贴图 · Alt+拖或拖右下角抓手导出文件"
           onPointerDown={(e) => {
-            if (e.button !== 0) return;
+            if (e.button !== 0 || !e.altKey) return;
+            e.stopPropagation();
             imgDragStartRef.current = { x: e.clientX, y: e.clientY };
             imgDraggedRef.current = false;
           }}
@@ -287,7 +314,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
           onPointerCancel={() => {
             imgDragStartRef.current = null;
           }}
-          className="relative flex flex-1 cursor-grab items-center justify-center overflow-hidden bg-slate-900/[0.04] active:cursor-grabbing dark:bg-black/35"
+          className="relative flex flex-1 items-center justify-center overflow-hidden bg-slate-900/[0.04] dark:bg-black/35"
         >
           <img
             src={resolveImageSrc(item.textContent)}
@@ -297,6 +324,21 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
             draggable={false}
             className="h-full w-full object-cover"
           />
+          {/* Dedicated handle for native file drag out to WeChat/Desktop/Word without colliding with card reorder */}
+          <div
+            draggable={false}
+            title="按住拖出图片文件到微信、桌面或 Word（普通拖动卡片用于交换位置）"
+            onMouseDown={(e) => e.stopPropagation()}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.stopPropagation();
+              imgDragStartRef.current = { x: e.clientX, y: e.clientY };
+              imgDraggedRef.current = false;
+            }}
+            className="absolute right-1.5 bottom-1.5 z-20 flex h-6 w-6 cursor-grab items-center justify-center rounded-lg border border-white/25 bg-black/62 text-white/90 opacity-0 shadow-md backdrop-blur-md transition-opacity group-hover:opacity-100 hover:bg-blue-500 active:cursor-grabbing"
+          >
+            <ExternalLink className="h-3 w-3" />
+          </div>
           {(() => {
             const q = searchQuery.trim();
             if (q && item.ocrText) {
@@ -488,7 +530,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
                 : 'hover:bg-slate-900/8 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400',
             ].join(' ')}
           >
-            <Pin className="h-3.5 w-3.5" />
+            <FolderKanban className="h-3.5 w-3.5" />
           </button>
 
           <button

@@ -341,6 +341,8 @@ pub struct PinnedCard {
     pub title: Option<String>,
     pub color: String, // "default" | "yellow" | "blue" | "green" | "pink" | "purple"
     pub content_override: Option<String>,
+    #[serde(default)]
+    pub extra_item_ids: Vec<i64>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -361,6 +363,7 @@ pub struct PinnedCardPatch {
     pub title: Option<String>,
     pub color: Option<String>,
     pub content_override: Option<String>,
+    pub extra_item_ids: Option<Vec<i64>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

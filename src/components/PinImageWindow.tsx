@@ -27,6 +27,7 @@ import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
 import {
   closePinnedCard,
   copyTextOnly,
+  detachItemFromPinnedCard,
   dockPinnedCardStrip,
   getItemById,
   getPinnedCard,
@@ -93,6 +94,10 @@ export const PinImageWindow: React.FC = () => {
   const [cardId, setCardId] = useState<number>(0);
   const [card, setCard] = useState<PinnedCard | null>(null);
   const [item, setItem] = useState<ClipboardItem | null>(null);
+  const [extraItems, setExtraItems] = useState<ClipboardItem[]>([]);
+  const [imgVersion, setImgVersion] = useState<number>(0);
+  const itemRef = useRef<ClipboardItem | null>(null);
+  itemRef.current = item;
   const [language, setLanguage] = useState<AppLanguage>('zh-CN');
   const [ratio, setRatio] = useState<number>(1.33);
   const [naturalPx, setNaturalPx] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
@@ -177,6 +182,8 @@ export const PinImageWindow: React.FC = () => {
     }
 
     let unsubStrip: (() => void) | null = null;
+    let unsubCard: (() => void) | null = null;
+    let unsubClip: (() => void) | null = null;
     void listen<{ form: string; edge?: 'left' | 'right' | null }>('pin-strip-changed', (ev) => {
       if (ev.payload?.form === 'strip') {
         setStripEdge(ev.payload.edge === 'left' ? 'left' : 'right');
@@ -199,12 +206,49 @@ export const PinImageWindow: React.FC = () => {
       unsubStrip = fn;
     });
 
+    const hydrateExtras = async (ids?: number[]) => {
+      if (!ids || ids.length === 0) {
+        setExtraItems([]);
+        return;
+      }
+      const fetched = await Promise.all(ids.map((eid) => getItemById(eid).catch(() => null)));
+      setExtraItems(fetched.filter((x): x is ClipboardItem => x !== null));
+    };
+
+    void listen<PinnedCard>('pin-card-updated', (ev) => {
+      if (ev.payload && ev.payload.id === cid) {
+        setCard(ev.payload);
+        void hydrateExtras(ev.payload.extraItemIds);
+        flashHint(`已合并 (${1 + (ev.payload.extraItemIds?.length || 0)})`);
+      }
+    }).then((fn) => {
+      unsubCard = fn;
+    });
+
+    // Live sync when original image or note is overwritten/edited
+    void listen<ClipboardItem>('clipboard-updated', (ev) => {
+      const updated = ev.payload;
+      if (!updated) return;
+      if (itemRef.current && updated.id === itemRef.current.id) {
+        setItem(updated);
+        setNoteDraft(updated.textContent);
+        if (updated.contentType === 'image') {
+          setImgVersion((v) => v + 1);
+          setNaturalPx({ w: 0, h: 0 });
+          flashHint('已同步最新图片');
+        }
+      }
+    }).then((fn) => {
+      unsubClip = fn;
+    });
+
     const loadData = async () => {
       let targetItemId = id;
       if (cid > 0) {
         const persisted = await getPinnedCard(cid).catch(() => null);
         if (persisted) {
           setCard(persisted);
+          void hydrateExtras(persisted.extraItemIds);
           setOpacity(persisted.opacity || 1);
           setAlwaysOnTop(persisted.alwaysOnTop);
           setStickyColor(persisted.color || 'default');
@@ -239,6 +283,8 @@ export const PinImageWindow: React.FC = () => {
     void loadData();
     return () => {
       unsubStrip?.();
+      unsubCard?.();
+      unsubClip?.();
       if (stripLeaveTimerRef.current) window.clearTimeout(stripLeaveTimerRef.current);
     };
   }, []);
@@ -459,16 +505,16 @@ export const PinImageWindow: React.FC = () => {
     }
   };
 
-  const dockToScreenEdge = async (edge: 'left' | 'right') => {
+  const dockToScreenEdge = async (edge: 'left' | 'right' | 'auto') => {
     if (cardId <= 0) return;
     setCtxMenu(null);
     setRenamingCapsule(false);
     setEditingNote(false);
-    setStripEdge(edge);
     setStripPeeking(false);
     setCollapsed(true);
     try {
-      await dockPinnedCardStrip(cardId, edge);
+      const resolved = await dockPinnedCardStrip(cardId, edge);
+      setStripEdge(resolved === 'left' ? 'left' : 'right');
       if (!localStorage.getItem('likepaste_strip_hint_shown')) {
         localStorage.setItem('likepaste_strip_hint_shown', '1');
         flashHint('已贴边，拖离即可取消');
@@ -797,7 +843,10 @@ export const PinImageWindow: React.FC = () => {
     );
   }
 
-  // ---------- 0. Docked Screen Edge Strip Mode (grab handle to undock, hover to peek, double-click to expand) ----------
+  // ---------- 0. Docked Screen Edge Strip Mode (single or multi-entry docked strip) ----------
+  const allEntries: ClipboardItem[] = [item, ...extraItems];
+  const isMultiEntry = allEntries.length > 1;
+
   if (stripEdge) {
     if (!stripPeeking) {
       return (
@@ -808,18 +857,132 @@ export const PinImageWindow: React.FC = () => {
           }
           onDoubleClick={() => void undockToForm('card')}
           onContextMenu={handleContextMenu}
-          title={`${getCapsuleFallbackLabel(card, item)} · 拖离边缘取消吸附 · 双击展开`}
+          title={`${getCapsuleFallbackLabel(card, item)}${isMultiEntry ? ` 等 ${allEntries.length} 项` : ''} · 拖离取消贴边 · 双击展开`}
           className={[
-            'flex h-screen w-screen cursor-grab items-center justify-center border bg-zinc-900/78 backdrop-blur-xl transition-all hover:bg-zinc-900/92 active:cursor-grabbing',
+            'flex h-screen w-screen cursor-grab flex-col items-center justify-center gap-1 border bg-zinc-900/80 backdrop-blur-xl transition-all hover:bg-zinc-900/94 active:cursor-grabbing',
             stripEdge === 'left'
               ? 'rounded-r-xl border-l-0 border-white/22'
               : 'rounded-l-xl border-r-0 border-white/22',
           ].join(' ')}
         >
-          <span
-            style={{ backgroundColor: contentDotColor }}
-            className="h-12 w-1.5 rounded-full shadow-sm"
-          />
+          {isMultiEntry ? (
+            <>
+              <span className="text-[9px] font-bold text-white/90">{allEntries.length}</span>
+              <div className="flex flex-col gap-0.5">
+                {allEntries.slice(0, 4).map((entry) => (
+                  <span
+                    key={entry.id}
+                    style={{
+                      backgroundColor:
+                        entry.contentType === 'color'
+                          ? entry.textContent.trim()
+                          : TYPE_META[entry.contentType]?.color ?? activeTheme.dot,
+                    }}
+                    className="h-2 w-1.5 rounded-full"
+                  />
+                ))}
+              </div>
+            </>
+          ) : (
+            <span
+              style={{ backgroundColor: contentDotColor }}
+              className="h-12 w-1.5 rounded-full shadow-sm"
+            />
+          )}
+          {renderUnifiedContextMenu()}
+        </div>
+      );
+    }
+
+    if (isMultiEntry) {
+      return (
+        <div
+          style={{ opacity }}
+          onMouseEnter={handleStripMouseEnter}
+          onMouseLeave={handleStripMouseLeave}
+          onContextMenu={handleContextMenu}
+          className={`flex h-screen w-screen flex-col overflow-hidden rounded-2xl border p-1.5 text-[11.5px] shadow-2xl backdrop-blur-2xl select-none ${activeTheme.light} ${activeTheme.dark}`}
+        >
+          <div
+            onMouseDown={(e) =>
+              startDrag(e, true, () => undockToForm('capsule'))
+            }
+            className="mb-1 flex h-6 shrink-0 cursor-grab items-center justify-between px-1.5 text-[10.5px] font-semibold opacity-75 active:cursor-grabbing"
+          >
+            <span>贴边合集 ({allEntries.length})</span>
+            <button
+              type="button"
+              title={t('pin.close')}
+              onClick={closeWindow}
+              className="rounded-full p-0.5 hover:bg-red-500/80 hover:text-white"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+          <div className="shelf-scroll-y min-h-0 flex-1 space-y-1 overflow-y-auto">
+            {allEntries.map((entry) => {
+              const dot =
+                entry.contentType === 'color'
+                  ? entry.textContent.trim()
+                  : TYPE_META[entry.contentType]?.color ?? activeTheme.dot;
+              const label = getCapsuleFallbackLabel(null, entry);
+              return (
+                <div
+                  key={entry.id}
+                  onDoubleClick={() =>
+                    void detachItemFromPinnedCard(cardId, entry.id, true)
+                  }
+                  className="group flex h-8 items-center justify-between gap-1.5 rounded-xl bg-black/[0.04] px-2 transition-colors hover:bg-black/[0.09] dark:bg-white/[0.05] dark:hover:bg-white/[0.11]"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                    <span
+                      style={{ backgroundColor: dot }}
+                      className="h-2 w-2 shrink-0 rounded-full"
+                    />
+                    {renderPinTypeIcon(entry.contentType)}
+                    <span className="truncate text-[11px] font-medium">{label}</span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-0.5 opacity-80 group-hover:opacity-100">
+                    <button
+                      type="button"
+                      title="复制"
+                      onClick={async () => {
+                        if (entry.contentType === 'image') {
+                          await pasteItem(entry, false, false);
+                        } else {
+                          await copyTextOnly(entry.textContent);
+                        }
+                        flashHint('已复制');
+                      }}
+                      className="rounded p-1 hover:bg-black/10 dark:hover:bg-white/15"
+                    >
+                      <Copy className="h-2.5 w-2.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title="摘出为独立卡片"
+                      onClick={() =>
+                        void detachItemFromPinnedCard(cardId, entry.id, true)
+                      }
+                      className="rounded p-1 hover:bg-blue-500/20 hover:text-blue-500"
+                    >
+                      <Maximize2 className="h-2.5 w-2.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title="移除"
+                      onClick={() =>
+                        void detachItemFromPinnedCard(cardId, entry.id, false)
+                      }
+                      className="rounded p-1 hover:bg-red-500/20 hover:text-red-500"
+                    >
+                      <X className="h-2.5 w-2.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
           {renderUnifiedContextMenu()}
         </div>
       );
@@ -926,6 +1089,21 @@ export const PinImageWindow: React.FC = () => {
           )}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
+          {isMultiEntry && (
+            <span className="mr-0.5 rounded-full bg-blue-500/18 px-1.5 py-0.5 text-[10px] font-bold text-blue-600 dark:text-blue-300">
+              {allEntries.length}
+            </span>
+          )}
+          {cardId > 0 && (
+            <button
+              type="button"
+              title="贴边隐藏（自动就近贴靠左/右边缘）"
+              onClick={() => void dockToScreenEdge('auto')}
+              className="rounded-full p-1 opacity-70 hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/15"
+            >
+              <PanelRightClose className="h-3 w-3" />
+            </button>
+          )}
           <button
             type="button"
             title={t('pin.expand')}
@@ -979,14 +1157,16 @@ export const PinImageWindow: React.FC = () => {
           />
         ) : (
           <img
+            key={`${item.textContent}-${imgVersion}`}
             src={resolveImageSrc(item.textContent, 2048)}
             alt={item.previewTitle || '悬浮贴图'}
             draggable={false}
             decoding="sync"
             onLoad={(e) => {
               const img = e.currentTarget;
-              if (img.naturalWidth > 0 && img.naturalHeight > 0 && naturalPx.w === 0) {
+              if (img.naturalWidth > 0 && img.naturalHeight > 0) {
                 setNaturalPx({ w: img.naturalWidth, h: img.naturalHeight });
+                setRatio(Math.max(0.25, Math.min(4.0, img.naturalWidth / img.naturalHeight)));
               }
             }}
             className="block h-full w-full select-none object-contain"
@@ -1059,6 +1239,16 @@ export const PinImageWindow: React.FC = () => {
           >
             <Minimize2 className="h-3.5 w-3.5" />
           </button>
+          {cardId > 0 && (
+            <button
+              type="button"
+              title="贴边隐藏（一键就近贴靠左/右边缘）"
+              onClick={() => void dockToScreenEdge('auto')}
+              className="rounded-full p-1.5 text-white/80 hover:bg-white/15 hover:text-white"
+            >
+              <PanelRightClose className="h-3.5 w-3.5" />
+            </button>
+          )}
           <span className="mx-0.5 h-3.5 w-px bg-white/15" />
           <button
             type="button"
@@ -1174,6 +1364,16 @@ export const PinImageWindow: React.FC = () => {
           >
             <Minimize2 className="h-3 w-3" />
           </button>
+          {cardId > 0 && (
+            <button
+              type="button"
+              title="贴边隐藏（一键就近贴靠左/右边缘）"
+              onClick={() => void dockToScreenEdge('auto')}
+              className="rounded-md p-1 opacity-70 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/12"
+            >
+              <PanelRightClose className="h-3 w-3" />
+            </button>
+          )}
           <button
             type="button"
             title={t('pin.close')}

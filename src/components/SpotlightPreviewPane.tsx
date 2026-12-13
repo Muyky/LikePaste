@@ -8,11 +8,12 @@ import {
   Eye,
   EyeOff,
   FileText,
+  FolderKanban,
   FolderOpen,
   Globe,
   Layers,
   Pencil,
-  Pin,
+  PictureInPicture2,
   QrCode,
   ScanText,
   Sparkles,
@@ -263,11 +264,11 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
             <>
               <button
                 type="button"
-                title="悬浮贴图置顶到屏幕 (Pin)"
+                title="悬浮贴图置顶到屏幕"
                 onClick={() => void openPinImageWindow(item.id)}
                 className="rounded-lg p-1.5 text-blue-500 transition-colors hover:bg-blue-500/12"
               >
-                <Pin className="h-3.5 w-3.5" />
+                <PictureInPicture2 className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
@@ -329,7 +330,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
                 : 'text-slate-500 hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10',
             ].join(' ')}
           >
-            <Pin className="h-3.5 w-3.5" />
+            <FolderKanban className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"

@@ -204,6 +204,10 @@ impl Database {
             let _ = conn.execute("ALTER TABLE pinned_cards ADD COLUMN dock_edge TEXT", []);
             let _ = conn.execute("PRAGMA user_version = 5", []);
         }
+        if user_ver < 6 {
+            let _ = conn.execute("ALTER TABLE pinned_cards ADD COLUMN extra_item_ids TEXT", []);
+            let _ = conn.execute("PRAGMA user_version = 6", []);
+        }
 
         // One-time migration: switch legacy Ctrl+Shift+V default to Alt+Shift+V to avoid app conflicts
         let migrated_paste_next: bool = conn
@@ -2322,9 +2326,16 @@ impl Database {
         .map_err(|e| e.to_string())?;
         let new_id = conn.last_insert_rowid();
         if let Some(pid) = pinboard_id {
+            let next_sort: i64 = conn
+                .query_row(
+                    "SELECT COALESCE(MIN(sort_order), 1) - 1 FROM item_pinboards WHERE pinboard_id = ?1",
+                    params![pid],
+                    |r| r.get(0),
+                )
+                .unwrap_or(0);
             let _ = conn.execute(
                 "INSERT OR IGNORE INTO item_pinboards (item_id, pinboard_id, sort_order) VALUES (?1, ?2, ?3)",
-                params![new_id, pid, now],
+                params![new_id, pid, next_sort],
             );
         }
         Self::get_item_by_id_locked(&conn, new_id)?.ok_or_else(|| "创建卡片失败".to_string())
@@ -2362,15 +2373,62 @@ impl Database {
         Self::get_pinned_card_locked(&conn, id)?.ok_or_else(|| "创建桌面卡片失败".to_string())
     }
 
+    fn parse_extra_ids(raw: Option<String>) -> Vec<i64> {
+        raw.and_then(|s| serde_json::from_str::<Vec<i64>>(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn overwrite_image_item(
+        &self,
+        id: i64,
+        new_path: &str,
+        preview_title: Option<String>,
+        metadata_json: Option<String>,
+    ) -> Result<(ClipboardItem, Option<String>), String> {
+        let now = Utc::now().timestamp_millis();
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let old_path: Option<String> = tx
+            .query_row(
+                "SELECT text_content FROM items WHERE id = ?1 AND content_type = 'image'",
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        if old_path.is_none() {
+            return Err("原图片记录不存在".to_string());
+        }
+        let mut hasher = Sha256::new();
+        hasher.update(b"image::");
+        hasher.update(new_path.as_bytes());
+        let new_hash = hex::encode(hasher.finalize());
+
+        tx.execute(
+            "UPDATE items
+             SET text_content = ?1, preview_title = COALESCE(?2, preview_title), metadata_json = ?3,
+                 ocr_text = NULL, content_hash = ?4, updated_at = ?5
+             WHERE id = ?6",
+            params![new_path, preview_title, metadata_json, new_hash, now, id],
+        )
+        .map_err(|e| e.to_string())?;
+        let _ = tx.execute("DELETE FROM item_ocr_layouts WHERE item_id = ?1", params![id]);
+        tx.commit().map_err(|e| e.to_string())?;
+        let updated =
+            Self::get_item_by_id_locked(&conn, id)?.ok_or_else(|| "更新原图失败".to_string())?;
+        Ok((updated, old_path))
+    }
+
     fn get_pinned_card_locked(
         conn: &Connection,
         id: i64,
     ) -> Result<Option<crate::models::PinnedCard>, String> {
         conn.query_row(
-            "SELECT id, item_id, kind, x, y, w, h, capsule_w, capsule_h, opacity, form, dock_edge, always_on_top, title, color, content_override, created_at, updated_at
+            "SELECT id, item_id, kind, x, y, w, h, capsule_w, capsule_h, opacity, form, dock_edge, always_on_top, title, color, content_override, extra_item_ids, created_at, updated_at
              FROM pinned_cards WHERE id = ?1",
             params![id],
             |r| {
+                let extra_raw: Option<String> = r.get(16)?;
                 Ok(crate::models::PinnedCard {
                     id: r.get(0)?,
                     item_id: r.get(1)?,
@@ -2388,8 +2446,9 @@ impl Database {
                     title: r.get(13)?,
                     color: r.get(14)?,
                     content_override: r.get(15)?,
-                    created_at: r.get(16)?,
-                    updated_at: r.get(17)?,
+                    extra_item_ids: Self::parse_extra_ids(extra_raw),
+                    created_at: r.get(17)?,
+                    updated_at: r.get(18)?,
                 })
             },
         )
@@ -2406,12 +2465,13 @@ impl Database {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, item_id, kind, x, y, w, h, capsule_w, capsule_h, opacity, form, dock_edge, always_on_top, title, color, content_override, created_at, updated_at
+                "SELECT id, item_id, kind, x, y, w, h, capsule_w, capsule_h, opacity, form, dock_edge, always_on_top, title, color, content_override, extra_item_ids, created_at, updated_at
                  FROM pinned_cards ORDER BY updated_at ASC",
             )
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |r| {
+                let extra_raw: Option<String> = r.get(16)?;
                 Ok(crate::models::PinnedCard {
                     id: r.get(0)?,
                     item_id: r.get(1)?,
@@ -2429,8 +2489,9 @@ impl Database {
                     title: r.get(13)?,
                     color: r.get(14)?,
                     content_override: r.get(15)?,
-                    created_at: r.get(16)?,
-                    updated_at: r.get(17)?,
+                    extra_item_ids: Self::parse_extra_ids(extra_raw),
+                    created_at: r.get(17)?,
+                    updated_at: r.get(18)?,
                 })
             })
             .map_err(|e| e.to_string())?
@@ -2466,12 +2527,19 @@ impl Database {
         }
         if let Some(v) = patch.color { card.color = v; }
         if let Some(v) = patch.content_override { card.content_override = Some(v); }
+        if let Some(v) = patch.extra_item_ids { card.extra_item_ids = v; }
         card.updated_at = Utc::now().timestamp_millis();
+
+        let extra_json = if card.extra_item_ids.is_empty() {
+            None
+        } else {
+            serde_json::to_string(&card.extra_item_ids).ok()
+        };
 
         conn.execute(
             "UPDATE pinned_cards
-             SET x=?1, y=?2, w=?3, h=?4, capsule_w=?5, capsule_h=?6, opacity=?7, form=?8, dock_edge=?9, always_on_top=?10, title=?11, color=?12, content_override=?13, updated_at=?14
-             WHERE id=?15",
+             SET x=?1, y=?2, w=?3, h=?4, capsule_w=?5, capsule_h=?6, opacity=?7, form=?8, dock_edge=?9, always_on_top=?10, title=?11, color=?12, content_override=?13, extra_item_ids=?14, updated_at=?15
+             WHERE id=?16",
             params![
                 card.x,
                 card.y,
@@ -2486,6 +2554,7 @@ impl Database {
                 card.title,
                 card.color,
                 card.content_override,
+                extra_json,
                 card.updated_at,
                 id,
             ],

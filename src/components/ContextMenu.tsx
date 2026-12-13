@@ -8,13 +8,14 @@ import {
   ExternalLink,
   Eye,
   FileText,
+  FolderKanban,
   FolderOpen,
   Layers,
   Lock,
   Minimize2,
   NotebookPen,
   Pencil,
-  Pin,
+  PictureInPicture2,
   QrCode,
   ScanText,
   Sigma,
@@ -372,7 +373,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               }}
               className="flex items-center justify-center gap-1 rounded-lg bg-blue-500/10 px-2 py-1 text-[11px] font-medium text-blue-600 transition-colors hover:bg-blue-500 hover:text-white dark:text-blue-400"
             >
-              <Pin className="h-3 w-3" />
+              <PictureInPicture2 className="h-3 w-3" />
               {t('ctx.pinCard')}
             </button>
           )}
@@ -459,7 +460,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
           >
             <span className="flex items-center gap-2">
-              <Pin className="h-3.5 w-3.5 opacity-75" />
+              <FolderKanban className="h-3.5 w-3.5 opacity-75" />
               {t('ctx.pinboard')}
               {item.pinboardIds.length > 0 && (
                 <span className="rounded bg-blue-500/15 px-1 text-[9.5px] font-semibold text-blue-500">

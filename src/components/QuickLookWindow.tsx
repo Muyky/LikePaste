@@ -12,7 +12,7 @@ import {
   FileText,
   FolderOpen,
   Pencil,
-  Pin,
+  PictureInPicture2,
   QrCode,
   ScanText,
   Search,
@@ -454,11 +454,20 @@ export const QuickLookWindow: React.FC = () => {
     let unItem: (() => void) | undefined;
     let unMode: (() => void) | undefined;
     let unSettings: (() => void) | undefined;
+    let unClip: (() => void) | undefined;
 
     void listen<ClipboardItem>('quicklook-item', (e) => {
       setItem(e.payload);
     }).then((fn) => {
       unItem = fn;
+    });
+
+    void listen<ClipboardItem>('clipboard-updated', (e) => {
+      if (e.payload && itemRef.current && e.payload.id === itemRef.current.id) {
+        setItem(e.payload);
+      }
+    }).then((fn) => {
+      unClip = fn;
     });
 
     void listen<string>('quicklook-mode', (e) => {
@@ -481,6 +490,7 @@ export const QuickLookWindow: React.FC = () => {
       unItem?.();
       unMode?.();
       unSettings?.();
+      unClip?.();
     };
   }, []);
 
@@ -582,7 +592,7 @@ export const QuickLookWindow: React.FC = () => {
 
   if (!item) {
     return (
-      <div className="flex h-screen w-screen flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white/92 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/92">
+      <div className="flex h-screen w-screen flex-col overflow-hidden rounded-2xl border border-slate-900/14 bg-white/96 backdrop-blur-2xl dark:border-white/15 dark:bg-zinc-900/96">
         <div
           data-tauri-drag-region
           className="flex h-11 shrink-0 cursor-move items-center justify-between border-b border-slate-900/8 px-4 dark:border-white/10"
@@ -609,7 +619,7 @@ export const QuickLookWindow: React.FC = () => {
   const isImage = item.contentType === 'image';
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white/92 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/92">
+    <div className="flex h-screen w-screen flex-col overflow-hidden rounded-2xl border border-slate-900/14 bg-white/96 backdrop-blur-2xl dark:border-white/15 dark:bg-zinc-900/96">
       {/* Compact Unified Top Bar (all actions consolidated here — no bottom footer!) */}
       <div
         data-tauri-drag-region
@@ -787,11 +797,11 @@ export const QuickLookWindow: React.FC = () => {
           )}
           <button
             type="button"
-            title={isImage ? '悬浮贴图置顶到屏幕 (Pin)' : '钉到桌面为持久便签卡片'}
+            title={isImage ? '悬浮贴图置顶到屏幕' : '钉到桌面为持久便签卡片'}
             onClick={() => void openPinImageWindow(item.id, false)}
             className="flex items-center gap-1 rounded-lg bg-blue-500/10 px-2 py-1 text-[11px] font-medium text-blue-600 transition-colors hover:bg-blue-500/20 dark:text-blue-400"
           >
-            <Pin className="h-3.5 w-3.5" />
+            <PictureInPicture2 className="h-3.5 w-3.5" />
             {noviceMode && translate(language, isImage ? 'ql.pinImage' : 'ql.pin')}
           </button>
           {isImage && (

@@ -1437,12 +1437,17 @@ pub mod platform {
             SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
         }
     }
+
+    pub fn is_vk_pressed(vk: i32) -> bool {
+        unsafe { (GetAsyncKeyState(vk) as u16) & 0x8000 != 0 }
+    }
 }
 
 #[cfg(not(windows))]
 pub mod platform {
     use super::*;
     use crate::models::RunningAppInfo;
+    pub fn is_vk_pressed(_vk: i32) -> bool { false }
     pub fn list_running_apps(_icons_dir: &Path) -> Vec<RunningAppInfo> { Vec::new() }
     pub fn make_window_click_through_no_activate(_hwnd_raw: isize) {}
     pub fn make_window_no_activate_clickable(_hwnd_raw: isize) {}

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Download, Eye, Minimize2, Pin, Trash2, X } from 'lucide-react';
+import { Check, Download, Eye, Minimize2, PictureInPicture2, Trash2, X } from 'lucide-react';
 import {
   deleteItem,
   getSettings,
@@ -257,7 +257,7 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
             aria-label="悬浮贴图"
             className="flex h-7 w-7 items-center justify-center rounded-full text-sky-400 transition-all hover:scale-105 hover:bg-sky-500/20 hover:text-sky-300"
           >
-            <Pin className="h-3.5 w-3.5" />
+            <PictureInPicture2 className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"

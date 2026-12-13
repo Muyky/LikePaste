@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Check, Eye, FolderOpen, Globe, Layers, Lock, Pencil, Pin, Star, Trash2 } from 'lucide-react';
+import { Check, Eye, FolderKanban, FolderOpen, Globe, Layers, Lock, Pencil, Star, Trash2 } from 'lucide-react';
 import { resolveImageSrc, startNativeFileDrag } from '../lib/api';
 import {
   formatRelativeTime,
@@ -34,6 +34,7 @@ export interface CompactCardItemProps {
   onDragOverCard: (e: React.DragEvent<HTMLDivElement>) => void;
   onDragLeaveCard: () => void;
   onDropOnCard: (e: React.DragEvent<HTMLDivElement>) => void;
+  onCtrlPinDragStart?: (item: ClipboardItem) => void;
   onContextMenuCard: (e: React.MouseEvent<HTMLDivElement>) => void;
 }
 
@@ -62,6 +63,7 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
   onDragOverCard,
   onDragLeaveCard,
   onDropOnCard,
+  onCtrlPinDragStart,
   onContextMenuCard,
 }) => {
   const [pinMenuOpen, setPinMenuOpen] = useState(false);
@@ -70,9 +72,8 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
   const imgDraggedRef = useRef(false);
 
   const imgDragHandlers = {
-    onMouseDown: (e: React.MouseEvent) => e.stopPropagation(),
     onPointerDown: (e: React.PointerEvent) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || !e.altKey) return;
       e.stopPropagation();
       imgDragRef.current = { x: e.clientX, y: e.clientY };
       imgDraggedRef.current = false;
@@ -124,7 +125,14 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
         role="option"
         aria-selected={selected}
         draggable
-        onDragStart={onDragStartCard}
+        onDragStart={(e) => {
+          if (e.ctrlKey && onCtrlPinDragStart) {
+            e.preventDefault();
+            onCtrlPinDragStart(item);
+            return;
+          }
+          onDragStartCard(e);
+        }}
         onDragEnd={onDragEndCard}
         onDragOver={onDragOverCard}
         onDragLeave={(e) => {
@@ -490,7 +498,7 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
                 : 'text-slate-400 hover:bg-slate-900/8 dark:hover:bg-white/10',
             ].join(' ')}
           >
-            <Pin className="h-3 w-3" />
+            <FolderKanban className="h-3 w-3" />
           </button>
           <button
             type="button"

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   ArrowLeft,
@@ -8,6 +9,7 @@ import {
   ChevronRight,
   Code2,
   FileText,
+  FolderKanban,
   FolderOpen,
   Image as ImageIcon,
   Layers,
@@ -79,6 +81,7 @@ import {
   stackReverse,
   stackSetAutoCollect,
   stackToggleItem,
+  startCtrlPinDrag,
   subscribeClipboardCleared,
   subscribeClipboardUpdates,
   subscribeQuickLookNavigate,
@@ -1149,6 +1152,41 @@ export function App() {
   }, []);
 
   // --- Drag & Drop Handlers ---
+  const [ctrlPinDragItemId, setCtrlPinDragItemId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let unsub: (() => void) | null = null;
+    void listen<{ status?: string; message?: string }>('ctrl-pin-drag-ended', (ev) => {
+      setCtrlPinDragItemId(null);
+      const st = ev.payload?.status;
+      if (st === 'pinned') {
+        showToast('已在鼠标落点生成桌面贴图卡片');
+      } else if (st === 'merged') {
+        showToast('已合并至目标胶囊 / 贴边合集');
+      } else if (st === 'error' && ev.payload?.message) {
+        showToast(ev.payload.message);
+      }
+    }).then((fn) => {
+      unsub = fn;
+    });
+    return () => {
+      unsub?.();
+    };
+  }, [showToast]);
+
+  const handleCtrlPinDragStart = useCallback(
+    (item: ClipboardItem) => {
+      if (!isTauriRuntime()) return;
+      setCtrlPinDragItemId(item.id);
+      void startCtrlPinDrag(item.id).catch((err) => {
+        setCtrlPinDragItemId(null);
+        showToast(String(err));
+      });
+    },
+    [showToast]
+  );
+
   const handleCardDragStart = useCallback(
     (item: ClipboardItem, e: React.DragEvent<HTMLDivElement>) => {
       draggingItemIdRef.current = item.id;
@@ -1307,7 +1345,9 @@ export function App() {
       if (fromIdx === -1 || toIdx === -1) return;
 
       const nextItems = [...items];
-      const [moved] = nextItems.splice(fromIdx, 1);
+      const [movedRaw] = nextItems.splice(fromIdx, 1);
+      const favChanged = activePinboardId === null && movedRaw.isFavorite !== targetItem.isFavorite;
+      const moved = favChanged ? { ...movedRaw, isFavorite: targetItem.isFavorite } : movedRaw;
       const insertAt = nextItems.findIndex((i) => i.id === targetItem.id);
       const finalIdx = position === 'after' ? insertAt + 1 : insertAt;
       nextItems.splice(finalIdx, 0, moved);
@@ -1315,6 +1355,9 @@ export function App() {
       setItems(nextItems);
       setSelectedIndex(finalIdx);
       const orderedIds = nextItems.map((i) => i.id);
+      if (favChanged) {
+        await toggleItemFavorite(moved.id).catch(() => {});
+      }
       if (activePinboardId !== null) {
         await reorderPinboardItems(activePinboardId, orderedIds);
       } else {
@@ -2260,7 +2303,7 @@ export function App() {
                   multiSelected={selectedIds.includes(item.id)}
                   inStackIndex={stackIds.indexOf(item.id)}
                   pinboards={pinboards}
-                  isDragging={draggingItemId === item.id}
+                  isDragging={draggingItemId === item.id || ctrlPinDragItemId === item.id}
                   dropIndicator={dropTarget?.itemId === item.id ? dropTarget.position : null}
                   canReorder={true}
                   onSelect={(e) => handleCardSelect(index, item, e)}
@@ -2285,6 +2328,7 @@ export function App() {
                     setDropTarget((prev) => (prev?.itemId === item.id ? null : prev))
                   }
                   onDropOnCard={(e) => void handleDropOnCard(item, e)}
+                  onCtrlPinDragStart={handleCtrlPinDragStart}
                   onContextMenuCard={(e) => {
                     e.preventDefault();
                     setSelectedIndex(index);
@@ -2472,6 +2516,7 @@ export function App() {
                           setDropTarget((prev) => (prev?.itemId === item.id ? null : prev))
                         }
                         onDropOnCard={(e) => void handleDropOnCard(item, e)}
+                        onCtrlPinDragStart={handleCtrlPinDragStart}
                         onContextMenuCard={(e) => {
                           e.preventDefault();
                           setSelectedIndex(index);
@@ -2790,7 +2835,7 @@ export function App() {
                 onClick={() => setBatchPinMenuOpen((v) => !v)}
                 className="flex items-center gap-1 rounded-xl px-2.5 py-1 font-medium text-slate-700 hover:bg-amber-500/12 hover:text-amber-600 dark:text-slate-200 dark:hover:text-amber-400"
               >
-                <Pin className="h-3.5 w-3.5" />
+                <FolderKanban className="h-3.5 w-3.5" />
                 归类看板
               </button>
               {batchPinMenuOpen && (
@@ -3027,6 +3072,13 @@ export function App() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Ctrl+Drag Out Cross-Window Floating Pin Banner */}
+      {ctrlPinDragItemId !== null && (
+        <div className="pointer-events-none fixed top-2.5 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border border-blue-400/40 bg-blue-600/92 px-3.5 py-1 text-[11.5px] font-medium text-white shadow-2xl backdrop-blur-xl">
+          <span>拖到桌面空白松手生成浮空卡片 · 落到胶囊自动合并 · Esc 取消</span>
         </div>
       )}
 

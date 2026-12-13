@@ -164,6 +164,7 @@ export interface PinnedCard {
   title?: string | null;
   color: string;
   contentOverride?: string | null;
+  extraItemIds?: number[];
   createdAt: number;
   updatedAt: number;
 }
@@ -182,6 +183,7 @@ export interface PinnedCardPatch {
   title?: string;
   color?: string;
   contentOverride?: string;
+  extraItemIds?: number[];
 }
 
 export interface FileEntryInfo {

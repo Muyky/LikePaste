@@ -1102,9 +1102,44 @@ export async function openNewCardWindow(pinboardId: number | null = null): Promi
   }
 }
 
-export async function dockPinnedCardStrip(cardId: number, edge: 'left' | 'right'): Promise<void> {
+export async function dockPinnedCardStrip(
+  cardId: number,
+  edge: 'left' | 'right' | 'auto'
+): Promise<string> {
   if (isTauriRuntime()) {
-    return invoke('dock_pinned_card_strip', { cardId, edge });
+    return invoke<string>('dock_pinned_card_strip', { cardId, edge });
+  }
+  return edge === 'left' ? 'left' : 'right';
+}
+
+export async function mergeItemIntoPinnedCard(
+  targetCardId: number,
+  itemId: number
+): Promise<PinnedCard | null> {
+  if (isTauriRuntime()) {
+    return invoke<PinnedCard | null>('merge_item_into_pinned_card', { targetCardId, itemId });
+  }
+  return null;
+}
+
+export async function detachItemFromPinnedCard(
+  cardId: number,
+  itemId: number,
+  openAsCard: boolean
+): Promise<PinnedCard | null> {
+  if (isTauriRuntime()) {
+    return invoke<PinnedCard | null>('detach_item_from_pinned_card', {
+      cardId,
+      itemId,
+      openAsCard,
+    });
+  }
+  return null;
+}
+
+export async function startCtrlPinDrag(itemId: number): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke('start_ctrl_pin_drag', { itemId });
   }
 }
 
@@ -1181,10 +1216,15 @@ export async function openImageStudio(itemId: number): Promise<void> {
 
 export async function saveEditedImage(
   base64Png: string,
-  mode: 'copy' | 'save_file'
+  mode: 'copy' | 'save_file' | 'overwrite',
+  itemId?: number
 ): Promise<string> {
   if (isTauriRuntime()) {
-    return invoke<string>('save_edited_image', { base64Png, mode });
+    return invoke<string>('save_edited_image', {
+      base64Png,
+      mode,
+      itemId: itemId ?? null,
+    });
   }
   return '';
 }
