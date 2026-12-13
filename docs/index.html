@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LikePaste — 每一条剪贴，都是可自由变形的桌面卡片</title>
+  <meta name="description" content="LikePaste v2.2.0: 卡片界面 × 多空间桌面形态。高辨识卡片流（6 种布局）、桌面便签、悬浮胶囊与贴边微条自由转换，内置离线双语 OCR、Markdown/KaTeX 与本地隐私保护。" />
+  <link rel="canonical" href="https://muyky.github.io/LikePaste/" />
+  <meta name="theme-color" content="#0c111a" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="LikePaste" />
+  <meta property="og:title" content="LikePaste — Card-First Windows Clipboard &amp; Multi-Spatial Desktop Workspace" />
+  <meta property="og:description" content="6 adaptive card layouts, desktop sticky notes, floating capsules &amp; auto-peeking edge strips—with fluid conversion between panel and desktop." />
+  <meta property="og:url" content="https://muyky.github.io/LikePaste/" />
+  <meta property="og:image" content="https://muyky.github.io/LikePaste/assets/img/icon.png" />
+  <link rel="icon" type="image/png" href="assets/img/icon.png" />
+  <link rel="stylesheet" href="assets/css/site.css" />
+</head>
+<body>
+  <!-- Release Ribbon -->
+  <div class="rel-ribbon">
+    <span class="wrap">
+      <strong class="rr-tag" data-i="rr-tag">v2.2.0 正式发布</strong>
+      <a class="rr-link" href="https://github.com/Muyky/LikePaste/blob/main/CHANGELOG.md" target="_blank" rel="noopener">
+        <span class="rr-text" data-i="rr-text">一页式快捷键速查、3 步极简引导与全套开源许可上线</span>
+        <span class="rr-cta" data-i="rr-cta">查看更新日志 →</span>
+      </a>
+      <button class="rr-x" type="button" aria-label="Dismiss" title="Dismiss">&times;</button>
+    </span>
+  </div>
+
+  <!-- Sticky Glass Header -->
+  <header>
+    <div class="wrap bar">
+      <a class="logo" href="./">
+        <img class="m" src="assets/img/icon.png" alt="LikePaste Logo" width="30" height="30" />
+        <span>LikePaste</span>
+      </a>
+      <button type="button" class="hamburger" aria-label="Menu" aria-controls="nav" aria-expanded="false">
+        <svg class="mn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+        <svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+      <nav class="nav-right" id="nav">
+        <a class="nav-link" href="#sim-layouts" data-i="nav-layouts">卡片界面</a>
+        <a class="nav-link" href="#sim-spatial" data-i="nav-spatial">空间转换</a>
+        <a class="nav-link" href="#sim-labs" data-i="nav-labs">硬核引擎</a>
+        <a class="nav-link" href="#shortcuts" data-i="nav-sc">快捷键</a>
+        <a class="nav-link" href="#download" data-i="nav-dl">下载</a>
+        <a class="nav-link" href="#faq" data-i="nav-faq">FAQ</a>
+        <a class="nav-btn" href="https://github.com/Muyky/LikePaste" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          <span data-i="nav-star">GitHub</span>
+        </a>
+        <a class="nav-btn primary-sm" href="https://github.com/Muyky/LikePaste/releases/latest" target="_blank" rel="noopener">
+          <span data-i="nav-dl-btn">下载 v2.2.0</span>
+        </a>
+        <div class="lang" role="group" aria-label="Language">
+          <button id="lang-zh" type="button" class="on" aria-pressed="true" onclick="setLang('zh')">中文</button>
+          <button id="lang-en" type="button" class="on" aria-pressed="false" onclick="setLang('en')">EN</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero + Unified Shelf <-> Desktop Space Simulator -->
+    <section class="hero">
+      <div class="wrap">
+        <div class="hero-grid">
+          <div class="hero-text">
+            <div class="badges">
+              <span class="badge brand" data-i="badge-1">卡片界面 × 多空间形态</span>
+              <span class="badge" data-i="badge-2">Windows 10 / 11</span>
+              <span class="badge" data-i="badge-3">100% 本地离线</span>
+            </div>
+            <h1><span data-i="h1a">每一条剪贴，都是可自由变形的</span><em data-i="h1b">桌面卡片</em><span data-i="h1c">。</span></h1>
+            <p class="lead" data-i="lead">平时以高辨识卡片流静默收纳；需要对照时一键钉到桌面、折叠为悬浮胶囊，或贴边收起为悬停即看的微条——在面板卡片与桌面空间形态之间无缝流转。</p>
+            <p class="hook" data-i="hook"><b>卡片流 · 桌面便签 · 悬浮胶囊 · 贴边微条</b> · 全部实时联动持久化。</p>
+            <div class="cta">
+              <a class="button primary" href="https://github.com/Muyky/LikePaste/releases/latest" target="_blank" rel="noopener" data-i="cta-dl">下载 v2.2.0 安装包</a>
+              <a class="button ghost" href="https://github.com/Muyky/LikePaste" target="_blank" rel="noopener" data-i="cta-gh">浏览 GitHub 仓库</a>
+            </div>
+            <p class="works">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+              <span data-i="works">支持安装包与绿色单文件 · 覆盖更新不丢失任何偏好与卡片</span>
+            </p>
+          </div>
+
+          <!-- Unified Hero Simulator -->
+          <div>
+            <div class="hero-sim">
+              <div class="sim-bar">
+                <div class="sim-bar-left">
+                  <div class="win-dots"><span></span><span></span><span></span></div>
+                  <button type="button" class="sim-copy-btn" onclick="simulateCopy()" data-i="sim-copy-btn">⚡ 模拟 Ctrl+C</button>
+                </div>
+                <div class="layout-pills">
+                  <button type="button" class="layout-pill on" data-layout="bottom" onclick="setHeroLayout('bottom')" data-i="tab-bottom">底部横栏</button>
+                  <button type="button" class="layout-pill" data-layout="spotlight" onclick="setHeroLayout('spotlight')" data-i="tab-spotlight">居中双栏</button>
+                  <button type="button" class="layout-pill" data-layout="drawer" onclick="setHeroLayout('drawer')" data-i="tab-drawer">右侧抽屉</button>
+                  <button type="button" class="layout-pill" data-layout="popover" onclick="setHeroLayout('popover')" data-i="tab-popover">鼠标浮窗</button>
+                </div>
+              </div>
+              <div class="sim-stage">
+                <div id="hero-toast" class="hero-toast"></div>
+                <div id="desktop-float-zone" class="desktop-float-zone"></div>
+                <div id="hero-shelf" class="mock-shelf mode-bottom">
+                  <div class="mock-topbar">
+                    <input id="hero-search" class="hero-search-input" type="text" placeholder="搜索卡片内容、别名或 OCR 文字..." />
+                    <span id="hero-count" class="mock-count">3 张卡片</span>
+                  </div>
+                  <div id="hero-cards" class="hero-cards"></div>
+                </div>
+              </div>
+            </div>
+            <div class="sim-cap" data-i="hero-cap">点击任意卡片的 📌 按钮钉到上方桌面，再点击「便签 / 胶囊 / 边条」实时转换形态</div>
+          </div>
+        </div>
+
+        <!-- 3 Core Pillars -->
+        <div class="pillars">
+          <a class="pillar" href="#sim-layouts">
+            <span class="pillar-num">01</span>
+            <div>
+              <strong data-i="p1-t">高辨识卡片界面</strong>
+              <span data-i="p1-d">按来源应用主色或内容类型自动着色，6 种布局模式 + Ctrl+滚轮自由调宽。</span>
+            </div>
+          </a>
+          <a class="pillar" href="#sim-spatial">
+            <span class="pillar-num">02</span>
+            <div>
+              <strong data-i="p2-t">多空间桌面形态</strong>
+              <span data-i="p2-d">独立悬浮便签、紧凑胶囊、左右贴边微条（悬停即看），全屏游戏/视频自动隐藏。</span>
+            </div>
+          </a>
+          <a class="pillar" href="#sim-spatial">
+            <span class="pillar-num">03</span>
+            <div>
+              <strong data-i="p3-t">1 ⇄ 2 无缝转换</strong>
+              <span data-i="p3-d">Ctrl+拖出 / 右键一键钉桌面，桌面形态随时还原或展开，重启自动恢复。</span>
+            </div>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 1: Card Interface (6 Layouts + Palette + Width) -->
+    <section class="block" id="sim-layouts">
+      <div class="wrap">
+        <div class="kicker" data-i="k-1">核心亮点 01 · 卡片界面</div>
+        <h2 data-i="h2-1">6 种面板布局 × 配色与宽度自由定制</h2>
+        <p class="lead narrow" data-i="p-1">无论是贴合屏幕底部的横向卡片流、写代码常用的侧边抽屉，还是居中双栏聚焦与鼠标就近浮窗，按 Ctrl+L 随时切换，卡片宽度也可 Ctrl+滚轮微调并锁定。</p>
+        <div class="sim-box">
+          <div class="sim-toolbar">
+            <div class="tool-group">
+              <button type="button" class="pill-btn on" data-st-layout="bottom" onclick="setStudioLayout('bottom')" data-i="l-bottom">底部横栏</button>
+              <button type="button" class="pill-btn" data-st-layout="top" onclick="setStudioLayout('top')" data-i="l-top">顶部横栏</button>
+              <button type="button" class="pill-btn" data-st-layout="side-right" onclick="setStudioLayout('side-right')" data-i="l-right">右侧抽屉</button>
+              <button type="button" class="pill-btn" data-st-layout="side-left" onclick="setStudioLayout('side-left')" data-i="l-left">左侧抽屉</button>
+              <button type="button" class="pill-btn" data-st-layout="spotlight" onclick="setStudioLayout('spotlight')" data-i="l-spotlight">居中双栏</button>
+              <button type="button" class="pill-btn" data-st-layout="popover" onclick="setStudioLayout('popover')" data-i="l-popover">鼠标浮窗</button>
+            </div>
+            <div class="tool-group">
+              <button type="button" class="pill-btn on" data-st-pal="app" onclick="setStudioPalette('app')" data-i="pal-app">按来源应用配色</button>
+              <button type="button" class="pill-btn" data-st-pal="type" onclick="setStudioPalette('type')" data-i="pal-type">按内容类型配色</button>
+              <label class="zoom-wrap">
+                <span data-i="w-label">卡片宽度</span>
+                <input type="range" min="180" max="265" value="215" oninput="setStudioCardWidth(this.value)" />
+                <span id="studio-w-val">215px</span>
+              </label>
+            </div>
+          </div>
+          <div id="studio-stage" class="studio-stage st-bottom">
+            <div class="studio-panel">
+              <div id="studio-cards" class="studio-cards palette-app">
+                <div class="scard" data-app="vscode" data-type="code">
+                  <div class="scard-head"><span>VS Code</span><span>Code</span></div>
+                  <div class="scard-body"><code>cargo test --lib</code><div>14 unit tests passed</div></div>
+                </div>
+                <div class="scard" data-app="figma" data-type="color">
+                  <div class="scard-head"><span>Figma</span><span>Color</span></div>
+                  <div class="scard-body"><div class="color-chip"><span class="color-dot"></span><span>#3B82F6</span></div><div>Sapphire Primary</div></div>
+                </div>
+                <div class="scard" data-app="chrome" data-type="link">
+                  <div class="scard-head"><span>Chrome</span><span>Link</span></div>
+                  <div class="scard-body"><div>github.com/Muyky/LikePaste</div><div style="color:#94a3b8;font-size:11px;">v2.2.0 Releases</div></div>
+                </div>
+                <div class="scard" data-app="notion" data-type="text">
+                  <div class="scard-head"><span>Notion</span><span>Markdown</span></div>
+                  <div class="scard-body"><div><strong>Checklist</strong></div><div style="color:#94a3b8;font-size:11px;">[x] Ship v2.2.0 Docs</div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: Multi-Spatial Forms & 1 <-> 2 Conversion -->
+    <section class="block" id="sim-spatial">
+      <div class="wrap">
+        <div class="kicker" data-i="k-2">核心亮点 02 · 多空间形态与 1 ⇄ 2 转换</div>
+        <h2 data-i="h2-2">一卡四态：面板卡片 ⇄ 桌面便签 ⇄ 胶囊 ⇄ 贴边微条</h2>
+        <p class="lead narrow" data-i="p-2">点击下方流程节点或形态按钮，体验同一张卡片如何在剪贴板面板与多种桌面空间形态之间自由转换。</p>
+        <div class="sim-box">
+          <div class="flow-pipeline">
+            <button type="button" class="flow-node" data-flow-stage="shelf" onclick="setFlowStage('shelf')">
+              <small data-i="fn-1-s">Step 1 · 面板内</small>
+              <strong data-i="fn-1-t">面板卡片</strong>
+              <span data-i="fn-1-d">Ctrl+拖出 / 右键钉桌面</span>
+            </button>
+            <button type="button" class="flow-node on" data-flow-stage="card" onclick="setFlowStage('card')">
+              <small data-i="fn-2-s">Step 2 · 桌面独立窗</small>
+              <strong data-i="fn-2-t">桌面便签</strong>
+              <span data-i="fn-2-d">6 色底纸 · 四角调大小</span>
+            </button>
+            <button type="button" class="flow-node" data-flow-stage="capsule" onclick="setFlowStage('capsule')">
+              <small data-i="fn-3-s">Step 3 · 轻量态</small>
+              <strong data-i="fn-3-t">悬浮胶囊</strong>
+              <span data-i="fn-3-d">双击 / 按钮一键折叠</span>
+            </button>
+            <button type="button" class="flow-node" data-flow-stage="strip" onclick="setFlowStage('strip')">
+              <small data-i="fn-4-s">Step 4 · 极简态</small>
+              <strong data-i="fn-4-t">贴边微条（悬停即看）</strong>
+              <span data-i="fn-4-d">拖近屏幕边缘 · 悬停滑出</span>
+            </button>
+          </div>
+          <div class="sim-toolbar">
+            <div class="tool-group">
+              <button type="button" class="pill-btn on" data-sp-edge="right" onclick="setSpatialEdge('right')" data-i="edge-r">吸附右侧边缘</button>
+              <button type="button" class="pill-btn" data-sp-edge="left" onclick="setSpatialEdge('left')" data-i="edge-l">吸附左侧边缘</button>
+            </div>
+            <div class="tool-group">
+              <div class="swatch-row" aria-label="Sticky Note Theme">
+                <button type="button" class="swatch on" data-tone="default" style="background:#334155" onclick="setSpatialTone('default')" title="Default"></button>
+                <button type="button" class="swatch" data-tone="yellow" style="background:#ca8a04" onclick="setSpatialTone('yellow')" title="Yellow"></button>
+                <button type="button" class="swatch" data-tone="blue" style="background:#2563eb" onclick="setSpatialTone('blue')" title="Blue"></button>
+                <button type="button" class="swatch" data-tone="green" style="background:#059669" onclick="setSpatialTone('green')" title="Green"></button>
+                <button type="button" class="swatch" data-tone="pink" style="background:#db2777" onclick="setSpatialTone('pink')" title="Pink"></button>
+                <button type="button" class="swatch" data-tone="purple" style="background:#7c3aed" onclick="setSpatialTone('purple')" title="Purple"></button>
+              </div>
+              <button type="button" id="sp-fs-btn" class="pill-btn" onclick="toggleSpatialFs()" data-i="sp-fs">模拟全屏游戏/视频</button>
+            </div>
+          </div>
+          <div class="spatial-stage">
+            <div class="desktop-bg-hint" id="sp-stage-hint"></div>
+            <div id="pin-entity" class="pin-entity state-card tone-default edge-right" onclick="toggleStripPeek()">
+              <div class="pin-strip-label">PIN</div>
+              <div class="pin-card-inner">
+                <div class="pin-card-head">
+                  <span>📌 Release Checklist</span>
+                  <span style="font-size:10px;opacity:.7;">Topmost</span>
+                </div>
+                <div class="pin-card-body">
+                  <div>[x] cargo test --lib (14/14)</div>
+                  <div>[x] pnpm.cmd tauri build</div>
+                  <div>[ ] Publish LikePaste v2.2.0</div>
+                </div>
+              </div>
+            </div>
+            <div id="fs-overlay" class="fs-overlay">
+              <div data-i="sp-fs-msg">🎬 检测到全屏应用运行中 — 已自动临时隐藏所有桌面便签与边条</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 3: Supporting Engines (Tabbed OCR + Smart Action + 4 Cards) -->
+    <section class="block" id="sim-labs">
+      <div class="wrap">
+        <div class="kicker" data-i="k-3">幕后能力引擎</div>
+        <h2 data-i="h2-3">为每一张卡片注入离线智能与高效工具</h2>
+        <p class="lead narrow" data-i="p-3">在卡片界面与多空间形态之外，LikePaste 内置离线双语 OCR、Smart Action 动作胶囊与全套本地隐私保护。</p>
+
+        <div class="sim-box">
+          <div class="sim-toolbar">
+            <div class="tool-group">
+              <button type="button" class="pill-btn on" data-lab-tab="ocr" onclick="setLabTab('ocr')" data-i="lab-ocr">离线双语 OCR &amp; Live Text 选字</button>
+              <button type="button" class="pill-btn" data-lab-tab="smart" onclick="setLabTab('smart')" data-i="lab-smart">Smart Action 零打扰动作浮窗</button>
+            </div>
+          </div>
+
+          <div id="lab-ocr" class="lab-panel active">
+            <div class="ocr-split">
+              <div class="ocr-canvas-wrap">
+                <div class="ocr-shot">
+                  <div class="ocr-shot-head">
+                    <span>Screenshot_2026_12.png</span>
+                    <span>Windows.Media.Ocr</span>
+                  </div>
+                  <div class="ocr-line">
+                    <button type="button" class="ocr-word selected" data-idx="0" data-line="1" onclick="toggleOcrWord(this)">LikePaste</button>
+                    <button type="button" class="ocr-word selected" data-idx="1" data-line="1" onclick="toggleOcrWord(this)">v2.2.0</button>
+                    <button type="button" class="ocr-word selected" data-idx="2" data-line="1" onclick="toggleOcrWord(this)">离线双语</button>
+                    <button type="button" class="ocr-word selected" data-idx="3" data-line="1" onclick="toggleOcrWord(this)">OCR</button>
+                  </div>
+                  <div class="ocr-line">
+                    <button type="button" class="ocr-word selected" data-idx="4" data-line="2" onclick="toggleOcrWord(this)">Local-First</button>
+                    <button type="button" class="ocr-word selected" data-idx="5" data-line="2" onclick="toggleOcrWord(this)">Clipboard</button>
+                    <button type="button" class="ocr-word selected" data-idx="6" data-line="2" onclick="toggleOcrWord(this)">Workspace</button>
+                    <button type="button" class="ocr-word selected" data-idx="7" data-line="2" onclick="toggleOcrWord(this)">零上传</button>
+                  </div>
+                </div>
+              </div>
+              <div class="ocr-drawer">
+                <div class="tool-group">
+                  <button type="button" id="ocr-btn-layout" class="pill-btn on" onclick="setOcrMerge(false)" data-i="ocr-mode-layout">还原图片排版</button>
+                  <button type="button" id="ocr-btn-merge" class="pill-btn" onclick="setOcrMerge(true)" data-i="ocr-mode-merge">智能合并断行</button>
+                </div>
+                <div id="ocr-output" class="ocr-output"></div>
+                <div style="display:flex;justify-content:flex-end;">
+                  <button type="button" id="ocr-copy-btn" class="pill-btn on" onclick="copyOcrOutput()" data-i="ocr-copy-btn">复制提取文本</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="lab-smart" class="lab-panel">
+            <div class="smart-stage">
+              <div class="tool-group">
+                <button type="button" class="pill-btn on" data-smart-key="doi" onclick="triggerSmartScenario('doi')" data-i="sm-doi">学术 DOI</button>
+                <button type="button" class="pill-btn" data-smart-key="ts" onclick="triggerSmartScenario('ts')" data-i="sm-ts">Unix 时间戳</button>
+                <button type="button" class="pill-btn" data-smart-key="url" onclick="triggerSmartScenario('url')" data-i="sm-url">追踪参数链接</button>
+                <button type="button" class="pill-btn" data-smart-key="json" onclick="triggerSmartScenario('json')" data-i="sm-json">压缩 JSON</button>
+              </div>
+              <div id="smart-raw" class="smart-input-preview"></div>
+              <div class="smart-pill">
+                <div class="smart-pill-row">
+                  <div>
+                    <span id="smart-badge" class="smart-badge"></span>
+                    <div id="smart-title" class="smart-title"></div>
+                  </div>
+                  <button type="button" id="smart-act-btn" class="smart-act-btn" onclick="runSmartAction()"></button>
+                </div>
+                <pre id="smart-result" class="smart-result"></pre>
+                <div id="smart-bar" class="smart-bar running"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-4">
+          <article class="card">
+            <h3 data-i="m1-t">TipTap Markdown &amp; KaTeX</h3>
+            <p data-i="m1-p">所见即所得单画布编辑，支持任务清单、代码高亮与一键转为 Word 原生可编辑 MathML 公式。</p>
+          </article>
+          <article class="card">
+            <h3 data-i="m2-t">顺序粘贴栈 &amp; 临时收集箱</h3>
+            <p data-i="m2-p">Alt+Shift+V 按队列顺序粘贴批量填表；Scratchpad 自动收集连续复制为 Markdown 笔记。</p>
+          </article>
+          <article class="card">
+            <h3 data-i="m3-t">Office 原生格式快照</h3>
+            <p data-i="m3-p">Word / Excel / PPT 连续复制保留底层二进制格式，按目标软件切换智能合并或纯文本。</p>
+          </article>
+          <article class="card">
+            <h3 data-i="m4-t">100% 本地隐私 &amp; 无损升级</h3>
+            <p data-i="m4-p">SQLite WAL + settings.json 原子双写，敏感凭据脱敏自毁，覆盖升级不丢配置。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Shortcuts Bento -->
+    <section class="block" id="shortcuts">
+      <div class="wrap">
+        <div class="kicker" data-i="k-sc">全键盘流</div>
+        <h2 data-i="h2-sc">按 Ctrl+/ 随时呼出一页速查卡</h2>
+        <p class="lead narrow" data-i="p-sc">动态同步你的自定义快捷键，所有核心操作无需离开键盘。</p>
+        <div class="shortcuts-grid">
+          <div class="sc-panel">
+            <div class="sc-title" data-i="sc1-t">全局与粘贴</div>
+            <div class="sc-list">
+              <div class="sc-row"><kbd>Alt + V</kbd><span>Show / Hide Panel</span></div>
+              <div class="sc-row"><kbd>Enter</kbd><span>Paste to Previous App</span></div>
+              <div class="sc-row"><kbd>Shift + Enter</kbd><span>Paste Plain Text</span></div>
+              <div class="sc-row"><kbd>Alt + 1~9</kbd><span>Instant Paste #1–#9</span></div>
+              <div class="sc-row"><kbd>Alt + Shift + V</kbd><span>Paste Stack Next</span></div>
+            </div>
+          </div>
+          <div class="sc-panel">
+            <div class="sc-title" data-i="sc2-t">导航与编辑</div>
+            <div class="sc-list">
+              <div class="sc-row"><kbd>Ctrl + /</kbd><span>Shortcut Cheatsheet</span></div>
+              <div class="sc-row"><kbd>Space</kbd><span>QuickLook Preview</span></div>
+              <div class="sc-row"><kbd>Ctrl + N</kbd><span>New Markdown / Code Card</span></div>
+              <div class="sc-row"><kbd>Ctrl + L</kbd><span>Cycle 6 Layouts</span></div>
+              <div class="sc-row"><kbd>F2 / F / Q</kbd><span>Alias / Star / Stack</span></div>
+            </div>
+          </div>
+          <div class="sc-panel">
+            <div class="sc-title" data-i="sc3-t">鼠标与空间手势</div>
+            <div class="sc-list">
+              <div class="sc-row"><kbd>Ctrl + Wheel</kbd><span>Resize Card Width</span></div>
+              <div class="sc-row"><kbd>Ctrl + Click</kbd><span>Multi-Select &amp; Merge</span></div>
+              <div class="sc-row"><kbd>Ctrl + Drag Out</kbd><span>Pin Floating Card</span></div>
+              <div class="sc-row"><kbd>Capsule → Edge</kbd><span>Dock Auto-Peek Edge Strip</span></div>
+              <div class="sc-row"><kbd>QuickLook 2x</kbd><span>100% / 800% Zoom</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download -->
+    <section class="block" id="download">
+      <div class="wrap">
+        <div class="kicker" data-i="k-dl">获取 LikePaste v2.2.0</div>
+        <h2 data-i="h2-dl">一分钟上手，开箱即用</h2>
+        <p class="lead narrow" data-i="p-dl">首次启动自动弹出 3 步极简引导，支持安装包与绿色单文件。</p>
+        <div class="download-grid">
+          <div class="dl-card featured">
+            <div>
+              <span class="dl-tag" data-i="dl1-tag">推荐 · 安装版</span>
+              <h3 data-i="dl1-t">Windows 安装包 (x64)</h3>
+              <p data-i="dl1-p">标准 NSIS 安装包，支持原地覆盖升级，完整保留全部历史与 settings.json。</p>
+              <div class="dl-file">LikePaste_2.2.0_x64-setup.exe</div>
+            </div>
+            <div>
+              <a class="button primary" href="https://github.com/Muyky/LikePaste/releases/latest" target="_blank" rel="noopener" data-i="dl1-btn">下载 Setup 安装包</a>
+            </div>
+          </div>
+          <div class="dl-card">
+            <div>
+              <span class="dl-tag" data-i="dl2-tag">便携 · 绿色版</span>
+              <h3 data-i="dl2-t">单文件绿色版 (.exe)</h3>
+              <p data-i="dl2-p">无需安装流程，解压即运行，适合便携工作环境与快速体验。</p>
+              <div class="dl-file">likepaste.exe</div>
+            </div>
+            <div>
+              <a class="button" href="https://github.com/Muyky/LikePaste/releases/latest" target="_blank" rel="noopener" data-i="dl2-btn">前往 Releases 下载</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="block" id="faq">
+      <div class="wrap">
+        <div class="kicker" data-i="k-faq">常见疑问</div>
+        <h2 data-i="h2-faq">开始前你可能想了解</h2>
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary data-i="q1">桌面便签、胶囊和边条在重启后还会保留吗？</summary>
+            <p data-i="a1">会的。所有桌面贴图的位置、尺寸、形态（卡片/胶囊/边条）、停靠边缘与底色均持久化在本地 SQLite 中，重启软件后自动恢复。</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i="q2">LikePaste 会上传我的剪贴板数据或联网吗？</summary>
+            <p data-i="a2">不会。LikePaste 100% 本地离线运行，所有数据保存在 %APPDATA%\com.likepaste.app。仅当你手动点击「检查更新」时才会查询 GitHub Releases。</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i="q3">覆盖安装新版本会丢失设置或历史记录吗？</summary>
+            <p data-i="a3">不会。settings.json 作为第一真相源采用原子写入与容错合并，升级或降级均不会重置你的偏好设置。</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i="q4">支持哪些 Windows 系统版本？</summary>
+            <p data-i="a4">支持 Windows 10 (1903+) 与 Windows 11 64 位系统，离线 OCR 直接调用系统内置 Windows.Media.Ocr，无需额外模型包。</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot-row">
+      <div><strong>LikePaste</strong> · <span data-i="foot-note">100% 本地离线 · MIT 开源协议 · Built with Tauri v2 &amp; Rust</span></div>
+      <div class="foot-links">
+        <a href="https://github.com/Muyky/LikePaste" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/Muyky/LikePaste/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/Muyky/LikePaste/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+        <a href="https://github.com/Muyky/LikePaste/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="assets/js/site.js"></script>
+</body>
+</html>

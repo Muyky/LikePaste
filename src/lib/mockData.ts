@@ -209,6 +209,7 @@ export const INITIAL_MOCK_SETTINGS: AppSettings = {
   markdownPreviewEnabled: true,
   cardMarkdownMode: 'markdown',
   noviceMode: true,
+  onboardingCompleted: true,
   ocrEnabled: true,
   sensitiveProtectEnabled: true,
   sensitiveTtlSeconds: 60,

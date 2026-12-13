@@ -46,6 +46,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   markdownPreviewEnabled: true,
   cardMarkdownMode: 'markdown',
   noviceMode: true,
+  onboardingCompleted: false,
   ocrEnabled: true,
   sensitiveProtectEnabled: true,
   sensitiveTtlSeconds: 60,

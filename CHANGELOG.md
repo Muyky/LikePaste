@@ -2,6 +2,17 @@
 
 All notable changes to **LikePaste** will be documented in this file.
 
+## [2.2.0] - 2026-12-13
+
+### Added
+- **一页式快捷键与手势速查卡（`Ctrl+/`）**：主面板内按 `Ctrl+/` 或点击底栏「Ctrl+/ 速查」即可弹出三栏响应式速查卡，动态读取你在设置中自定义的呼出、纯文本、预览、顺序粘贴与暂停快捷键，完整覆盖键盘操作与鼠标手势。
+- **首次启动 3 步极简引导**：全新安装首次启动时自动弹出主面板与 3 步引导（随时呼出与布局预览、核心效率特性、100% 本地隐私与开机自启开关），状态 `onboardingCompleted` 持久化至 `settings.json`；设置页「帮助与更新」支持一键重置并重新查看引导。
+- **开源发布文档与许可清单**：根目录新增 MIT `LICENSE`、`THIRD_PARTY_LICENSES.txt` 及中英双语 `README.md`。
+
+### Improved
+- **全面接入 `v2.1.x` 稳定性基建**：包含 `settings.json` 第一真相源（原子写入 + 容错合并 + SQLite 双写）、本地异常/Panic 轮转日志、单实例互斥锁、高权限目标窗口粘贴降级提示、多窗口防打扰静音、贴图/胶囊/边条防闪过渡，以及「帮助与更新」手动 GitHub Releases 检查更新。
+- **清理元数据与界面文案**：统一 `package.json`、`Cargo.toml`、`tauri.conf.json` 版本号至 `2.2.0`，移除外部产品参照描述，统一中英双语表达。
+
 ## [1.6.0] - 2026-12-06
 
 ### Added

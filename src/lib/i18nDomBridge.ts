@@ -190,7 +190,7 @@ const ZH_TO_EN_EXACT: Record<string, string> = {
   '暗黑模式': 'Dark',
   '卡片顶部配色逻辑': 'Card Header Color Mode',
   '按来源应用主色（推荐）': 'By Source App Color (Recommended)',
-  '自动提取软件真实图标主色，还原 macOS Paste':
+  '自动提取软件真实图标主色，卡片视觉更具辨识度':
     'Automatically extracts accent colors from source app icons',
   '按内容类型配色': 'By Content Type',
   '文本/代码/链接/图片/文件使用统一类型色':
@@ -258,7 +258,7 @@ const ZH_TO_EN_EXACT: Record<string, string> = {
   '鼠标浮窗': 'Popover',
   '侧边抽屉': 'Side Drawer',
   '横向卡片流': 'Horizontal Flow',
-  '经典 macOS Paste 样式，贴合屏幕底部呼出': 'Classic macOS Paste bar docked at screen bottom',
+  '贴合屏幕底部滑出横向卡片流，大视野浏览历史': 'Horizontal card flow docked at screen bottom',
   '贴合屏幕顶部下滑呼出，不遮挡底部任务栏': 'Slides down from screen top without covering taskbar',
   '贴屏幕右侧全高滑出，竖向紧凑流，适合带鱼屏/写代码': 'Full-height vertical drawer on right edge',
   '贴屏幕左侧全高滑出，与右侧工作区并排对照': 'Full-height vertical drawer on left edge',

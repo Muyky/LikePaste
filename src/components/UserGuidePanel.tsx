@@ -24,27 +24,35 @@ import {
   openExternalUrl,
   type UpdateCheckResult,
 } from '../lib/api';
-import type { AppLanguage } from '../types';
+import type { AppLanguage, AppSettings } from '../types';
 
-const SHORTCUTS_ZH = [
-  { keys: 'Alt + V', desc: '呼出 / 隐藏剪贴板主面板（支持 6 种布局与跨屏自适应）' },
-  { keys: 'Ctrl + F', desc: '主面板内一键直达搜索框；预览窗口内页内查找' },
-  { keys: 'Ctrl + N', desc: '打开独立「新建卡片」窗口（Markdown / 待办 / 代码 / 链接）' },
-  { keys: 'Space', desc: '快速预览选中卡片（缩放看图、词级 Live Text 选字、代码高亮）' },
-  { keys: 'Enter / 双击', desc: '立即粘贴到上一个活动窗口（Shift + Enter 强制纯文本粘贴）' },
-  { keys: 'Alt + Shift + V', desc: '顺序粘贴（粘贴栈下一条，批量填表神器）' },
-  { keys: 'F2', desc: '为当前选中卡片设置自定义标题（可直接搜索）' },
-];
-
-const SHORTCUTS_EN = [
-  { keys: 'Alt + V', desc: 'Show / hide LikePaste panel (6 layouts, multi-DPI aware)' },
-  { keys: 'Ctrl + F', desc: 'Focus search bar in panel; in-page find inside QuickLook' },
-  { keys: 'Ctrl + N', desc: 'Open standalone New Card window (Markdown / Tasks / Code / Link)' },
-  { keys: 'Space', desc: 'QuickLook preview (image zoom/pan, word-level Live Text, syntax highlight)' },
-  { keys: 'Enter / 2x Click', desc: 'Paste to previous window (Shift + Enter pastes plain text)' },
-  { keys: 'Alt + Shift + V', desc: 'Paste next item from Paste Stack sequentially' },
-  { keys: 'F2', desc: 'Set custom searchable title for the selected card' },
-];
+function buildShortcuts(isEn: boolean, settings?: AppSettings) {
+  const summon = settings?.shortcut || 'Alt+V';
+  const plain = settings?.plainTextShortcut || 'Shift+Enter';
+  const quickLook = settings?.quickLookShortcut || 'Space';
+  const pasteNext = settings?.pasteNextShortcut || 'Alt+Shift+V';
+  return isEn
+    ? [
+        { keys: summon, desc: 'Show / hide LikePaste panel (6 layouts, multi-DPI aware)' },
+        { keys: 'Ctrl + /', desc: 'Open one-page shortcuts & gestures cheatsheet' },
+        { keys: 'Ctrl + F', desc: 'Focus search bar in panel; in-page find inside QuickLook' },
+        { keys: 'Ctrl + N', desc: 'Open standalone New Card window (Markdown / Tasks / Code / Link)' },
+        { keys: quickLook, desc: 'QuickLook preview (image zoom/pan, word-level Live Text, syntax highlight)' },
+        { keys: 'Enter / 2x Click', desc: `Paste to previous window (${plain} pastes plain text)` },
+        { keys: pasteNext, desc: 'Paste next item from Paste Stack sequentially' },
+        { keys: 'F2', desc: 'Set custom searchable title for the selected card' },
+      ]
+    : [
+        { keys: summon, desc: '呼出 / 隐藏剪贴板主面板（支持 6 种布局与跨屏自适应）' },
+        { keys: 'Ctrl + /', desc: '打开一页式快捷键与手势速查卡' },
+        { keys: 'Ctrl + F', desc: '主面板内一键直达搜索框；预览窗口内页内查找' },
+        { keys: 'Ctrl + N', desc: '打开独立「新建卡片」窗口（Markdown / 待办 / 代码 / 链接）' },
+        { keys: quickLook, desc: '快速预览选中卡片（缩放看图、词级 Live Text 选字、代码高亮）' },
+        { keys: 'Enter / 双击', desc: `立即粘贴到上一个活动窗口（${plain} 强制纯文本粘贴）` },
+        { keys: pasteNext, desc: '顺序粘贴（粘贴栈下一条，批量填表神器）' },
+        { keys: 'F2', desc: '为当前选中卡片设置自定义标题（可直接搜索）' },
+      ];
+}
 
 const FEATURES_ZH = [
   {
@@ -166,20 +174,25 @@ const FEATURES_EN = [
 
 interface UserGuidePanelProps {
   language?: AppLanguage;
+  settings?: AppSettings;
   noviceMode: boolean;
   onToggleNoviceMode: () => void;
+  onReplayOnboarding?: () => void;
 }
 
 export const UserGuidePanel: React.FC<UserGuidePanelProps> = ({
   language = 'zh-CN',
+  settings,
   noviceMode,
   onToggleNoviceMode,
+  onReplayOnboarding,
 }) => {
   const isEn = language.startsWith('en');
-  const shortcuts = isEn ? SHORTCUTS_EN : SHORTCUTS_ZH;
+  const shortcuts = buildShortcuts(isEn, settings);
   const features = isEn ? FEATURES_EN : FEATURES_ZH;
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
+  const [replayedHint, setReplayedHint] = useState(false);
 
   const handleCheckUpdate = async () => {
     if (checkingUpdate) return;
@@ -326,10 +339,31 @@ export const UserGuidePanel: React.FC<UserGuidePanelProps> = ({
 
       {/* Hero Banner */}
       <div className="rounded-2xl border border-blue-500/20 bg-gradient-to-br from-blue-500/[0.08] via-violet-500/[0.05] to-transparent p-4 dark:border-blue-400/20">
-        <div className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-white">
-          <BookOpen className="h-4 w-4 text-blue-500" />
-          {isEn ? 'LikePaste Quick Guide' : 'LikePaste 快速使用指南'}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-white">
+            <BookOpen className="h-4 w-4 text-blue-500" />
+            {isEn ? 'LikePaste Quick Guide' : 'LikePaste 快速使用指南'}
+          </div>
+          {onReplayOnboarding && (
+            <button
+              type="button"
+              onClick={() => {
+                onReplayOnboarding();
+                setReplayedHint(true);
+              }}
+              className="rounded-lg border border-blue-500/25 bg-white/75 px-2.5 py-1 text-[10.5px] font-medium text-blue-600 transition-colors hover:bg-blue-500 hover:text-white dark:border-blue-400/25 dark:bg-zinc-900/70 dark:text-blue-400 dark:hover:bg-blue-500 dark:hover:text-white"
+            >
+              {isEn ? 'Replay Welcome Guide' : '重新查看首次引导'}
+            </button>
+          )}
         </div>
+        {replayedHint && (
+          <div className="mt-1.5 text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400">
+            {isEn
+              ? `Reset! Press ${settings?.shortcut || 'Alt+V'} to open the main panel and view the 3-step welcome guide.`
+              : `已重置引导！按 ${settings?.shortcut || 'Alt+V'} 呼出主面板即可查看 3 步引导。`}
+          </div>
+        )}
         <p className="mt-1 text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300">
           {isEn
             ? 'LikePaste is a lightweight, local-first clipboard & desktop sticky card workspace for Windows. All history, images, and OCR run 100% offline.'

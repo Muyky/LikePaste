@@ -183,6 +183,8 @@ pub struct AppSettings {
     #[serde(default = "default_card_markdown_mode")]
     pub card_markdown_mode: String, // "markdown" | "source"
     pub novice_mode: bool,
+    #[serde(default)]
+    pub onboarding_completed: bool,
     pub ocr_enabled: bool,
     pub sensitive_protect_enabled: bool,
     pub sensitive_ttl_seconds: u32,
@@ -241,6 +243,7 @@ impl Default for AppSettings {
             markdown_preview_enabled: true,
             card_markdown_mode: default_card_markdown_mode(),
             novice_mode: true,
+            onboarding_completed: false,
             ocr_enabled: true,
             sensitive_protect_enabled: true,
             sensitive_ttl_seconds: 60,

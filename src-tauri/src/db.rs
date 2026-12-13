@@ -3018,12 +3018,15 @@ mod tests {
         let parsed = super::parse_settings_resilient(partial).unwrap();
         assert_eq!(parsed.language, "en-US");
         assert!(!parsed.novice_mode);
+        assert!(!parsed.onboarding_completed);
         assert_eq!(parsed.capsule_default_width, 300);
         assert_eq!(parsed.card_markdown_mode, "markdown");
         assert_eq!(parsed.shelf_height, 340);
 
         // Save and verify settings.json is Primary Source of Truth even if SQLite diverges
-        db.save_settings(&parsed).unwrap();
+        let mut persisted_settings = parsed;
+        persisted_settings.onboarding_completed = true;
+        db.save_settings(&persisted_settings).unwrap();
         assert!(dir.join("settings.json").exists());
         {
             let conn = db.conn.lock().unwrap();
@@ -3038,6 +3041,7 @@ mod tests {
         let recovered = db.get_settings();
         assert_eq!(recovered.language, "en-US");
         assert_eq!(recovered.capsule_default_width, 300);
+        assert!(recovered.onboarding_completed);
 
         // Also verify SQLite fallback populates settings.json when settings.json is missing
         std::fs::remove_file(dir.join("settings.json")).unwrap();

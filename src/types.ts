@@ -280,6 +280,7 @@ export interface AppSettings {
   markdownPreviewEnabled: boolean;
   cardMarkdownMode: 'markdown' | 'source';
   noviceMode: boolean;
+  onboardingCompleted: boolean;
   ocrEnabled: boolean;
   sensitiveProtectEnabled: boolean;
   sensitiveTtlSeconds: number;

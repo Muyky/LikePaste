@@ -14,7 +14,7 @@ export const LAYOUT_MODE_OPTIONS: LayoutModeOption[] = [
     label: '底部横向流',
     shortLabel: '底部横向',
     group: '横向卡片流',
-    desc: '经典 macOS Paste 样式，贴合屏幕底部呼出',
+    desc: '贴合屏幕底部滑出横向卡片流，大视野浏览历史',
   },
   {
     id: 'top',

@@ -123,6 +123,8 @@ import { PasteStackPopover } from './components/PasteStackPopover';
 import { QrCodeModal } from './components/QrCodeModal';
 import { QuickLookModal } from './components/QuickLookModal';
 import { SettingsModal } from './components/SettingsModal';
+import { ShortcutCheatsheetModal } from './components/ShortcutCheatsheetModal';
+import { OnboardingModal } from './components/OnboardingModal';
 import { matchesShortcut } from './components/ShortcutInput';
 import { SpotlightPreviewPane } from './components/SpotlightPreviewPane';
 import type {
@@ -202,6 +204,9 @@ export function App() {
   const settingsRef = useRef<AppSettings>(settings);
   settingsRef.current = settings;
   const settingsLoadedRef = useRef(false);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [cheatsheetOpen, setCheatsheetOpen] = useState(false);
+  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
 
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -463,6 +468,7 @@ export function App() {
         const s = await getSettings();
         if (active) {
           settingsLoadedRef.current = true;
+          setSettingsLoaded(true);
           settingsRef.current = s;
           setSettings(s);
         }
@@ -547,8 +553,12 @@ export function App() {
 
     void subscribeSettingsUpdated((next) => {
       settingsLoadedRef.current = true;
+      setSettingsLoaded(true);
       settingsRef.current = next;
       setSettings(next);
+      if (next.onboardingCompleted === false) {
+        setOnboardingDismissed(false);
+      }
     }).then((fn) => {
       if (cancelled) fn();
       else unSettings = fn;
@@ -596,6 +606,7 @@ export function App() {
       setEditingBoard(null);
       setEditingItem(null);
       setSettingsOpen(false);
+      setCheatsheetOpen(false);
       setAddingBoard(false);
       setStackOpen(false);
       setQrText(null);
@@ -644,12 +655,14 @@ export function App() {
         cancelShowRafs();
         if (incomingSettings) {
           settingsLoadedRef.current = true;
+          setSettingsLoaded(true);
           settingsRef.current = incomingSettings;
           setSettings(incomingSettings);
         } else {
           void getSettings()
             .then((s) => {
               settingsLoadedRef.current = true;
+              setSettingsLoaded(true);
               settingsRef.current = s;
               setSettings(s);
             })
@@ -1424,6 +1437,18 @@ export function App() {
     await saveSettings(next);
   }, []);
 
+  const onboardingOpen =
+    settingsLoaded && panelVisible && settings.onboardingCompleted === false && !onboardingDismissed;
+
+  const handleCompleteOnboarding = useCallback(
+    (patch: Partial<AppSettings>) => {
+      setOnboardingDismissed(true);
+      const next = { ...settingsRef.current, ...patch, onboardingCompleted: true };
+      void handleSaveSettings(next);
+    },
+    [handleSaveSettings]
+  );
+
   const handleSelectLayoutMode = useCallback(
     async (mode: LayoutMode) => {
       if (mode === layoutMode) return;
@@ -1458,6 +1483,27 @@ export function App() {
   // Global keyboard-first navigation (macOS Paste style)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (onboardingOpen) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          handleCompleteOnboarding({ onboardingCompleted: true });
+        }
+        return;
+      }
+
+      if (cheatsheetOpen) {
+        if (
+          e.key === 'Escape' ||
+          ((e.ctrlKey || e.metaKey) &&
+            !e.altKey &&
+            (e.key === '/' || e.key === '?' || e.code === 'Slash'))
+        ) {
+          e.preventDefault();
+          setCheatsheetOpen(false);
+        }
+        return;
+      }
+
       if (settingsOpen || addingBoard || editingBoard || editingItem) {
         if (e.key === 'Escape') {
           setSettingsOpen(false);
@@ -1517,6 +1563,16 @@ export function App() {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'l') {
         e.preventDefault();
         void handleCycleLayoutMode();
+        return;
+      }
+
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        (e.key === '/' || e.key === '?' || e.code === 'Slash')
+      ) {
+        e.preventDefault();
+        setCheatsheetOpen((prev) => !prev);
         return;
       }
 
@@ -1663,6 +1719,9 @@ export function App() {
     settings.plainTextShortcut,
     settings.quickLookShortcut,
     isHorizontal,
+    cheatsheetOpen,
+    onboardingOpen,
+    handleCompleteOnboarding,
     selectedIds.length,
     handleCycleLayoutMode,
     handleToggleStack,
@@ -2653,6 +2712,13 @@ export function App() {
                 </span>
                 <span>{settings.language === 'en-US' ? 'Q Stack' : 'Q 队列'}</span>
                 <span>{settings.language === 'en-US' ? 'Ctrl+L Layout' : 'Ctrl+L 切换模式'}</span>
+                <button
+                  type="button"
+                  onClick={() => setCheatsheetOpen(true)}
+                  className="rounded px-1 py-0.5 text-slate-500 transition-colors hover:bg-slate-900/6 hover:text-blue-500 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-blue-400"
+                >
+                  {settings.language === 'en-US' ? 'Ctrl+/ Keys' : 'Ctrl+/ 速查'}
+                </button>
                 <span className="hidden xl:inline">
                   {settings.language === 'en-US'
                     ? 'Drag cards to reorder or pin to board'
@@ -2769,7 +2835,16 @@ export function App() {
 
           {settings.noviceMode !== false && (
             <footer className="flex h-[24px] shrink-0 items-center justify-between border-t border-slate-900/8 px-3.5 text-[10px] text-slate-400 dark:border-white/10 dark:text-slate-500">
-              <span>↑ ↓ 极速切换 · Enter 粘贴 · Tab 切看板 · Space 独立大窗 · Ctrl+L 切换布局</span>
+              <div className="flex items-center gap-2">
+                <span>↑ ↓ 极速切换 · Enter 粘贴 · Tab 切看板 · Space 独立大窗 · Ctrl+L 切换布局</span>
+                <button
+                  type="button"
+                  onClick={() => setCheatsheetOpen(true)}
+                  className="rounded px-1 py-0.5 text-slate-500 transition-colors hover:bg-slate-900/6 hover:text-blue-500 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-blue-400"
+                >
+                  {settings.language === 'en-US' ? 'Ctrl+/ Keys' : 'Ctrl+/ 速查'}
+                </button>
+              </div>
               <span>{items.length} 条</span>
             </footer>
           )}
@@ -3325,6 +3400,21 @@ export function App() {
           setSettingsOpen(false);
           showToast('已清空未收藏的历史记录');
         }}
+      />
+
+      {/* One-page Shortcuts & Gestures Cheatsheet (Ctrl+/) */}
+      <ShortcutCheatsheetModal
+        open={cheatsheetOpen}
+        settings={settings}
+        onClose={() => setCheatsheetOpen(false)}
+      />
+
+      {/* First-Launch 3-Step Onboarding */}
+      <OnboardingModal
+        open={onboardingOpen}
+        settings={settings}
+        onPreviewLayout={(mode) => void handleSelectLayoutMode(mode)}
+        onComplete={handleCompleteOnboarding}
       />
     </div>
   );

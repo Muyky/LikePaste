@@ -472,7 +472,7 @@ export const SettingsWindow: React.FC = () => {
                     {
                       id: 'app',
                       label: '按来源应用主色（推荐）',
-                      desc: '自动提取软件真实图标主色，还原 macOS Paste',
+                      desc: '自动提取软件真实图标主色，卡片视觉更具辨识度',
                     },
                     {
                       id: 'type',
@@ -2506,6 +2506,7 @@ export const SettingsWindow: React.FC = () => {
         {tab === 'guide' && (
           <UserGuidePanel
             language={draft.language}
+            settings={draft}
             noviceMode={draft.noviceMode !== false}
             onToggleNoviceMode={() =>
               void persist(
@@ -2513,6 +2514,14 @@ export const SettingsWindow: React.FC = () => {
                 draft.noviceMode !== false
                   ? '已关闭新手提示模式（极简图标模式）'
                   : '已开启新手提示模式'
+              )
+            }
+            onReplayOnboarding={() =>
+              void persist(
+                { ...draft, onboardingCompleted: false },
+                draft.language?.startsWith('en')
+                  ? 'Welcome guide reset — open the main panel to view it'
+                  : '已重置首次引导，呼出主面板即可查看'
               )
             }
           />

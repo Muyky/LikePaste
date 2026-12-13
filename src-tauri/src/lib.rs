@@ -4631,6 +4631,14 @@ pub fn run() {
                 }
             });
 
+            if !initial_settings.onboarding_completed {
+                let app_onboarding = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(550));
+                    show_shelf_on_active_monitor(&app_onboarding);
+                });
+            }
+
             clipboard::spawn_clipboard_monitor(app.handle().clone(), db);
 
             Ok(())
