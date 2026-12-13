@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, Plus, X } from 'lucide-react';
+import { Eye, FilePlus2, X } from 'lucide-react';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
@@ -55,9 +55,13 @@ export const NewCardWindow: React.FC = () => {
 
     let unsubInit: (() => void) | null = null;
     void listen<{ pinboardId?: number | null }>('newcard-init', (e) => {
-      if (e.payload?.pinboardId !== undefined) {
-        setPinboardId(e.payload.pinboardId ?? null);
-      }
+      setTitle('');
+      setTextContent('');
+      setErrMsg(null);
+      setBusy(false);
+      setPreviewMd(false);
+      setPinMode('none');
+      setPinboardId(e.payload?.pinboardId ?? null);
       void listPinboards().then(setPinboards).catch(() => {});
     }).then((fn) => {
       unsubInit = fn;
@@ -66,7 +70,7 @@ export const NewCardWindow: React.FC = () => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        void getCurrentWindow().close();
+        void getCurrentWindow().hide();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -94,7 +98,8 @@ export const NewCardWindow: React.FC = () => {
       } else if (pinMode === 'capsule') {
         await openPinCard(created.id, true);
       }
-      await getCurrentWindow().close();
+      setBusy(false);
+      await getCurrentWindow().hide();
     } catch (err) {
       setErrMsg(String(err));
       setBusy(false);
@@ -102,14 +107,15 @@ export const NewCardWindow: React.FC = () => {
   };
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white/95 text-slate-800 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/95 dark:text-slate-100">
+    <div className="h-screen w-screen bg-transparent p-2">
+      <div className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white text-slate-800 shadow-[0_12px_30px_-8px_rgba(15,23,42,0.22),0_2px_8px_-2px_rgba(15,23,42,0.08)] dark:border-white/14 dark:bg-zinc-900 dark:text-slate-100 dark:shadow-[0_16px_36px_-8px_rgba(0,0,0,0.6)]">
       {/* Draggable Header */}
       <header
         data-tauri-drag-region
         className="flex h-11 shrink-0 cursor-move items-center justify-between border-b border-slate-900/8 px-4 dark:border-white/10"
       >
         <div className="pointer-events-none flex items-center gap-2 text-xs font-bold">
-          <Plus className="h-4 w-4 text-blue-500" />
+          <FilePlus2 className="h-4 w-4 text-blue-500" />
           <span>{t('newCard.title')}</span>
         </div>
         <div className="flex items-center gap-1">
@@ -129,7 +135,7 @@ export const NewCardWindow: React.FC = () => {
           )}
           <button
             type="button"
-            onClick={() => void getCurrentWindow().close()}
+            onClick={() => void getCurrentWindow().hide()}
             className="rounded-lg p-1 text-slate-400 hover:bg-slate-900/6 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
           >
             <X className="h-4 w-4" />
@@ -216,7 +222,11 @@ export const NewCardWindow: React.FC = () => {
                   ? 'https://example.com'
                   : t('newCard.contentPlaceholder')
             }
-            className="shelf-scroll-y min-h-0 flex-1 resize-none rounded-xl border border-slate-900/12 bg-slate-900/[0.03] p-3 font-mono text-xs leading-relaxed outline-none focus:border-blue-500 dark:border-white/12 dark:bg-white/[0.05]"
+            className={`shelf-scroll-y min-h-0 flex-1 resize-none rounded-xl border border-slate-900/12 bg-slate-900/[0.03] p-3 outline-none focus:border-blue-500 dark:border-white/12 dark:bg-white/[0.05] ${
+              contentType === 'text'
+                ? 'font-md-editor text-[13.5px]'
+                : 'font-code-modern text-[12.5px]'
+            }`}
           />
         )}
 
@@ -267,7 +277,7 @@ export const NewCardWindow: React.FC = () => {
         <div className="flex justify-end gap-2">
           <button
             type="button"
-            onClick={() => void getCurrentWindow().close()}
+            onClick={() => void getCurrentWindow().hide()}
             className="rounded-xl px-3.5 py-1.5 text-xs text-slate-500 hover:bg-slate-900/6 dark:hover:bg-white/10"
           >
             {t('newCard.cancel')}
@@ -281,6 +291,7 @@ export const NewCardWindow: React.FC = () => {
           </button>
         </div>
       </form>
+      </div>
     </div>
   );
 };

@@ -133,7 +133,7 @@ function renderInline(text: string): React.ReactNode[] {
       nodes.push(
         <code
           key={key++}
-          className="rounded bg-slate-900/8 px-1.5 py-0.5 font-mono text-[11.5px] text-rose-600 dark:bg-white/12 dark:text-rose-300"
+          className="font-code-modern rounded bg-slate-900/8 px-1.5 py-0.5 text-[11.5px] text-rose-600 dark:bg-white/12 dark:text-rose-300"
         >
           {token.slice(1, -1)}
         </code>
@@ -328,11 +328,11 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({ content, className =
           className="my-2 overflow-hidden rounded-xl border border-slate-900/8 bg-slate-900/[0.04] dark:border-white/10 dark:bg-black/40"
         >
           {lang && (
-            <div className="border-b border-slate-900/6 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:border-white/8">
+            <div className="font-code-modern border-b border-slate-900/6 px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:border-white/8">
               {lang}
             </div>
           )}
-          <pre className="overflow-x-auto p-3 font-mono text-[12px] leading-relaxed text-slate-800 select-text dark:text-slate-100">
+          <pre className="font-code-modern overflow-x-auto p-3 text-[12px] text-slate-800 select-text dark:text-slate-100">
             {codeLines.join('\n')}
           </pre>
         </div>
@@ -359,7 +359,7 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({ content, className =
             ? 'text-base font-bold mt-2 mb-1'
             : 'text-sm font-semibold mt-1.5 mb-1';
       blocks.push(
-        <div key={key++} className={`${sizeCls} text-slate-900 dark:text-white`}>
+        <div key={key++} className={`${sizeCls} tracking-tight text-slate-900 dark:text-white`}>
           {renderInline(text)}
         </div>
       );
@@ -540,5 +540,5 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({ content, className =
     );
   }
 
-  return <div data-user-content="1" className={`select-text break-words ${className}`}>{blocks}</div>;
+  return <div data-user-content="1" className={`font-md-editor select-text break-words ${className}`}>{blocks}</div>;
 };

@@ -457,7 +457,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
               }}
               rows={4}
               spellCheck={false}
-              className="shelf-scroll-y w-full resize-none rounded-xl border border-transparent bg-slate-900/[0.04] p-3 font-mono text-xs leading-relaxed text-slate-700 outline-none transition-colors focus:border-blue-500/45 focus:bg-white/80 dark:bg-black/30 dark:text-slate-200 dark:focus:bg-black/45"
+              className="shelf-scroll-y font-code-modern w-full resize-none rounded-xl border border-transparent bg-slate-900/[0.04] p-3 text-xs text-slate-700 outline-none transition-colors focus:border-blue-500/45 focus:bg-white/80 dark:bg-black/30 dark:text-slate-200 dark:focus:bg-black/45"
             />
           </div>
         ) : isFiles ? (
@@ -504,7 +504,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
             }}
             spellCheck={false}
             placeholder="点击此处可直接实时编辑代码，自动保存..."
-            className="shelf-scroll-y h-full min-h-[220px] w-full resize-none rounded-xl border border-transparent bg-slate-900/[0.04] p-3 font-mono text-[12px] leading-relaxed text-slate-800 outline-none transition-colors focus:border-blue-500/45 focus:bg-white/80 dark:bg-black/35 dark:text-slate-100 dark:focus:bg-black/50"
+            className="shelf-scroll-y font-code-modern h-full min-h-[220px] w-full resize-none rounded-xl border border-transparent bg-slate-900/[0.04] p-3 text-[12px] text-slate-800 outline-none transition-colors focus:border-blue-500/45 focus:bg-white/80 dark:bg-black/35 dark:text-slate-100 dark:focus:bg-black/50"
           />
         ) : (
           <textarea
@@ -519,7 +519,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
             }}
             spellCheck={false}
             placeholder="点击此处可直接实时编辑文本，自动保存..."
-            className="shelf-scroll-y h-full min-h-[220px] w-full resize-none rounded-xl border border-transparent bg-slate-900/[0.03] p-3 text-[13px] leading-relaxed text-slate-800 outline-none transition-colors focus:border-blue-500/45 focus:bg-white/80 dark:bg-black/25 dark:text-slate-100 dark:focus:bg-black/45"
+            className="shelf-scroll-y font-md-editor h-full min-h-[220px] w-full resize-none rounded-xl border border-transparent bg-slate-900/[0.03] p-3 text-[13px] text-slate-800 outline-none transition-colors focus:border-blue-500/45 focus:bg-white/80 dark:bg-black/25 dark:text-slate-100 dark:focus:bg-black/45"
           />
         )}
       </div>

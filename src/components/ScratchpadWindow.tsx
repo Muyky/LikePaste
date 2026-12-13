@@ -112,7 +112,8 @@ export const ScratchpadWindow: React.FC = () => {
   };
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white/95 text-slate-800 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/95 dark:text-slate-100">
+    <div className="h-screen w-screen bg-transparent p-2">
+      <div className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white text-slate-800 shadow-[0_12px_30px_-8px_rgba(15,23,42,0.22),0_2px_8px_-2px_rgba(15,23,42,0.08)] dark:border-white/14 dark:bg-zinc-900 dark:text-slate-100 dark:shadow-[0_16px_36px_-8px_rgba(0,0,0,0.6)]">
       {/* Draggable Titlebar */}
       <header
         data-tauri-drag-region
@@ -223,7 +224,7 @@ export const ScratchpadWindow: React.FC = () => {
             placeholder={
               '在这里随手记录，或开启右上角「自动摘录」——\n查资料/读论文时每次 Ctrl+C 都会自动带来源时间戳追加到这里，最后一键导出为 Markdown 笔记！'
             }
-            className="h-full w-full resize-none rounded-xl border border-slate-900/8 bg-white/75 p-3 font-mono text-xs leading-relaxed text-slate-800 outline-none focus:border-blue-500/60 dark:border-white/10 dark:bg-black/25 dark:text-slate-100"
+            className="font-md-editor h-full w-full resize-none rounded-xl border border-slate-900/8 bg-white/75 p-3 text-[13px] text-slate-800 outline-none focus:border-blue-500/60 dark:border-white/10 dark:bg-black/25 dark:text-slate-100"
           />
         )}
       </main>
@@ -261,6 +262,7 @@ export const ScratchpadWindow: React.FC = () => {
           </button>
         </div>
       </footer>
+      </div>
     </div>
   );
 };

@@ -266,3 +266,18 @@
 .dark .hljs-code-line .hljs-quote {
   color: #64748b;
 }
+
+/* Modern Markdown & Code Typography */
+.font-md-editor {
+  font-family: "Inter", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", system-ui, sans-serif;
+  line-height: 1.75;
+  letter-spacing: 0.01em;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-code-modern {
+  font-family: "JetBrains Mono", "Cascadia Code", "Fira Code", "SF Mono", "Consolas", "Microsoft YaHei UI", monospace;
+  line-height: 1.65;
+  font-variant-ligatures: contextual;
+}

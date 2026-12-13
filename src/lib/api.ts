@@ -1112,31 +1112,6 @@ export async function dockPinnedCardStrip(
   return edge === 'left' ? 'left' : 'right';
 }
 
-export async function mergeItemIntoPinnedCard(
-  targetCardId: number,
-  itemId: number
-): Promise<PinnedCard | null> {
-  if (isTauriRuntime()) {
-    return invoke<PinnedCard | null>('merge_item_into_pinned_card', { targetCardId, itemId });
-  }
-  return null;
-}
-
-export async function detachItemFromPinnedCard(
-  cardId: number,
-  itemId: number,
-  openAsCard: boolean
-): Promise<PinnedCard | null> {
-  if (isTauriRuntime()) {
-    return invoke<PinnedCard | null>('detach_item_from_pinned_card', {
-      cardId,
-      itemId,
-      openAsCard,
-    });
-  }
-  return null;
-}
-
 export async function startCtrlPinDrag(itemId: number): Promise<void> {
   if (isTauriRuntime()) {
     await invoke('start_ctrl_pin_drag', { itemId });

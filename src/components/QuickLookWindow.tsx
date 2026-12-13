@@ -592,25 +592,27 @@ export const QuickLookWindow: React.FC = () => {
 
   if (!item) {
     return (
-      <div className="flex h-screen w-screen flex-col overflow-hidden rounded-2xl border border-slate-900/14 bg-white/96 backdrop-blur-2xl dark:border-white/15 dark:bg-zinc-900/96">
-        <div
-          data-tauri-drag-region
-          className="flex h-11 shrink-0 cursor-move items-center justify-between border-b border-slate-900/8 px-4 dark:border-white/10"
-        >
-          <span className="pointer-events-none text-xs font-medium text-slate-500 dark:text-slate-400">
-            预览
-          </span>
-          <button
-            type="button"
-            title="关闭预览 (Esc)"
-            onClick={() => void closeQuickLook()}
-            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-900/6 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+      <div className="h-screen w-screen bg-transparent p-2">
+        <div className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white shadow-[0_12px_30px_-8px_rgba(15,23,42,0.22),0_2px_8px_-2px_rgba(15,23,42,0.08)] dark:border-white/14 dark:bg-zinc-900 dark:shadow-[0_16px_36px_-8px_rgba(0,0,0,0.6)]">
+          <div
+            data-tauri-drag-region
+            className="flex h-11 shrink-0 cursor-move items-center justify-between border-b border-slate-900/8 px-4 dark:border-white/10"
           >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="flex flex-1 items-center justify-center text-xs text-slate-500 dark:text-slate-400">
-          正在加载预览...
+            <span className="pointer-events-none text-xs font-medium text-slate-500 dark:text-slate-400">
+              预览
+            </span>
+            <button
+              type="button"
+              title="关闭预览 (Esc)"
+              onClick={() => void closeQuickLook()}
+              className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-900/6 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="flex flex-1 items-center justify-center text-xs text-slate-500 dark:text-slate-400">
+            正在加载预览...
+          </div>
         </div>
       </div>
     );
@@ -619,7 +621,8 @@ export const QuickLookWindow: React.FC = () => {
   const isImage = item.contentType === 'image';
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden rounded-2xl border border-slate-900/14 bg-white/96 backdrop-blur-2xl dark:border-white/15 dark:bg-zinc-900/96">
+    <div className="h-screen w-screen bg-transparent p-2">
+      <div className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white shadow-[0_12px_30px_-8px_rgba(15,23,42,0.22),0_2px_8px_-2px_rgba(15,23,42,0.08)] dark:border-white/14 dark:bg-zinc-900 dark:shadow-[0_16px_36px_-8px_rgba(0,0,0,0.6)]">
       {/* Compact Unified Top Bar (all actions consolidated here — no bottom footer!) */}
       <div
         data-tauri-drag-region
@@ -932,6 +935,10 @@ export const QuickLookWindow: React.FC = () => {
             setImageEditMode(false);
             void resizeQuickLookForMode('preview');
           }}
+          onOverwriteDone={() => {
+            setImageEditMode(false);
+            void closeQuickLook();
+          }}
           onCopiedDone={() => {
             setImageEditMode(false);
             void resizeQuickLookForMode('preview');
@@ -1066,7 +1073,11 @@ export const QuickLookWindow: React.FC = () => {
             }}
             spellCheck={false}
             placeholder="可直接在此实时编辑文本，修改将自动保存（按 Esc 退出编辑）..."
-            className="shelf-scroll-y h-full min-h-[260px] w-full resize-none rounded-xl border border-blue-500/45 bg-white/85 p-4 font-mono text-[13.5px] leading-relaxed text-slate-800 outline-none dark:bg-black/50 dark:text-slate-100"
+            className={`shelf-scroll-y h-full min-h-[260px] w-full resize-none rounded-xl border border-blue-500/45 bg-white/85 p-4 text-slate-800 outline-none dark:bg-black/50 dark:text-slate-100 ${
+              item.contentType === 'text'
+                ? 'font-md-editor text-[13.5px]'
+                : 'font-code-modern text-[12.5px]'
+            }`}
           />
         ) : item.contentType === 'code' ? (
           <CodePreview
@@ -1239,6 +1250,7 @@ export const QuickLookWindow: React.FC = () => {
         title="手机扫码获取内容"
         onClose={() => setQrOpen(false)}
       />
+      </div>
     </div>
   );
 };

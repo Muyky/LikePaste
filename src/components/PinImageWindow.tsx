@@ -6,11 +6,11 @@ import {
   ExternalLink,
   File as FileIcon,
   FolderOpen,
-  GripHorizontal,
   Image as ImageIcon,
   Link2,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
   Palette,
   PanelLeftClose,
   PanelRightClose,
@@ -27,7 +27,6 @@ import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window';
 import {
   closePinnedCard,
   copyTextOnly,
-  detachItemFromPinnedCard,
   dockPinnedCardStrip,
   getItemById,
   getPinnedCard,
@@ -94,7 +93,6 @@ export const PinImageWindow: React.FC = () => {
   const [cardId, setCardId] = useState<number>(0);
   const [card, setCard] = useState<PinnedCard | null>(null);
   const [item, setItem] = useState<ClipboardItem | null>(null);
-  const [extraItems, setExtraItems] = useState<ClipboardItem[]>([]);
   const [imgVersion, setImgVersion] = useState<number>(0);
   const itemRef = useRef<ClipboardItem | null>(null);
   itemRef.current = item;
@@ -116,6 +114,7 @@ export const PinImageWindow: React.FC = () => {
   const [noteDraft, setNoteDraft] = useState('');
   const [mdRender, setMdRender] = useState(false);
   const [hovered, setHovered] = useState(false);
+  const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [liveTextEnabled, setLiveTextEnabled] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
   const [hint, setHint] = useState<string | null>(null);
@@ -182,9 +181,9 @@ export const PinImageWindow: React.FC = () => {
     }
 
     let unsubStrip: (() => void) | null = null;
-    let unsubCard: (() => void) | null = null;
     let unsubClip: (() => void) | null = null;
-    void listen<{ form: string; edge?: 'left' | 'right' | null }>('pin-strip-changed', (ev) => {
+    void listen<{ cardId?: number; form: string; edge?: 'left' | 'right' | null }>('pin-strip-changed', (ev) => {
+      if (ev.payload?.cardId && ev.payload.cardId !== cid) return;
       if (ev.payload?.form === 'strip') {
         setStripEdge(ev.payload.edge === 'left' ? 'left' : 'right');
         setStripPeeking(false);
@@ -204,25 +203,6 @@ export const PinImageWindow: React.FC = () => {
       }
     }).then((fn) => {
       unsubStrip = fn;
-    });
-
-    const hydrateExtras = async (ids?: number[]) => {
-      if (!ids || ids.length === 0) {
-        setExtraItems([]);
-        return;
-      }
-      const fetched = await Promise.all(ids.map((eid) => getItemById(eid).catch(() => null)));
-      setExtraItems(fetched.filter((x): x is ClipboardItem => x !== null));
-    };
-
-    void listen<PinnedCard>('pin-card-updated', (ev) => {
-      if (ev.payload && ev.payload.id === cid) {
-        setCard(ev.payload);
-        void hydrateExtras(ev.payload.extraItemIds);
-        flashHint(`已合并 (${1 + (ev.payload.extraItemIds?.length || 0)})`);
-      }
-    }).then((fn) => {
-      unsubCard = fn;
     });
 
     // Live sync when original image or note is overwritten/edited
@@ -248,7 +228,6 @@ export const PinImageWindow: React.FC = () => {
         const persisted = await getPinnedCard(cid).catch(() => null);
         if (persisted) {
           setCard(persisted);
-          void hydrateExtras(persisted.extraItemIds);
           setOpacity(persisted.opacity || 1);
           setAlwaysOnTop(persisted.alwaysOnTop);
           setStickyColor(persisted.color || 'default');
@@ -283,7 +262,6 @@ export const PinImageWindow: React.FC = () => {
     void loadData();
     return () => {
       unsubStrip?.();
-      unsubCard?.();
       unsubClip?.();
       if (stripLeaveTimerRef.current) window.clearTimeout(stripLeaveTimerRef.current);
     };
@@ -773,6 +751,28 @@ export const PinImageWindow: React.FC = () => {
           </>
         )}
 
+        {!isImage && (item.contentType === 'text' || item.contentType === 'code') && (
+          <button
+            type="button"
+            onClick={() => {
+              setCtxMenu(null);
+              setEditingNote(false);
+              setMdRender((v) => !v);
+            }}
+            className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/12"
+          >
+            <span className="flex items-center gap-2">
+              <Code2 className="h-3.5 w-3.5 text-sky-400" />
+              Markdown 渲染
+            </span>
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold ${mdRender ? 'bg-blue-500 text-white' : 'bg-white/10 text-white/55'}`}
+            >
+              {mdRender ? 'ON' : 'OFF'}
+            </span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => {
@@ -843,10 +843,7 @@ export const PinImageWindow: React.FC = () => {
     );
   }
 
-  // ---------- 0. Docked Screen Edge Strip Mode (single or multi-entry docked strip) ----------
-  const allEntries: ClipboardItem[] = [item, ...extraItems];
-  const isMultiEntry = allEntries.length > 1;
-
+  // ---------- 0. Docked Screen Edge Strip Mode (single-card slim edge tab) ----------
   if (stripEdge) {
     if (!stripPeeking) {
       return (
@@ -857,132 +854,18 @@ export const PinImageWindow: React.FC = () => {
           }
           onDoubleClick={() => void undockToForm('card')}
           onContextMenu={handleContextMenu}
-          title={`${getCapsuleFallbackLabel(card, item)}${isMultiEntry ? ` 等 ${allEntries.length} 项` : ''} · 拖离取消贴边 · 双击展开`}
+          title={`${getCapsuleFallbackLabel(card, item)} · 拖离取消贴边 · 双击展开`}
           className={[
-            'flex h-screen w-screen cursor-grab flex-col items-center justify-center gap-1 border bg-zinc-900/80 backdrop-blur-xl transition-all hover:bg-zinc-900/94 active:cursor-grabbing',
+            'flex h-screen w-screen cursor-grab items-center justify-center border bg-zinc-900/72 backdrop-blur-xl transition-all hover:bg-zinc-900/92 active:cursor-grabbing',
             stripEdge === 'left'
-              ? 'rounded-r-xl border-l-0 border-white/22'
-              : 'rounded-l-xl border-r-0 border-white/22',
+              ? 'rounded-r-lg border-l-0 border-white/18'
+              : 'rounded-l-lg border-r-0 border-white/18',
           ].join(' ')}
         >
-          {isMultiEntry ? (
-            <>
-              <span className="text-[9px] font-bold text-white/90">{allEntries.length}</span>
-              <div className="flex flex-col gap-0.5">
-                {allEntries.slice(0, 4).map((entry) => (
-                  <span
-                    key={entry.id}
-                    style={{
-                      backgroundColor:
-                        entry.contentType === 'color'
-                          ? entry.textContent.trim()
-                          : TYPE_META[entry.contentType]?.color ?? activeTheme.dot,
-                    }}
-                    className="h-2 w-1.5 rounded-full"
-                  />
-                ))}
-              </div>
-            </>
-          ) : (
-            <span
-              style={{ backgroundColor: contentDotColor }}
-              className="h-12 w-1.5 rounded-full shadow-sm"
-            />
-          )}
-          {renderUnifiedContextMenu()}
-        </div>
-      );
-    }
-
-    if (isMultiEntry) {
-      return (
-        <div
-          style={{ opacity }}
-          onMouseEnter={handleStripMouseEnter}
-          onMouseLeave={handleStripMouseLeave}
-          onContextMenu={handleContextMenu}
-          className={`flex h-screen w-screen flex-col overflow-hidden rounded-2xl border p-1.5 text-[11.5px] shadow-2xl backdrop-blur-2xl select-none ${activeTheme.light} ${activeTheme.dark}`}
-        >
-          <div
-            onMouseDown={(e) =>
-              startDrag(e, true, () => undockToForm('capsule'))
-            }
-            className="mb-1 flex h-6 shrink-0 cursor-grab items-center justify-between px-1.5 text-[10.5px] font-semibold opacity-75 active:cursor-grabbing"
-          >
-            <span>贴边合集 ({allEntries.length})</span>
-            <button
-              type="button"
-              title={t('pin.close')}
-              onClick={closeWindow}
-              className="rounded-full p-0.5 hover:bg-red-500/80 hover:text-white"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          </div>
-          <div className="shelf-scroll-y min-h-0 flex-1 space-y-1 overflow-y-auto">
-            {allEntries.map((entry) => {
-              const dot =
-                entry.contentType === 'color'
-                  ? entry.textContent.trim()
-                  : TYPE_META[entry.contentType]?.color ?? activeTheme.dot;
-              const label = getCapsuleFallbackLabel(null, entry);
-              return (
-                <div
-                  key={entry.id}
-                  onDoubleClick={() =>
-                    void detachItemFromPinnedCard(cardId, entry.id, true)
-                  }
-                  className="group flex h-8 items-center justify-between gap-1.5 rounded-xl bg-black/[0.04] px-2 transition-colors hover:bg-black/[0.09] dark:bg-white/[0.05] dark:hover:bg-white/[0.11]"
-                >
-                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                    <span
-                      style={{ backgroundColor: dot }}
-                      className="h-2 w-2 shrink-0 rounded-full"
-                    />
-                    {renderPinTypeIcon(entry.contentType)}
-                    <span className="truncate text-[11px] font-medium">{label}</span>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-0.5 opacity-80 group-hover:opacity-100">
-                    <button
-                      type="button"
-                      title="复制"
-                      onClick={async () => {
-                        if (entry.contentType === 'image') {
-                          await pasteItem(entry, false, false);
-                        } else {
-                          await copyTextOnly(entry.textContent);
-                        }
-                        flashHint('已复制');
-                      }}
-                      className="rounded p-1 hover:bg-black/10 dark:hover:bg-white/15"
-                    >
-                      <Copy className="h-2.5 w-2.5" />
-                    </button>
-                    <button
-                      type="button"
-                      title="摘出为独立卡片"
-                      onClick={() =>
-                        void detachItemFromPinnedCard(cardId, entry.id, true)
-                      }
-                      className="rounded p-1 hover:bg-blue-500/20 hover:text-blue-500"
-                    >
-                      <Maximize2 className="h-2.5 w-2.5" />
-                    </button>
-                    <button
-                      type="button"
-                      title="移除"
-                      onClick={() =>
-                        void detachItemFromPinnedCard(cardId, entry.id, false)
-                      }
-                      className="rounded p-1 hover:bg-red-500/20 hover:text-red-500"
-                    >
-                      <X className="h-2.5 w-2.5" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <span
+            style={{ backgroundColor: contentDotColor }}
+            className="h-7 w-[3px] rounded-full shadow-xs"
+          />
           {renderUnifiedContextMenu()}
         </div>
       );
@@ -998,12 +881,12 @@ export const PinImageWindow: React.FC = () => {
         }
         onDoubleClick={() => void undockToForm('card')}
         onContextMenu={handleContextMenu}
-        className={`flex h-screen w-screen cursor-grab items-center justify-between gap-2 rounded-full border px-3 text-[11.5px] font-medium shadow-xl backdrop-blur-2xl select-none active:cursor-grabbing ${activeTheme.light} ${activeTheme.dark}`}
+        className={`flex h-screen w-screen cursor-grab items-center justify-between gap-1.5 rounded-full border px-2.5 text-[11px] font-medium shadow-lg backdrop-blur-2xl select-none active:cursor-grabbing ${activeTheme.light} ${activeTheme.dark}`}
       >
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <span
             style={{ backgroundColor: contentDotColor }}
-            className="h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white/25"
+            className="h-2 w-2 shrink-0 rounded-full ring-1 ring-white/25"
           />
           {renderPinTypeIcon(item.contentType)}
           <span className="truncate">{getCapsuleFallbackLabel(card, item)}</span>
@@ -1013,17 +896,17 @@ export const PinImageWindow: React.FC = () => {
             type="button"
             title={t('pin.expand')}
             onClick={() => void undockToForm('card')}
-            className="rounded-full p-1 opacity-80 hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/15"
+            className="rounded-full p-0.5 opacity-80 hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/15"
           >
-            <Maximize2 className="h-3 w-3" />
+            <Maximize2 className="h-2.5 w-2.5" />
           </button>
           <button
             type="button"
             title={t('pin.close')}
             onClick={closeWindow}
-            className="rounded-full p-1 opacity-75 hover:bg-red-500/80 hover:text-white hover:opacity-100"
+            className="rounded-full p-0.5 opacity-75 hover:bg-red-500/80 hover:text-white hover:opacity-100"
           >
-            <X className="h-3 w-3" />
+            <X className="h-2.5 w-2.5" />
           </button>
         </div>
         {renderUnifiedContextMenu()}
@@ -1089,11 +972,6 @@ export const PinImageWindow: React.FC = () => {
           )}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          {isMultiEntry && (
-            <span className="mr-0.5 rounded-full bg-blue-500/18 px-1.5 py-0.5 text-[10px] font-bold text-blue-600 dark:text-blue-300">
-              {allEntries.length}
-            </span>
-          )}
           {cardId > 0 && (
             <button
               type="button"
@@ -1278,6 +1156,11 @@ export const PinImageWindow: React.FC = () => {
   return (
     <div
       style={{ opacity }}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => {
+        setHovered(false);
+        setColorPickerOpen(false);
+      }}
       onWheel={handleWheel}
       onContextMenu={handleContextMenu}
       className={`relative flex h-screen w-screen flex-col overflow-hidden rounded-2xl border shadow-2xl backdrop-blur-2xl ${activeTheme.light} ${activeTheme.dark}`}
@@ -1288,53 +1171,63 @@ export const PinImageWindow: React.FC = () => {
         onDoubleClick={(e) => {
           if (!(e.target as HTMLElement).closest('button')) void toggleCollapse();
         }}
-        className="flex h-9 shrink-0 cursor-move items-center justify-between gap-2 border-b border-black/8 px-3 select-none dark:border-white/10"
+        className="relative flex h-8 shrink-0 cursor-move items-center justify-between gap-2 border-b border-black/8 px-2.5 select-none dark:border-white/10"
       >
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span
+        <div className="relative flex min-w-0 items-center gap-1.5">
+          <button
+            type="button"
+            title="切换便签底色"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setColorPickerOpen((v) => !v);
+            }}
             style={{ backgroundColor: activeTheme.dot }}
-            className="h-2.5 w-2.5 shrink-0 rounded-full"
+            className="h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-transparent transition-transform hover:scale-125 hover:ring-blue-400/50"
           />
+          {colorPickerOpen && (
+            <div
+              onMouseDown={(e) => e.stopPropagation()}
+              className="absolute top-6 left-0 z-40 flex items-center gap-1.5 rounded-full border border-black/10 bg-white/95 px-2 py-1 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-zinc-900/95"
+            >
+              {STICKY_THEMES.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    changeStickyColor(c.id);
+                    setColorPickerOpen(false);
+                  }}
+                  style={{ backgroundColor: c.dot }}
+                  className={[
+                    'h-3 w-3 rounded-full transition-transform hover:scale-125',
+                    stickyColor === c.id ? 'ring-2 ring-blue-500 ring-offset-1 dark:ring-offset-zinc-900' : 'opacity-75',
+                  ].join(' ')}
+                />
+              ))}
+            </div>
+          )}
           <span className="truncate text-[11.5px] font-semibold">
             {getCapsuleFallbackLabel(card, item)}
           </span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-0.5">
-          {/* 6 Low-Saturation Sticky Color Dots */}
-          <div className="mr-1 hidden items-center gap-1 sm:flex">
-            {STICKY_THEMES.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => changeStickyColor(c.id)}
-                style={{ backgroundColor: c.dot }}
-                className={[
-                  'h-2.5 w-2.5 rounded-full transition-transform hover:scale-125',
-                  stickyColor === c.id ? 'ring-2 ring-blue-500 ring-offset-1 dark:ring-offset-zinc-900' : 'opacity-65',
-                ].join(' ')}
-              />
-            ))}
-          </div>
-
+        <div
+          className={[
+            'flex shrink-0 items-center gap-0.5 transition-opacity duration-150',
+            hovered || editingNote || colorPickerOpen
+              ? 'opacity-100'
+              : 'pointer-events-none opacity-0',
+          ].join(' ')}
+        >
           {isEditable && (
             <button
               type="button"
               title={editingNote ? t('pin.done') : t('pin.edit')}
               onClick={() => (editingNote ? void commitNoteEdit() : setEditingNote(true))}
-              className={`rounded-md p-1 transition-colors ${editingNote ? 'bg-blue-500 text-white' : 'opacity-70 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/12'}`}
+              className={`rounded-md p-1 transition-colors ${editingNote ? 'bg-blue-500 text-white' : 'opacity-75 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/12'}`}
             >
-              <Pencil className="h-3 w-3" />
-            </button>
-          )}
-          {(item.contentType === 'text' || item.contentType === 'code') && !editingNote && (
-            <button
-              type="button"
-              title="Markdown"
-              onClick={() => setMdRender((v) => !v)}
-              className={`rounded-md p-1 transition-colors ${mdRender ? 'bg-blue-500/18 text-blue-500' : 'opacity-70 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/12'}`}
-            >
-              <Code2 className="h-3 w-3" />
+              {editingNote ? <Check className="h-3 w-3" /> : <Pencil className="h-3 w-3" />}
             </button>
           )}
           <button
@@ -1344,41 +1237,39 @@ export const PinImageWindow: React.FC = () => {
               await copyTextOnly(noteDraft || item.textContent);
               flashHint('已复制');
             }}
-            className="rounded-md p-1 opacity-70 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/12"
+            className="rounded-md p-1 opacity-75 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/12"
           >
             <Copy className="h-3 w-3" />
-          </button>
-          <button
-            type="button"
-            title={alwaysOnTop ? t('pin.topmost') : t('pin.normalLayer')}
-            onClick={toggleAlwaysOnTop}
-            className={`rounded-md p-1 transition-colors ${alwaysOnTop ? 'text-blue-500' : 'opacity-55 hover:opacity-100'}`}
-          >
-            {alwaysOnTop ? <Pin className="h-3 w-3" /> : <PinOff className="h-3 w-3" />}
-          </button>
-          <button
-            type="button"
-            title={t('pin.toCapsule')}
-            onClick={() => void toggleCollapse()}
-            className="rounded-md p-1 opacity-70 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/12"
-          >
-            <Minimize2 className="h-3 w-3" />
           </button>
           {cardId > 0 && (
             <button
               type="button"
               title="贴边隐藏（一键就近贴靠左/右边缘）"
               onClick={() => void dockToScreenEdge('auto')}
-              className="rounded-md p-1 opacity-70 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/12"
+              className="rounded-md p-1 opacity-75 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/12"
             >
               <PanelRightClose className="h-3 w-3" />
             </button>
           )}
           <button
             type="button"
+            title="更多操作（胶囊 / 置顶 / Markdown / 贴边）"
+            onClick={(e) => {
+              e.stopPropagation();
+              setCtxMenu({
+                x: Math.max(6, window.innerWidth - 198),
+                y: 34,
+              });
+            }}
+            className="rounded-md p-1 opacity-75 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/12"
+          >
+            <MoreHorizontal className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
             title={t('pin.close')}
             onClick={closeWindow}
-            className="rounded-md p-1 opacity-70 hover:bg-red-500/80 hover:text-white hover:opacity-100"
+            className="rounded-md p-1 opacity-75 hover:bg-red-500/80 hover:text-white hover:opacity-100"
           >
             <X className="h-3 w-3" />
           </button>
@@ -1454,7 +1345,9 @@ export const PinImageWindow: React.FC = () => {
             }}
             spellCheck={false}
             style={{ fontSize: `${noteFontSize}px` }}
-            className="h-full min-h-[160px] w-full resize-none bg-transparent font-mono leading-relaxed outline-none"
+            className={`h-full min-h-[160px] w-full resize-none bg-transparent outline-none ${
+              item.contentType === 'text' ? 'font-md-editor' : 'font-code-modern'
+            }`}
           />
         ) : mdRender ? (
           <div onDoubleClick={() => setEditingNote(true)} className="cursor-text">
@@ -1490,22 +1383,6 @@ export const PinImageWindow: React.FC = () => {
           className={`absolute z-30 h-2.5 w-2.5 ${cls}`}
         />
       ))}
-
-      {/* Explicit Form Switcher Grip (bottom-right) */}
-      <button
-        type="button"
-        title="形态切换 / 贴边"
-        onClick={(e) => {
-          e.stopPropagation();
-          setCtxMenu({
-            x: Math.max(6, window.innerWidth - 198),
-            y: Math.max(6, window.innerHeight - 256),
-          });
-        }}
-        className="absolute right-2 bottom-2 z-20 rounded-md p-1 opacity-35 transition-opacity hover:bg-black/8 hover:opacity-90 dark:hover:bg-white/12"
-      >
-        <GripHorizontal className="h-3.5 w-3.5" />
-      </button>
 
       {renderUnifiedContextMenu()}
 

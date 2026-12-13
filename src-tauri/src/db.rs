@@ -934,25 +934,35 @@ impl Database {
     }
 
     pub fn assign_item_to_pinboard(&self, item_id: i64, pinboard_id: i64) -> Result<Vec<i64>, String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        let next_order: i64 = conn
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let exists: i64 = tx
             .query_row(
-                "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM item_pinboards WHERE pinboard_id = ?1",
-                params![pinboard_id],
+                "SELECT COUNT(*) FROM item_pinboards WHERE item_id = ?1 AND pinboard_id = ?2",
+                params![item_id, pinboard_id],
                 |r| r.get(0),
             )
             .unwrap_or(0);
-        conn.execute(
-            "INSERT OR IGNORE INTO item_pinboards (item_id, pinboard_id, sort_order) VALUES (?1, ?2, ?3)",
-            params![item_id, pinboard_id, next_order],
-        )
-        .map_err(|e| e.to_string())?;
+        if exists == 0 {
+            tx.execute(
+                "UPDATE item_pinboards SET sort_order = sort_order + 1 WHERE pinboard_id = ?1",
+                params![pinboard_id],
+            )
+            .map_err(|e| e.to_string())?;
+            tx.execute(
+                "INSERT OR IGNORE INTO item_pinboards (item_id, pinboard_id, sort_order) VALUES (?1, ?2, 0)",
+                params![item_id, pinboard_id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())?;
         Self::get_pinboard_ids_locked(&conn, item_id)
     }
 
     pub fn toggle_item_pinboard(&self, item_id: i64, pinboard_id: i64) -> Result<Vec<i64>, String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        let exists: i64 = conn
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let exists: i64 = tx
             .query_row(
                 "SELECT COUNT(*) FROM item_pinboards WHERE item_id = ?1 AND pinboard_id = ?2",
                 params![item_id, pinboard_id],
@@ -960,25 +970,24 @@ impl Database {
             )
             .unwrap_or(0);
         if exists > 0 {
-            conn.execute(
+            tx.execute(
                 "DELETE FROM item_pinboards WHERE item_id = ?1 AND pinboard_id = ?2",
                 params![item_id, pinboard_id],
             )
             .map_err(|e| e.to_string())?;
         } else {
-            let next_order: i64 = conn
-                .query_row(
-                    "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM item_pinboards WHERE pinboard_id = ?1",
-                    params![pinboard_id],
-                    |r| r.get(0),
-                )
-                .unwrap_or(0);
-            conn.execute(
-                "INSERT OR IGNORE INTO item_pinboards (item_id, pinboard_id, sort_order) VALUES (?1, ?2, ?3)",
-                params![item_id, pinboard_id, next_order],
+            tx.execute(
+                "UPDATE item_pinboards SET sort_order = sort_order + 1 WHERE pinboard_id = ?1",
+                params![pinboard_id],
+            )
+            .map_err(|e| e.to_string())?;
+            tx.execute(
+                "INSERT OR IGNORE INTO item_pinboards (item_id, pinboard_id, sort_order) VALUES (?1, ?2, 0)",
+                params![item_id, pinboard_id],
             )
             .map_err(|e| e.to_string())?;
         }
+        tx.commit().map_err(|e| e.to_string())?;
         Self::get_pinboard_ids_locked(&conn, item_id)
     }
 
@@ -1283,21 +1292,34 @@ impl Database {
         }
         let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
-        let mut next_order: i64 = tx
-            .query_row(
-                "SELECT COALESCE(MAX(sort_order), -1) + 1 FROM item_pinboards WHERE pinboard_id = ?1",
-                params![pinboard_id],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
-        let mut added = 0usize;
+        let mut to_add: Vec<i64> = Vec::new();
         for id in item_ids {
+            let exists: i64 = tx
+                .query_row(
+                    "SELECT COUNT(*) FROM item_pinboards WHERE item_id = ?1 AND pinboard_id = ?2",
+                    params![id, pinboard_id],
+                    |r| r.get(0),
+                )
+                .unwrap_or(0);
+            if exists == 0 && !to_add.contains(&id) {
+                to_add.push(id);
+            }
+        }
+        if to_add.is_empty() {
+            return Ok(0);
+        }
+        tx.execute(
+            "UPDATE item_pinboards SET sort_order = sort_order + ?1 WHERE pinboard_id = ?2",
+            params![to_add.len() as i64, pinboard_id],
+        )
+        .map_err(|e| e.to_string())?;
+        let mut added = 0usize;
+        for (idx, id) in to_add.into_iter().enumerate() {
             if let Ok(n) = tx.execute(
                 "INSERT OR IGNORE INTO item_pinboards (item_id, pinboard_id, sort_order) VALUES (?1, ?2, ?3)",
-                params![id, pinboard_id, next_order],
+                params![id, pinboard_id, idx as i64],
             ) {
                 if n > 0 {
-                    next_order += 1;
                     added += 1;
                 }
             }
@@ -2326,16 +2348,13 @@ impl Database {
         .map_err(|e| e.to_string())?;
         let new_id = conn.last_insert_rowid();
         if let Some(pid) = pinboard_id {
-            let next_sort: i64 = conn
-                .query_row(
-                    "SELECT COALESCE(MIN(sort_order), 1) - 1 FROM item_pinboards WHERE pinboard_id = ?1",
-                    params![pid],
-                    |r| r.get(0),
-                )
-                .unwrap_or(0);
             let _ = conn.execute(
-                "INSERT OR IGNORE INTO item_pinboards (item_id, pinboard_id, sort_order) VALUES (?1, ?2, ?3)",
-                params![new_id, pid, next_sort],
+                "UPDATE item_pinboards SET sort_order = sort_order + 1 WHERE pinboard_id = ?1",
+                params![pid],
+            );
+            let _ = conn.execute(
+                "INSERT OR IGNORE INTO item_pinboards (item_id, pinboard_id, sort_order) VALUES (?1, ?2, 0)",
+                params![new_id, pid],
             );
         }
         Self::get_item_by_id_locked(&conn, new_id)?.ok_or_else(|| "创建卡片失败".to_string())
@@ -2631,4 +2650,45 @@ fn b64_decode(input: &str) -> Result<Vec<u8>, String> {
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pinboard_newly_assigned_items_appear_first() {
+        let dir = std::env::temp_dir().join(format!(
+            "likepaste_test_pb_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Database::open(&dir.join("test.db"), dir.join("images")).unwrap();
+
+        let pb = db.create_pinboard("TestBoard".into(), "#3B82F6".into()).unwrap();
+        let a = db
+            .create_manual_item(ContentType::Text, None, "First".into(), None)
+            .unwrap();
+        let b = db
+            .create_manual_item(ContentType::Text, None, "Second".into(), None)
+            .unwrap();
+        let c = db
+            .create_manual_item(ContentType::Text, None, "Third".into(), Some(pb.id))
+            .unwrap();
+
+        db.assign_item_to_pinboard(a.id, pb.id).unwrap();
+        db.toggle_item_pinboard(b.id, pb.id).unwrap();
+
+        // Expected order: b (last toggled in) -> a (assigned before b) -> c (created first in pb)
+        let listed = db
+            .list_items(None, Some(pb.id), None, None, None, 20, 0)
+            .unwrap();
+        let ids: Vec<i64> = listed.into_iter().map(|it| it.id).collect();
+        assert_eq!(ids, vec![b.id, a.id, c.id]);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

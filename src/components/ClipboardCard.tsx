@@ -90,7 +90,6 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
   const [peekSensitive, setPeekSensitive] = useState(false);
   const imgDragStartRef = useRef<{ x: number; y: number } | null>(null);
   const imgDraggedRef = useRef(false);
-  const ctrlDragStartRef = useRef<{ x: number; y: number } | null>(null);
   const { color: typeColor, Icon } = TYPE_META[item.contentType];
   const headerColor = colorMode === 'type' ? typeColor : item.sourceColor;
   const isColor = item.contentType === 'color';
@@ -105,23 +104,6 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
       role="option"
       aria-selected={selected || multiSelected}
       draggable
-      onPointerDown={(e) => {
-        if (e.button === 0 && e.ctrlKey && onCtrlPinDragStart) {
-          ctrlDragStartRef.current = { x: e.clientX, y: e.clientY };
-        } else {
-          ctrlDragStartRef.current = null;
-        }
-      }}
-      onPointerMove={(e) => {
-        if (!ctrlDragStartRef.current || !onCtrlPinDragStart) return;
-        if (Math.hypot(e.clientX - ctrlDragStartRef.current.x, e.clientY - ctrlDragStartRef.current.y) > 6) {
-          ctrlDragStartRef.current = null;
-          onCtrlPinDragStart(item);
-        }
-      }}
-      onPointerUp={() => {
-        ctrlDragStartRef.current = null;
-      }}
       onDragStart={(e) => {
         if (e.ctrlKey && onCtrlPinDragStart) {
           e.preventDefault();

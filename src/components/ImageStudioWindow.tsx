@@ -443,6 +443,7 @@ interface ImageEditorPaneProps {
   item: ClipboardItem;
   onItemUpdated?: (updated: ClipboardItem) => void;
   onExitEdit: () => void;
+  onOverwriteDone?: () => void;
   onCopiedDone?: () => void;
 }
 
@@ -450,6 +451,7 @@ export const ImageEditorPane: React.FC<ImageEditorPaneProps> = ({
   item,
   onItemUpdated,
   onExitEdit,
+  onOverwriteDone,
   onCopiedDone,
 }) => {
   const [tool, setTool] = useState<ToolType>('arrow');
@@ -825,7 +827,9 @@ export const ImageEditorPane: React.FC<ImageEditorPaneProps> = ({
               ? '已另存为新记录并复制到剪贴板！'
               : '已保存图片！'
         );
-        if (mode === 'copy' || mode === 'overwrite') {
+        if (mode === 'overwrite') {
+          window.setTimeout(() => (onOverwriteDone ?? onCopiedDone)?.(), 180);
+        } else if (mode === 'copy') {
           window.setTimeout(() => onCopiedDone?.(), 550);
         }
       } catch (err) {
@@ -834,7 +838,7 @@ export const ImageEditorPane: React.FC<ImageEditorPaneProps> = ({
         setBusyMsg(null);
       }
     },
-    [showToast, style, annotations, selectedId, onCopiedDone, item?.id]
+    [showToast, style, annotations, selectedId, onOverwriteDone, onCopiedDone, item?.id]
   );
 
   // Keyboard shortcuts scoped to editor pane
@@ -861,6 +865,9 @@ export const ImageEditorPane: React.FC<ImageEditorPaneProps> = ({
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         handleRedo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void handleExport(item ? 'overwrite' : 'save_file');
       } else if ((e.ctrlKey || e.metaKey) && (e.key === 'Enter' || e.key.toLowerCase() === 'c')) {
         e.preventDefault();
         void handleExport('copy');
@@ -967,42 +974,6 @@ export const ImageEditorPane: React.FC<ImageEditorPaneProps> = ({
             <Trash2 className="h-3.5 w-3.5" />
           </button>
         </div>
-
-        {/* Export Actions */}
-        <div className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            disabled={Boolean(busyMsg)}
-            onClick={() => void handleExport('save_file')}
-            title="单独保存为本地 PNG 文件"
-            className="flex items-center gap-1 rounded-lg border border-slate-900/10 bg-slate-900/[0.04] px-2 py-1 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-900/10 disabled:opacity-50 dark:border-white/12 dark:bg-white/8 dark:text-slate-200 dark:hover:bg-white/15"
-          >
-            <Download className="h-3.5 w-3.5" />
-            保存文件
-          </button>
-          {item && (
-            <button
-              type="button"
-              disabled={Boolean(busyMsg)}
-              onClick={() => void handleExport('overwrite')}
-              title="覆盖原图记录并实时同步所有桌面贴图"
-              className="flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/12 px-2 py-1 text-[11px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-500 hover:text-white disabled:opacity-50 dark:text-emerald-300"
-            >
-              <Check className="h-3.5 w-3.5" />
-              覆盖原图
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={Boolean(busyMsg)}
-            onClick={() => void handleExport('copy')}
-            title="保留原图，另存新记录并复制成品到剪贴板"
-            className="flex items-center gap-1 rounded-lg bg-blue-500 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-blue-600 disabled:opacity-50"
-          >
-            <ClipboardCopy className="h-3.5 w-3.5" />
-            另存并复制
-          </button>
-        </div>
       </div>
 
       {/* Main Split Area: Canvas Preview + Compact Right Inspector */}
@@ -1072,8 +1043,9 @@ export const ImageEditorPane: React.FC<ImageEditorPaneProps> = ({
           )}
         </div>
 
-        {/* Compact Right Inspector Sidebar (224px, 2-Tab Clean Switch) */}
-        <aside className="shelf-scroll-y flex w-56 shrink-0 flex-col overflow-y-auto border-l border-slate-900/8 bg-white/75 p-3 text-xs dark:border-white/10 dark:bg-zinc-900/75">
+        {/* Compact Right Inspector Sidebar (224px, Scrollable Options + Prominent Fixed Save Actions) */}
+        <aside className="flex w-56 shrink-0 flex-col border-l border-slate-900/8 bg-white/75 text-xs dark:border-white/10 dark:bg-zinc-900/75">
+          <div className="shelf-scroll-y min-h-0 flex-1 overflow-y-auto p-3">
           {/* Inspector Mode Tabs */}
           <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-slate-900/[0.05] p-1 dark:bg-white/[0.06]">
             <button
@@ -1282,6 +1254,43 @@ export const ImageEditorPane: React.FC<ImageEditorPaneProps> = ({
               </section>
             </div>
           )}
+          </div>
+
+          {/* Prominent Fixed Export & Save Footer */}
+          <div className="shrink-0 space-y-1.5 border-t border-slate-900/8 bg-slate-900/[0.02] p-3 dark:border-white/10 dark:bg-white/[0.02]">
+            {item && (
+              <button
+                type="button"
+                disabled={Boolean(busyMsg)}
+                onClick={() => void handleExport('overwrite')}
+                title="覆盖原图记录并实时同步所有桌面贴图，完成后自动关闭编辑窗口 (Ctrl+S)"
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-emerald-500 disabled:opacity-50"
+              >
+                <Check className="h-4 w-4" />
+                覆盖原图 (Ctrl+S)
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={Boolean(busyMsg)}
+              onClick={() => void handleExport('copy')}
+              title="保留原图，另存新记录并复制成品到剪贴板"
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 py-1.5 text-[11.5px] font-semibold text-white shadow-xs transition-colors hover:bg-blue-500 disabled:opacity-50"
+            >
+              <ClipboardCopy className="h-3.5 w-3.5" />
+              另存并复制
+            </button>
+            <button
+              type="button"
+              disabled={Boolean(busyMsg)}
+              onClick={() => void handleExport('save_file')}
+              title="单独保存为本地 PNG 文件"
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-900/12 bg-white px-3 py-1.5 text-[11.5px] font-medium text-slate-700 transition-colors hover:bg-slate-900/6 disabled:opacity-50 dark:border-white/12 dark:bg-white/8 dark:text-slate-200 dark:hover:bg-white/15"
+            >
+              <Download className="h-3.5 w-3.5" />
+              保存为 PNG 文件
+            </button>
+          </div>
         </aside>
       </div>
     </div>

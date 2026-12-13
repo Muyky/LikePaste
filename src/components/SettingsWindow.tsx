@@ -253,7 +253,8 @@ export const SettingsWindow: React.FC = () => {
   const t = (key: Parameters<typeof translate>[1]) => translate(draft.language, key);
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white/94 text-slate-800 shadow-2xl backdrop-blur-2xl dark:border-white/12 dark:bg-zinc-900/94 dark:text-slate-100">
+    <div className="h-screen w-screen bg-transparent p-2">
+      <div className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white text-slate-800 shadow-[0_12px_30px_-8px_rgba(15,23,42,0.22),0_2px_8px_-2px_rgba(15,23,42,0.08)] dark:border-white/14 dark:bg-zinc-900 dark:text-slate-100 dark:shadow-[0_16px_36px_-8px_rgba(0,0,0,0.6)]">
       {/* Draggable Titlebar */}
       <header
         data-tauri-drag-region
@@ -2207,6 +2208,7 @@ export const SettingsWindow: React.FC = () => {
           </button>
         </div>
       </footer>
+      </div>
     </div>
   );
 };

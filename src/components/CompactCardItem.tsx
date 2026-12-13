@@ -280,7 +280,14 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
       role="option"
       aria-selected={selected}
       draggable
-      onDragStart={onDragStartCard}
+      onDragStart={(e) => {
+        if (e.ctrlKey && onCtrlPinDragStart) {
+          e.preventDefault();
+          onCtrlPinDragStart(item);
+          return;
+        }
+        onDragStartCard(e);
+      }}
       onDragEnd={onDragEndCard}
       onDragOver={onDragOverCard}
       onDragLeave={(e) => {

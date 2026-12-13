@@ -8,9 +8,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Code2,
+  FilePlus2,
   FileText,
   FolderKanban,
   FolderOpen,
+  FolderPlus,
   Image as ImageIcon,
   Layers,
   LayoutGrid,
@@ -22,7 +24,6 @@ import {
   Pencil,
   Pin,
   Play,
-  Plus,
   Search,
   Settings,
   Sparkles,
@@ -1153,17 +1154,17 @@ export function App() {
 
   // --- Drag & Drop Handlers ---
   const [ctrlPinDragItemId, setCtrlPinDragItemId] = useState<number | null>(null);
+  const ctrlPinDragActiveRef = useRef(false);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let unsub: (() => void) | null = null;
     void listen<{ status?: string; message?: string }>('ctrl-pin-drag-ended', (ev) => {
+      ctrlPinDragActiveRef.current = false;
       setCtrlPinDragItemId(null);
       const st = ev.payload?.status;
       if (st === 'pinned') {
         showToast('已在鼠标落点生成桌面贴图卡片');
-      } else if (st === 'merged') {
-        showToast('已合并至目标胶囊 / 贴边合集');
       } else if (st === 'error' && ev.payload?.message) {
         showToast(ev.payload.message);
       }
@@ -1177,9 +1178,11 @@ export function App() {
 
   const handleCtrlPinDragStart = useCallback(
     (item: ClipboardItem) => {
-      if (!isTauriRuntime()) return;
+      if (!isTauriRuntime() || ctrlPinDragActiveRef.current) return;
+      ctrlPinDragActiveRef.current = true;
       setCtrlPinDragItemId(item.id);
       void startCtrlPinDrag(item.id).catch((err) => {
+        ctrlPinDragActiveRef.current = false;
         setCtrlPinDragItemId(null);
         showToast(String(err));
       });
@@ -1882,7 +1885,7 @@ export function App() {
           onClick={() => setAddingBoard((v) => !v)}
           className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-900/8 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
         >
-          <Plus className="h-3.5 w-3.5" />
+          <FolderPlus className="h-3.5 w-3.5" />
         </button>
 
         {addingBoard && (
@@ -2099,9 +2102,9 @@ export function App() {
         type="button"
         title={t('app.newCard')}
         onClick={() => void openNewCardWindow(activePinboardId)}
-        className="flex h-8 w-8 items-center justify-center rounded-xl text-blue-600 transition-colors hover:bg-blue-500/12 dark:text-blue-400 dark:hover:bg-blue-500/18"
+        className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 transition-colors hover:bg-blue-500/18 dark:bg-blue-500/15 dark:text-blue-400 dark:hover:bg-blue-500/24"
       >
-        <Plus className="h-4 w-4" />
+        <FilePlus2 className="h-4 w-4" />
       </button>
       {renderPasteStackPill(compact)}
       {renderScratchpadButton(compact)}
@@ -3078,7 +3081,7 @@ export function App() {
       {/* Ctrl+Drag Out Cross-Window Floating Pin Banner */}
       {ctrlPinDragItemId !== null && (
         <div className="pointer-events-none fixed top-2.5 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border border-blue-400/40 bg-blue-600/92 px-3.5 py-1 text-[11.5px] font-medium text-white shadow-2xl backdrop-blur-xl">
-          <span>拖到桌面空白松手生成浮空卡片 · 落到胶囊自动合并 · Esc 取消</span>
+          <span>拖出主窗口到桌面空白处松手生成浮空卡片 · Esc 取消</span>
         </div>
       )}
 

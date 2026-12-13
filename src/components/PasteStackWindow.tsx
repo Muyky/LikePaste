@@ -123,13 +123,16 @@ export const PasteStackWindow: React.FC = () => {
         const fallbackText = e.dataTransfer.getData('text/plain');
         void stackPushDraggingItem(fallbackText || null).then(setStack);
       }}
-      className={[
-        'relative flex h-screen w-screen flex-col overflow-hidden rounded-2xl border bg-white/94 text-slate-800 shadow-2xl backdrop-blur-2xl transition-all dark:bg-zinc-900/94 dark:text-slate-100',
-        externalDragOver
-          ? 'border-blue-500 ring-2 ring-blue-500/45'
-          : 'border-slate-900/12 dark:border-white/14',
-      ].join(' ')}
+      className="h-screen w-screen bg-transparent p-2"
     >
+      <div
+        className={[
+          'relative flex h-full w-full flex-col overflow-hidden rounded-2xl border bg-white text-slate-800 shadow-[0_12px_30px_-8px_rgba(15,23,42,0.22),0_2px_8px_-2px_rgba(15,23,42,0.08)] transition-all dark:bg-zinc-900 dark:text-slate-100 dark:shadow-[0_16px_36px_-8px_rgba(0,0,0,0.6)]',
+          externalDragOver
+            ? 'border-blue-500 ring-2 ring-blue-500/45'
+            : 'border-slate-900/12 dark:border-white/14',
+        ].join(' ')}
+      >
       {/* Cross-window Drop Zone Overlay */}
       {externalDragOver && (
         <div className="pointer-events-none absolute inset-2 z-50 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-blue-500 bg-blue-500/12 backdrop-blur-[2px]">
@@ -386,6 +389,7 @@ export const PasteStackWindow: React.FC = () => {
           粘贴下一条
         </button>
       </footer>
+      </div>
     </div>
   );
 };

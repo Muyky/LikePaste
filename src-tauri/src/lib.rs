@@ -26,9 +26,16 @@ use crate::smart_detect::{SmartActionButton, SmartActionPayload};
 use crate::win32_helper::platform;
 
 static TOAST_SEQ: AtomicU64 = AtomicU64::new(0);
+static CTRL_PIN_DRAG_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 const TOAST_LOGICAL_WIDTH: f64 = 240.0;
 const TOAST_LOGICAL_HEIGHT: f64 = 38.0;
+const CTRL_GHOST_LOGICAL_WIDTH: f64 = 240.0;
+const CTRL_GHOST_LOGICAL_HEIGHT: f64 = 44.0;
+const STRIP_RETRACTED_W: f64 = 8.0;
+const STRIP_RETRACTED_H: f64 = 60.0;
+const STRIP_PEEK_W: f64 = 176.0;
+const STRIP_PEEK_H: f64 = 32.0;
 const SMART_ACTION_LOGICAL_WIDTH: f64 = 360.0;
 const SMART_ACTION_LOGICAL_HEIGHT: f64 = 88.0;
 const IMAGE_QA_LOGICAL_WIDTH: f64 = 280.0;
@@ -229,6 +236,9 @@ pub fn show_smart_action(app: &AppHandle, payload: SmartActionPayload, position:
 }
 
 pub fn show_copy_toast(app: &AppHandle, item: ClipboardItem, position: &str) {
+    if CTRL_PIN_DRAG_ACTIVE.load(Ordering::SeqCst) {
+        return;
+    }
     let Some(toast) = app.get_webview_window("toast") else {
         return;
     };
@@ -1930,8 +1940,8 @@ fn spawn_pinned_card_window(
     let is_strip = card.form == "strip";
     let (target_pw, target_ph) = if is_strip {
         (
-            (18.0 * scale).round() as i32,
-            (96.0 * scale).round() as i32,
+            (STRIP_RETRACTED_W * scale).round() as i32,
+            (STRIP_RETRACTED_H * scale).round() as i32,
         )
     } else if is_capsule {
         (
@@ -1943,12 +1953,12 @@ fn spawn_pinned_card_window(
     };
 
     let init_log_w = if is_strip {
-        18.0
+        STRIP_RETRACTED_W
     } else {
         ((target_pw as f64) / scale).max(140.0)
     };
     let init_log_h = if is_strip {
-        96.0
+        STRIP_RETRACTED_H
     } else {
         ((target_ph as f64) / scale).max(32.0)
     };
@@ -2016,7 +2026,6 @@ fn spawn_pinned_card_window(
     // Persist position & size changes directly from native window events (debounced to avoid WAL storms during drag)
     let card_id = card.id;
     let db_evt = db.clone();
-    let app_evt = app.clone();
     let move_state = std::sync::Arc::new((
         std::sync::atomic::AtomicI32::new(clamped_x),
         std::sync::atomic::AtomicI32::new(clamped_y),
@@ -2032,7 +2041,6 @@ fn spawn_pinned_card_window(
                 + 1;
             let state_clone = move_state.clone();
             let db_moved = db_evt.clone();
-            let app_moved = app_evt.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(160));
                 if state_clone.2.load(std::sync::atomic::Ordering::SeqCst) != seq {
@@ -2048,43 +2056,6 @@ fn spawn_pinned_card_window(
                         ..Default::default()
                     },
                 );
-                // No auto-edge-dock on drag (avoids Windows Aero Snap half-screen conflicts).
-                // Instead, dropping a card/capsule onto another existing capsule/strip merges them into a multi-item strip!
-                if let Ok(Some(cur)) = db_moved.get_pinned_card(card_id) {
-                    if cur.form != "strip" {
-                        let lbl = format!("pin_card_{card_id}");
-                        let (src_w, src_h) = app_moved
-                            .get_webview_window(&lbl)
-                            .and_then(|w| w.outer_size().ok())
-                            .map(|s| (s.width as i32, s.height as i32))
-                            .unwrap_or((cur.w, cur.h));
-                        let cx = final_x + src_w / 2;
-                        let cy = final_y + src_h / 2;
-                        if let Some(target_id) =
-                            find_merge_target_card(&app_moved, &db_moved, card_id, cx, cy)
-                        {
-                            let mut incoming: Vec<i64> = Vec::new();
-                            if let Some(iid) = cur.item_id {
-                                incoming.push(iid);
-                            }
-                            incoming.extend(cur.extra_item_ids.iter().copied());
-                            if !incoming.is_empty()
-                                && merge_items_into_pinned_card_internal(
-                                    &app_moved,
-                                    &db_moved,
-                                    target_id,
-                                    &incoming,
-                                )
-                                .is_ok()
-                            {
-                                let _ = db_moved.delete_pinned_card(card_id);
-                                if let Some(src_w_win) = app_moved.get_webview_window(&lbl) {
-                                    let _ = src_w_win.close();
-                                }
-                            }
-                        }
-                    }
-                }
             });
         }
         tauri::WindowEvent::Resized(sz) => {
@@ -2131,75 +2102,6 @@ async fn create_manual_item(
     .map_err(|e| format!("创建卡片异常: {e}"))??;
     let _ = app.emit("clipboard-updated", item.clone());
     Ok(item)
-}
-
-fn find_merge_target_card(
-    app: &AppHandle,
-    db: &db::Database,
-    exclude_card_id: i64,
-    cx: i32,
-    cy: i32,
-) -> Option<i64> {
-    let cards = db.list_pinned_cards().ok()?;
-    for c in cards {
-        if c.id == exclude_card_id {
-            continue;
-        }
-        if c.form != "capsule" && c.form != "strip" {
-            continue;
-        }
-        let lbl = format!("pin_card_{}", c.id);
-        let Some(win) = app.get_webview_window(&lbl) else {
-            continue;
-        };
-        if !win.is_visible().unwrap_or(false) {
-            continue;
-        }
-        let (Ok(pos), Ok(sz)) = (win.outer_position(), win.outer_size()) else {
-            continue;
-        };
-        let pad = 18;
-        if cx >= pos.x - pad
-            && cx <= pos.x + (sz.width as i32) + pad
-            && cy >= pos.y - pad
-            && cy <= pos.y + (sz.height as i32) + pad
-        {
-            return Some(c.id);
-        }
-    }
-    None
-}
-
-fn merge_items_into_pinned_card_internal(
-    app: &AppHandle,
-    db: &db::Database,
-    target_card_id: i64,
-    incoming_item_ids: &[i64],
-) -> Result<models::PinnedCard, String> {
-    let Some(target) = db.get_pinned_card(target_card_id)? else {
-        return Err("目标胶囊不存在".to_string());
-    };
-    let mut extras = target.extra_item_ids.clone();
-    let main_id = target.item_id;
-    for &iid in incoming_item_ids {
-        if Some(iid) != main_id && !extras.contains(&iid) && extras.len() < 12 {
-            extras.push(iid);
-        }
-    }
-    let updated = db
-        .update_pinned_card(
-            target_card_id,
-            models::PinnedCardPatch {
-                extra_item_ids: Some(extras),
-                ..Default::default()
-            },
-        )?
-        .ok_or_else(|| "合并失败".to_string())?;
-    let lbl = format!("pin_card_{target_card_id}");
-    if let Some(win) = app.get_webview_window(&lbl) {
-        let _ = win.emit("pin-card-updated", &updated);
-    }
-    Ok(updated)
 }
 
 fn open_pin_card_internal(
@@ -2365,83 +2267,76 @@ async fn open_pin_image_window(
     Ok(())
 }
 
-#[tauri::command]
-fn merge_item_into_pinned_card(
+struct CtrlDragGuard {
     app: AppHandle,
-    state: State<AppState>,
-    target_card_id: i64,
-    item_id: i64,
-) -> Result<models::PinnedCard, String> {
-    merge_items_into_pinned_card_internal(&app, &state.db, target_card_id, &[item_id])
 }
 
-#[tauri::command]
-fn detach_item_from_pinned_card(
-    app: AppHandle,
-    state: State<AppState>,
-    card_id: i64,
-    item_id: i64,
-    open_as_card: bool,
-) -> Result<Option<models::PinnedCard>, String> {
-    let Some(card) = state.db.get_pinned_card(card_id)? else {
-        return Ok(None);
-    };
-    let mut extras = card.extra_item_ids.clone();
-    let mut new_main = card.item_id;
-
-    if new_main == Some(item_id) {
-        if !extras.is_empty() {
-            new_main = Some(extras.remove(0));
-            // Update main item_id in DB directly
-            let _ = state.db.delete_pinned_card(card_id);
-            let lbl = format!("pin_card_{card_id}");
-            if let Some(w) = app.get_webview_window(&lbl) {
-                let _ = w.close();
+impl Drop for CtrlDragGuard {
+    fn drop(&mut self) {
+        CTRL_PIN_DRAG_ACTIVE.store(false, Ordering::SeqCst);
+        let _ = self.app.emit_to(
+            "toast",
+            "ctrl-drag-ghost",
+            serde_json::json!({ "active": false }),
+        );
+        if let Some(t) = self.app.get_webview_window("toast") {
+            #[cfg(target_os = "windows")]
+            if let Ok(hwnd) = t.hwnd() {
+                platform::hide_window_direct(hwnd.0 as isize);
             }
-            if let Some(next_id) = new_main {
-                if let Ok(rebuilt) = open_pin_card_internal(&app, state.db.clone(), next_id, card.form != "card", Some((card.x, card.y))) {
-                    if !extras.is_empty() {
-                        let _ = merge_items_into_pinned_card_internal(&app, &state.db, rebuilt.id, &extras);
-                    }
-                }
-            }
-            if open_as_card {
-                let _ = open_pin_card_internal(&app, state.db.clone(), item_id, false, None);
-            }
-            return Ok(None);
+            let _ = t.hide();
         }
-    } else {
-        extras.retain(|&id| id != item_id);
-        let updated = state.db.update_pinned_card(
-            card_id,
-            models::PinnedCardPatch {
-                extra_item_ids: Some(extras),
-                ..Default::default()
-            },
-        )?;
-        let lbl = format!("pin_card_{card_id}");
-        if let Some(win) = app.get_webview_window(&lbl) {
-            if let Some(ref u) = updated {
-                let _ = win.emit("pin-card-updated", u);
-            }
-        }
-        if open_as_card {
-            let _ = open_pin_card_internal(&app, state.db.clone(), item_id, false, None);
-        }
-        return Ok(updated);
     }
-    Ok(Some(card))
 }
 
 #[tauri::command]
 fn start_ctrl_pin_drag(app: AppHandle, state: State<AppState>, item_id: i64) -> Result<(), String> {
+    if CTRL_PIN_DRAG_ACTIVE
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Ok(());
+    }
+    TOAST_SEQ.fetch_add(1, Ordering::SeqCst);
+
+    let (summary, ctype) = match state.db.get_item_by_id(item_id).ok().flatten() {
+        Some(it) => {
+            let label = it
+                .alias
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+                .unwrap_or_else(|| {
+                    if it.content_type == ContentType::Image {
+                        it.preview_title.clone().unwrap_or_else(|| "图片".to_string())
+                    } else {
+                        it.text_content
+                            .lines()
+                            .map(str::trim)
+                            .find(|l| !l.is_empty())
+                            .unwrap_or("卡片")
+                            .chars()
+                            .take(24)
+                            .collect()
+                    }
+                });
+            (label, it.content_type.as_str().to_string())
+        }
+        None => ("桌面卡片".to_string(), "text".to_string()),
+    };
+
     let app_bg = app.clone();
     let db_bg = state.db.clone();
     std::thread::spawn(move || {
-        // Track global mouse release or Escape while user drags out with Ctrl held
+        let _guard = CtrlDragGuard { app: app_bg.clone() };
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         // Brief grace so the initial click is registered
-        std::thread::sleep(std::time::Duration::from_millis(60));
+        std::thread::sleep(std::time::Duration::from_millis(40));
+
+        let mut ghost_shown = false;
+        let mut last_inside: Option<bool> = None;
+
         loop {
             if std::time::Instant::now() > deadline {
                 let _ = app_bg.emit("ctrl-pin-drag-ended", serde_json::json!({ "status": "cancelled" }));
@@ -2452,16 +2347,11 @@ fn start_ctrl_pin_drag(app: AppHandle, state: State<AppState>, item_id: i64) -> 
                 let _ = app_bg.emit("ctrl-pin-drag-ended", serde_json::json!({ "status": "cancelled" }));
                 break;
             }
-            if !platform::is_vk_pressed(0x01) {
-                // Left mouse button released: evaluate drop target
-                let Some((cx, cy)) = platform::get_cursor_position() else {
-                    let _ = app_bg.emit("ctrl-pin-drag-ended", serde_json::json!({ "status": "cancelled" }));
-                    break;
-                };
-                // Dropped back inside main shelf window -> cancel
-                let inside_main = app_bg
-                    .get_webview_window("main")
-                    .and_then(|m| {
+
+            let cursor_opt = platform::get_cursor_position();
+            let inside_main = cursor_opt
+                .and_then(|(cx, cy)| {
+                    app_bg.get_webview_window("main").and_then(|m| {
                         if !m.is_visible().unwrap_or(false) {
                             return Some(false);
                         }
@@ -2474,19 +2364,19 @@ fn start_ctrl_pin_drag(app: AppHandle, state: State<AppState>, item_id: i64) -> 
                                 && cy <= p.y + (s.height as i32),
                         )
                     })
-                    .unwrap_or(false);
+                })
+                .unwrap_or(false);
+
+            if !platform::is_vk_pressed(0x01) {
+                // Left mouse button released: evaluate drop target
+                let Some((cx, cy)) = cursor_opt else {
+                    let _ = app_bg.emit("ctrl-pin-drag-ended", serde_json::json!({ "status": "cancelled" }));
+                    break;
+                };
                 if inside_main {
                     let _ = app_bg.emit("ctrl-pin-drag-ended", serde_json::json!({ "status": "cancelled" }));
                     break;
                 }
-                // Dropped onto an existing capsule/strip -> merge into it!
-                if let Some(target_id) = find_merge_target_card(&app_bg, &db_bg, -1, cx, cy) {
-                    if merge_items_into_pinned_card_internal(&app_bg, &db_bg, target_id, &[item_id]).is_ok() {
-                        let _ = app_bg.emit("ctrl-pin-drag-ended", serde_json::json!({ "status": "merged", "targetCardId": target_id }));
-                        break;
-                    }
-                }
-                // Dropped on empty desktop space -> spawn floating card at cursor!
                 match open_pin_card_internal(&app_bg, db_bg.clone(), item_id, false, Some((cx, cy))) {
                     Ok(card) => {
                         let _ = app_bg.emit("ctrl-pin-drag-ended", serde_json::json!({ "status": "pinned", "cardId": card.id }));
@@ -2497,7 +2387,54 @@ fn start_ctrl_pin_drag(app: AppHandle, state: State<AppState>, item_id: i64) -> 
                 }
                 break;
             }
-            std::thread::sleep(std::time::Duration::from_millis(25));
+
+            if let Some((cx, cy)) = cursor_opt {
+                if let Some(toast) = app_bg.get_webview_window("toast") {
+                    if let Some(work) = platform::get_cursor_monitor_work_area() {
+                        let sf = work.scale_factor.max(1.0);
+                        let gw = (CTRL_GHOST_LOGICAL_WIDTH * sf).round() as i32;
+                        let gh = (CTRL_GHOST_LOGICAL_HEIGHT * sf).round() as i32;
+                        let off = (16.0 * sf).round() as i32;
+                        let gx = if cx + off + gw > work.x + work.width - 8 {
+                            cx - gw - off
+                        } else {
+                            cx + off
+                        }
+                        .clamp(work.x + 4, (work.x + work.width - gw - 4).max(work.x + 4));
+                        let gy = if cy + off + gh > work.y + work.height - 8 {
+                            cy - gh - off
+                        } else {
+                            cy + off
+                        }
+                        .clamp(work.y + 4, (work.y + work.height - gh - 4).max(work.y + 4));
+
+                        #[cfg(target_os = "windows")]
+                        if let Ok(hwnd) = toast.hwnd() {
+                            platform::set_window_bounds_fast(hwnd.0 as isize, gx, gy, gw, gh);
+                            if !ghost_shown {
+                                platform::make_window_click_through_no_activate(hwnd.0 as isize);
+                                platform::show_window_no_activate(hwnd.0 as isize);
+                                ghost_shown = true;
+                            }
+                        }
+                    }
+                    if last_inside != Some(inside_main) {
+                        last_inside = Some(inside_main);
+                        let _ = app_bg.emit_to(
+                            "toast",
+                            "ctrl-drag-ghost",
+                            serde_json::json!({
+                                "active": true,
+                                "title": summary,
+                                "contentType": ctype,
+                                "insideMain": inside_main,
+                            }),
+                        );
+                    }
+                }
+            }
+
+            std::thread::sleep(std::time::Duration::from_millis(16));
         }
     });
     Ok(())
@@ -2562,9 +2499,21 @@ async fn open_new_card_window(
     pinboard_id: Option<i64>,
 ) -> Result<(), String> {
     if let Some(existing) = app.get_webview_window("newcard") {
+        if let Some(work) = platform::get_cursor_monitor_work_area() {
+            let sf = work.scale_factor.max(1.0);
+            let pw = (500.0 * sf).round() as i32;
+            let ph = (480.0 * sf).round() as i32;
+            let x = work.x + (work.width - pw) / 2;
+            let y = work.y + (work.height - ph) / 2;
+            #[cfg(target_os = "windows")]
+            if let Ok(hwnd) = existing.hwnd() {
+                platform::set_window_bounds_atomic_z(hwnd.0 as isize, x, y, pw, ph, true);
+                platform::remove_window_border_artifacts(hwnd.0 as isize, false);
+            }
+        }
         let _ = existing.show();
         let _ = existing.set_focus();
-        let _ = existing.emit("newcard-init", serde_json::json!({ "pinboardId": pinboard_id }));
+        let _ = app.emit_to("newcard", "newcard-init", serde_json::json!({ "pinboardId": pinboard_id }));
         return Ok(());
     }
 
@@ -2576,7 +2525,7 @@ async fn open_new_card_window(
 
     let win = tauri::WebviewWindowBuilder::new(&app, "newcard", tauri::WebviewUrl::App(url.into()))
         .title("LikePaste · 新建卡片")
-        .inner_size(480.0, 460.0)
+        .inner_size(500.0, 480.0)
         .resizable(true)
         .decorations(false)
         .transparent(true)
@@ -2589,16 +2538,25 @@ async fn open_new_card_window(
 
     if let Some(work) = platform::get_cursor_monitor_work_area() {
         let sf = work.scale_factor.max(1.0);
-        let pw = (480.0 * sf).round() as i32;
-        let ph = (460.0 * sf).round() as i32;
+        let pw = (500.0 * sf).round() as i32;
+        let ph = (480.0 * sf).round() as i32;
         let x = work.x + (work.width - pw) / 2;
         let y = work.y + (work.height - ph) / 2;
         #[cfg(target_os = "windows")]
         if let Ok(hwnd) = win.hwnd() {
             platform::set_window_bounds_atomic_z(hwnd.0 as isize, x, y, pw, ph, true);
-            platform::remove_window_border_artifacts(hwnd.0 as isize, true);
+            platform::remove_window_border_artifacts(hwnd.0 as isize, false);
         }
     }
+    let app_handle = app.clone();
+    win.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            if let Some(w) = app_handle.get_webview_window("newcard") {
+                let _ = w.hide();
+            }
+        }
+    });
     let _ = win.show();
     let _ = win.set_focus();
     Ok(())
@@ -2629,7 +2587,7 @@ fn compute_non_overlapping_strip_y(
     if existing.is_empty() {
         return base;
     }
-    let gap = strip_h + 10;
+    let gap = strip_h + 8;
     let collides = |y: i32| existing.iter().any(|&oy| (oy - y).abs() < strip_h + 8);
     if !collides(base) {
         return base;
@@ -2656,8 +2614,8 @@ fn dock_pinned_card_strip(
 ) -> Result<String, String> {
     let work = platform::get_cursor_monitor_work_area().ok_or("无法获取屏幕区域")?;
     let sf = work.scale_factor.max(1.0);
-    let strip_w = (14.0 * sf).round() as i32;
-    let strip_h = (96.0 * sf).round() as i32;
+    let strip_w = (STRIP_RETRACTED_W * sf).round() as i32;
+    let strip_h = (STRIP_RETRACTED_H * sf).round() as i32;
     let label = format!("pin_card_{card_id}");
     let cur_win = app.get_webview_window(&label);
     let cur_pos = cur_win.as_ref().and_then(|w| w.outer_position().ok());
@@ -2701,9 +2659,10 @@ fn dock_pinned_card_strip(
         if let Ok(hwnd) = w.hwnd() {
             platform::set_window_bounds_fast(hwnd.0 as isize, sx, sy, strip_w, strip_h);
         }
-        let _ = w.emit(
+        let _ = app.emit_to(
+            &label,
             "pin-strip-changed",
-            serde_json::json!({ "form": "strip", "edge": edge_clean }),
+            serde_json::json!({ "cardId": card_id, "form": "strip", "edge": edge_clean }),
         );
     }
     Ok(edge_clean.to_string())
@@ -2776,9 +2735,10 @@ fn undock_pinned_card(
         if let Ok(hwnd) = win.hwnd() {
             platform::set_window_bounds_fast(hwnd.0 as isize, nx, ny, w, h);
         }
-        let _ = win.emit(
+        let _ = app.emit_to(
+            &label,
             "pin-strip-changed",
-            serde_json::json!({ "form": target_form, "edge": null }),
+            serde_json::json!({ "cardId": card_id, "form": target_form, "edge": null }),
         );
     }
     Ok(updated)
@@ -2804,16 +2764,10 @@ fn peek_pinned_strip(
     let Some(win) = app.get_webview_window(&label) else {
         return Ok(());
     };
-    let total_entries = (if card.item_id.is_some() { 1 } else { 0 }) + card.extra_item_ids.len();
     let (w, h) = if peeking {
-        if total_entries > 1 {
-            let rows = total_entries.min(6) as f64;
-            ((248.0 * sf).round() as i32, ((36.0 + rows * 38.0) * sf).round() as i32)
-        } else {
-            ((208.0 * sf).round() as i32, (38.0 * sf).round() as i32)
-        }
+        ((STRIP_PEEK_W * sf).round() as i32, (STRIP_PEEK_H * sf).round() as i32)
     } else {
-        ((14.0 * sf).round() as i32, (96.0 * sf).round() as i32)
+        ((STRIP_RETRACTED_W * sf).round() as i32, (STRIP_RETRACTED_H * sf).round() as i32)
     };
     let x = if edge == "left" {
         work.x + if peeking { 6 } else { 0 }
@@ -3700,6 +3654,10 @@ pub fn run() {
                             .get_webview_window("settings")
                             .and_then(|w| w.is_visible().ok())
                             .unwrap_or(false);
+                        let newcard_visible = app_handle
+                            .get_webview_window("newcard")
+                            .and_then(|w| w.is_visible().ok())
+                            .unwrap_or(false);
                         let stack_focused = app_handle
                             .get_webview_window("stack")
                             .and_then(|w| w.is_focused().ok())
@@ -3708,7 +3666,7 @@ pub fn run() {
                             .get_webview_window("scratchpad")
                             .and_then(|w| w.is_focused().ok())
                             .unwrap_or(false);
-                        if !ql_visible && !settings_visible && !stack_focused && !scratchpad_focused {
+                        if !ql_visible && !settings_visible && !newcard_visible && !stack_focused && !scratchpad_focused {
                             hide_shelf_and_quicklook(&app_handle);
                         }
                     }
@@ -3716,7 +3674,10 @@ pub fn run() {
             }
 
             if let Some(ql) = app.get_webview_window("quicklook") {
-                apply_frameless_polish(&ql, true, 220);
+                #[cfg(target_os = "windows")]
+                if let Ok(hwnd) = ql.hwnd() {
+                    platform::remove_window_border_artifacts(hwnd.0 as isize, false);
+                }
                 let app_handle = app.handle().clone();
                 ql.on_window_event(move |event| {
                     // Only hide on explicit CloseRequested (do NOT auto-hide on focus loss,
@@ -3731,7 +3692,10 @@ pub fn run() {
             }
 
             if let Some(settings_win) = app.get_webview_window("settings") {
-                apply_frameless_polish(&settings_win, true, 230);
+                #[cfg(target_os = "windows")]
+                if let Ok(hwnd) = settings_win.hwnd() {
+                    platform::remove_window_border_artifacts(hwnd.0 as isize, false);
+                }
                 let app_handle = app.handle().clone();
                 settings_win.on_window_event(move |event| {
                     if let WindowEvent::CloseRequested { api, .. } = event {
@@ -3743,8 +3707,27 @@ pub fn run() {
                 });
             }
 
+            if let Some(newcard_win) = app.get_webview_window("newcard") {
+                #[cfg(target_os = "windows")]
+                if let Ok(hwnd) = newcard_win.hwnd() {
+                    platform::remove_window_border_artifacts(hwnd.0 as isize, false);
+                }
+                let app_handle = app.handle().clone();
+                newcard_win.on_window_event(move |event| {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        if let Some(w) = app_handle.get_webview_window("newcard") {
+                            let _ = w.hide();
+                        }
+                    }
+                });
+            }
+
             if let Some(stack_win) = app.get_webview_window("stack") {
-                apply_frameless_polish(&stack_win, true, 225);
+                #[cfg(target_os = "windows")]
+                if let Ok(hwnd) = stack_win.hwnd() {
+                    platform::remove_window_border_artifacts(hwnd.0 as isize, false);
+                }
                 let app_handle = app.handle().clone();
                 stack_win.on_window_event(move |event| {
                     if let WindowEvent::CloseRequested { api, .. } = event {
@@ -3757,7 +3740,10 @@ pub fn run() {
             }
 
             if let Some(scratch_win) = app.get_webview_window("scratchpad") {
-                apply_frameless_polish(&scratch_win, true, 225);
+                #[cfg(target_os = "windows")]
+                if let Ok(hwnd) = scratch_win.hwnd() {
+                    platform::remove_window_border_artifacts(hwnd.0 as isize, false);
+                }
                 let app_handle = app.handle().clone();
                 scratch_win.on_window_event(move |event| {
                     if let WindowEvent::CloseRequested { api, .. } = event {
@@ -3767,15 +3753,6 @@ pub fn run() {
                         }
                     }
                 });
-            }
-
-            if let Some(ql_win) = app.get_webview_window("quicklook") {
-                #[cfg(target_os = "windows")]
-                {
-                    if let Ok(hwnd) = ql_win.hwnd() {
-                        platform::remove_window_border_artifacts(hwnd.0 as isize, false);
-                    }
-                }
             }
 
             if let Some(smart_win) = app.get_webview_window("smart_action") {
@@ -4033,8 +4010,6 @@ pub fn run() {
             dock_pinned_card_strip,
             undock_pinned_card,
             peek_pinned_strip,
-            merge_item_into_pinned_card,
-            detach_item_from_pinned_card,
             start_ctrl_pin_drag,
             show_all_pinned_cards,
             hide_all_pinned_cards,

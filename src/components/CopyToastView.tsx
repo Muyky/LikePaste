@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check, PictureInPicture2 } from 'lucide-react';
 import { listen } from '@tauri-apps/api/event';
 import { getSettings, resolveImageSrc } from '../lib/api';
 import { playCopySound } from '../lib/sound';
@@ -22,11 +22,19 @@ function summarizeItem(item: ClipboardItem): string {
   }
 }
 
+interface DragGhostState {
+  active: boolean;
+  title: string;
+  contentType: string;
+  insideMain: boolean;
+}
+
 export const CopyToastView: React.FC = () => {
   const [item, setItem] = useState<ClipboardItem | null>(null);
   const [seq, setSeq] = useState(0);
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const [soundEnabled, setSoundEnabled] = useState(false);
+  const [dragGhost, setDragGhost] = useState<DragGhostState | null>(null);
 
   useEffect(() => {
     const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -42,6 +50,7 @@ export const CopyToastView: React.FC = () => {
 
     let unToast: (() => void) | undefined;
     let unSettings: (() => void) | undefined;
+    let unGhost: (() => void) | undefined;
 
     void listen<ClipboardItem>('copy-toast', (e) => {
       setItem(e.payload);
@@ -57,9 +66,20 @@ export const CopyToastView: React.FC = () => {
       unSettings = fn;
     });
 
+    void listen<DragGhostState>('ctrl-drag-ghost', (e) => {
+      if (e.payload?.active) {
+        setDragGhost(e.payload);
+      } else {
+        setDragGhost(null);
+      }
+    }).then((fn) => {
+      unGhost = fn;
+    });
+
     return () => {
       unToast?.();
       unSettings?.();
+      unGhost?.();
     };
   }, []);
 
@@ -68,6 +88,38 @@ export const CopyToastView: React.FC = () => {
       playCopySound();
     }
   }, [seq, soundEnabled]);
+
+  if (dragGhost?.active) {
+    return (
+      <div className="pointer-events-none flex h-screen w-screen items-center justify-center bg-transparent p-1">
+        <div
+          className={[
+            'flex h-9 w-full items-center gap-2 rounded-xl px-3 text-xs font-medium shadow-lg transition-colors',
+            dragGhost.insideMain
+              ? 'border border-dashed border-slate-400/70 bg-white/92 text-slate-700 dark:border-white/30 dark:bg-zinc-900/92 dark:text-slate-200'
+              : 'border border-blue-500/80 bg-white/96 text-slate-800 ring-2 ring-blue-500/25 dark:border-blue-400/80 dark:bg-zinc-900/96 dark:text-slate-100',
+          ].join(' ')}
+        >
+          <span
+            className={[
+              'flex h-5 w-5 shrink-0 items-center justify-center rounded-lg',
+              dragGhost.insideMain
+                ? 'bg-slate-500/15 text-slate-500 dark:text-slate-300'
+                : 'bg-blue-500 text-white',
+            ].join(' ')}
+          >
+            <PictureInPicture2 className="h-3 w-3" />
+          </span>
+          <div className="min-w-0 flex-1 leading-tight">
+            <div className="truncate text-[11px] font-semibold">{dragGhost.title}</div>
+            <div className="truncate text-[9.5px] opacity-65">
+              {dragGhost.insideMain ? '拖出窗口松手贴图 · Esc 取消' : '松手贴为桌面卡片'}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!item) return null;
 
