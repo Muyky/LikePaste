@@ -38,16 +38,6 @@
       'p3-t': '1 ⇄ 2 无缝转换',
       'p3-d': 'Ctrl+拖出 / 右键一键钉桌面，桌面形态随时还原或展开，重启自动恢复。',
 
-      'k-reel': '实机感动态演示',
-      'h2-reel': '一眼看懂 LikePaste 的空间流转',
-      'p-reel': '无需文字堆砌，三段连续动画直观展示卡片流、桌面形态转换与离线智能。',
-      'r1-t': '1 ⇄ 2 空间形态无缝转换',
-      'r1-d': '面板卡片飞出为桌面便签、折叠为悬浮胶囊，并收起为悬停即看的贴边微条。',
-      'r2-t': '6 种卡片界面实时切换',
-      'r2-d': '按 Ctrl+L 在底部横栏、居中双栏、侧边抽屉与鼠标浮窗间毫秒切换。',
-      'r3-t': '离线双语 OCR & 动作浮窗',
-      'r3-d': '截图词级 Live Text 选字与零打扰链接/时间戳/JSON 智能净化。',
-
       'k-1': '核心亮点 01 · 卡片界面',
       'h2-1': '6 种面板布局 × 配色与宽度自由定制',
       'p-1': '无论是贴合屏幕底部的横向卡片流、写代码常用的侧边抽屉，还是居中双栏聚焦与鼠标就近浮窗，按 Ctrl+L 随时切换，卡片宽度也可 Ctrl+滚轮微调并锁定。',
@@ -174,16 +164,6 @@
       'p2-d': 'Desktop sticky notes, compact capsules, and auto-peeking edge strips that hide during fullscreen.',
       'p3-t': 'Fluid 1 ⇄ 2 Conversion',
       'p3-d': 'Ctrl+Drag out or right-click to pin; morph forms anytime with automatic state persistence.',
-
-      'k-reel': 'Feature Motion Reel',
-      'h2-reel': 'See the spatial workflow in motion',
-      'p-reel': 'Three quick animated previews covering card-to-desktop morphing, 6 layouts, and offline OCR + Smart Actions.',
-      'r1-t': 'Fluid 1 ⇄ 2 Spatial Morphing',
-      'r1-d': 'Pin from shelf to desktop sticky note, fold into a capsule, and dock as an auto-peeking edge strip.',
-      'r2-t': '6 Adaptive Card Layouts',
-      'r2-d': 'Press Ctrl+L to cycle between Bottom Bar, Center Spotlight, Side Drawer, and Cursor Popover.',
-      'r3-t': 'Offline OCR & Smart Action Pill',
-      'r3-d': 'Word-level Live Text selection on screenshots plus quiet entity detection on copy.',
 
       'k-1': 'Core Highlight 01 · Card Interface',
       'h2-1': '6 Panel Layouts × Live Palette & Width Control',
