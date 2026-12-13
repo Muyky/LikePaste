@@ -48,6 +48,7 @@ import {
 import { DEFAULT_APP_SETTINGS } from '../lib/defaultSettings';
 import { translate } from '../lib/i18n';
 import { setGlobalLanguage } from '../lib/i18nDomBridge';
+import { useTheme } from '../hooks/useTheme';
 import { LAYOUT_MODE_OPTIONS } from '../lib/layouts';
 import { playCopySound } from '../lib/sound';
 import { LayoutMiniPreview } from './LayoutSwitcherMenu';
@@ -62,7 +63,6 @@ import type {
   RunningAppInfo,
   SmartRule,
   StorageInfo,
-  ThemeMode,
 } from '../types';
 
 type TabId =
@@ -86,6 +86,9 @@ const DEFAULT_SHORTCUTS = {
 export const SettingsWindow: React.FC = () => {
   const [tab, setTab] = useState<TabId>('general');
   const [draft, setDraft] = useState<AppSettings>(() => ({ ...DEFAULT_APP_SETTINGS }));
+  const draftRef = useRef<AppSettings>(draft);
+  draftRef.current = draft;
+  useTheme(draft.theme);
   const [newIgnoreInput, setNewIgnoreInput] = useState('');
   const [runningApps, setRunningApps] = useState<RunningAppInfo[]>([]);
   const [runningLoading, setRunningLoading] = useState(false);
@@ -130,15 +133,6 @@ export const SettingsWindow: React.FC = () => {
   }, [tab]);
 
   useEffect(() => {
-    const applyTheme = (mode: ThemeMode) => {
-      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      const isDark = mode === 'dark' || (mode === 'system' && prefersDark);
-      document.documentElement.classList.toggle('dark', isDark);
-    };
-    applyTheme(draft.theme);
-  }, [draft.theme]);
-
-  useEffect(() => {
     void getSettings().then((s) => {
       setDraft(s);
     });
@@ -152,7 +146,9 @@ export const SettingsWindow: React.FC = () => {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        void closeSettings();
+        void saveSettings(draftRef.current).catch(() => {}).finally(() => {
+          void closeSettings();
+        });
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -228,6 +224,12 @@ export const SettingsWindow: React.FC = () => {
     await persist({ ...draft, ...DEFAULT_SHORTCUTS }, '已恢复默认快捷键');
   };
 
+  const handleCloseSettings = () => {
+    void saveSettings(draftRef.current).catch(() => {}).finally(() => {
+      void closeSettings();
+    });
+  };
+
   const t = (key: Parameters<typeof translate>[1]) => translate(draft.language, key);
 
   return (
@@ -247,7 +249,7 @@ export const SettingsWindow: React.FC = () => {
         </div>
         <button
           type="button"
-          onClick={() => void closeSettings()}
+          onClick={handleCloseSettings}
           className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-900/6 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
         >
           <X className="h-4 w-4" />

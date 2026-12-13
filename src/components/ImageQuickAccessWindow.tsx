@@ -13,6 +13,7 @@ import {
   subscribeImageQuickAccessShow,
 } from '../lib/api';
 import type { ImageQuickAccessPayload, ThemeMode } from '../types';
+import { useTheme } from '../hooks/useTheme';
 
 interface StackCard extends ImageQuickAccessPayload {
   uid: string;
@@ -305,12 +306,7 @@ export const ImageQuickAccessWindow: React.FC = () => {
       .catch(() => {});
   }, []);
 
-  useEffect(() => {
-    const isDark =
-      theme === 'dark' ||
-      (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    document.documentElement.classList.toggle('dark', isDark);
-  }, [theme]);
+  useTheme(theme);
 
   // Keep native window tightly sized to exact aspect-ratio card stack + soft shadow margin
   useEffect(() => {

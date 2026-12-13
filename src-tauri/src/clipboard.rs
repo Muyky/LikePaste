@@ -612,11 +612,10 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
         // Ignore redundant delayed-rendering WM_CLIPBOARDUPDATE for identical content
         // so switching to another window never overwrites the original source app!
         let sig = format!("{}::{}", p.content_type.as_str(), p.text_content);
-        if let Ok(mut last) = LAST_PAYLOAD_SIG.lock() {
+        if let Ok(last) = LAST_PAYLOAD_SIG.lock() {
             if *last == sig {
                 return;
             }
-            *last = sig;
         }
 
         // Apply Smart Rules Engine (auto-clean URLs, auto-favorite, auto-TTL, auto-pinboard)
@@ -641,6 +640,9 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
         };
 
         if let Ok(mut item) = db.upsert_item(p, settings.max_history) {
+            if let Ok(mut last) = LAST_PAYLOAD_SIG.lock() {
+                *last = sig;
+            }
             if !raw_formats.is_empty() {
                 if db.save_item_formats(item.id, &raw_formats).is_ok() {
                     item.has_rich_snapshot = true;

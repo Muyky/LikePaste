@@ -35,6 +35,7 @@ export interface ClipboardItem {
   charCount: number;
   contentHash: string;
   isFavorite?: boolean;
+  sortOrder?: number;
   isSensitive?: boolean;
   hasRichSnapshot?: boolean;
   expiresAt?: number | null;

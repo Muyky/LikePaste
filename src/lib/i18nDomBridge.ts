@@ -711,7 +711,7 @@ export function translateTextToEnglish(raw: string): string {
 
 const origTextMap = new WeakMap<Text, string>();
 const origAttrMap = new WeakMap<Element, Map<string, string>>();
-const ATTRS_TO_TRANSLATE = ['title', 'placeholder', 'aria-label'];
+const ATTRS_TO_TRANSLATE = ['title', 'placeholder', 'aria-label', 'alt'];
 
 function isProtectedUserContent(node: Node | null): boolean {
   let el: Element | null =

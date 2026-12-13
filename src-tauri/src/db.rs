@@ -416,6 +416,26 @@ impl Database {
         Ok(item)
     }
 
+    fn build_fts_query(q: &str) -> Option<String> {
+        if q.chars().count() < 2
+            || !q
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c.is_ascii_whitespace() || c == '_' || c == '-')
+        {
+            return None;
+        }
+        let tokens: Vec<String> = q
+            .split_whitespace()
+            .filter(|t| t.chars().any(|c| c.is_ascii_alphanumeric()))
+            .map(|t| format!("\"{}\"*", t.replace('"', "")))
+            .collect();
+        if tokens.is_empty() {
+            None
+        } else {
+            Some(tokens.join(" "))
+        }
+    }
+
     pub fn list_items(
         &self,
         query: Option<String>,
@@ -425,6 +445,7 @@ impl Database {
         image_aspect: Option<String>,
         limit: usize,
         offset: usize,
+        cursor: Option<(bool, i64, i64, i64)>,
     ) -> Result<Vec<ClipboardItem>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
 
@@ -432,7 +453,7 @@ impl Database {
         let mut sql = String::from(
             "SELECT DISTINCT i.id, i.content_type, i.text_content, i.alias, i.ocr_text, i.preview_title, i.metadata_json,
                     i.source_app, i.source_color, i.source_icon, i.char_count, i.content_hash,
-                    i.is_favorite, i.is_sensitive, i.has_rich_snapshot, i.expires_at, i.created_at, i.updated_at
+                    i.is_favorite, i.is_sensitive, i.has_rich_snapshot, i.expires_at, i.created_at, i.updated_at, i.sort_order
              FROM items i ",
         );
         let mut conditions: Vec<String> = Vec::new();
@@ -449,17 +470,26 @@ impl Database {
 
         if let Some(q) = query.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
             let like = format!("%{}%", q);
-            let q_compact: String = q.chars().filter(|c| !c.is_whitespace()).collect();
-            let like_compact = format!("%{}%", q_compact);
-            conditions.push(
-                "(i.text_content LIKE ? OR COALESCE(i.alias, '') LIKE ? OR COALESCE(i.ocr_text, '') LIKE ? OR REPLACE(REPLACE(COALESCE(i.ocr_text, ''), ' ', ''), '\n', '') LIKE ? OR COALESCE(i.preview_title, '') LIKE ? OR i.source_app LIKE ?)".to_string(),
-            );
-            bind_values.push(rusqlite::types::Value::Text(like.clone()));
-            bind_values.push(rusqlite::types::Value::Text(like.clone()));
-            bind_values.push(rusqlite::types::Value::Text(like.clone()));
-            bind_values.push(rusqlite::types::Value::Text(like_compact));
-            bind_values.push(rusqlite::types::Value::Text(like.clone()));
-            bind_values.push(rusqlite::types::Value::Text(like));
+            if let Some(fts_q) = Self::build_fts_query(q) {
+                conditions.push(
+                    "(i.id IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?) OR COALESCE(i.alias, '') LIKE ? OR COALESCE(i.ocr_text, '') LIKE ?)".to_string(),
+                );
+                bind_values.push(rusqlite::types::Value::Text(fts_q));
+                bind_values.push(rusqlite::types::Value::Text(like.clone()));
+                bind_values.push(rusqlite::types::Value::Text(like));
+            } else {
+                let q_compact: String = q.chars().filter(|c| !c.is_whitespace()).collect();
+                let like_compact = format!("%{}%", q_compact);
+                conditions.push(
+                    "(i.text_content LIKE ? OR COALESCE(i.alias, '') LIKE ? OR COALESCE(i.ocr_text, '') LIKE ? OR REPLACE(REPLACE(COALESCE(i.ocr_text, ''), ' ', ''), '\n', '') LIKE ? OR COALESCE(i.preview_title, '') LIKE ? OR i.source_app LIKE ?)".to_string(),
+                );
+                bind_values.push(rusqlite::types::Value::Text(like.clone()));
+                bind_values.push(rusqlite::types::Value::Text(like.clone()));
+                bind_values.push(rusqlite::types::Value::Text(like.clone()));
+                bind_values.push(rusqlite::types::Value::Text(like_compact));
+                bind_values.push(rusqlite::types::Value::Text(like.clone()));
+                bind_values.push(rusqlite::types::Value::Text(like));
+            }
         }
 
         if let Some(ct) = content_type.filter(|s| !s.is_empty() && s != "all") {
@@ -483,6 +513,21 @@ impl Database {
             bind_values.push(rusqlite::types::Value::Text(format!("%\"aspect\":\"{}\"%", aspect)));
         }
 
+        let use_keyset = pinboard_id.is_none() && cursor.is_some();
+        if let (true, Some((cfav, csort, cupd, cid))) = (pinboard_id.is_none(), cursor) {
+            let fav_int: i64 = if cfav { 1 } else { 0 };
+            conditions.push(
+                "(i.is_favorite < ? OR (i.is_favorite = ? AND (i.sort_order < ? OR (i.sort_order = ? AND (i.updated_at < ? OR (i.updated_at = ? AND i.id < ?))))))".to_string(),
+            );
+            bind_values.push(rusqlite::types::Value::Integer(fav_int));
+            bind_values.push(rusqlite::types::Value::Integer(fav_int));
+            bind_values.push(rusqlite::types::Value::Integer(csort));
+            bind_values.push(rusqlite::types::Value::Integer(csort));
+            bind_values.push(rusqlite::types::Value::Integer(cupd));
+            bind_values.push(rusqlite::types::Value::Integer(cupd));
+            bind_values.push(rusqlite::types::Value::Integer(cid));
+        }
+
         if !conditions.is_empty() {
             sql.push_str("WHERE ");
             sql.push_str(&conditions.join(" AND "));
@@ -491,11 +536,16 @@ impl Database {
 
         if pinboard_id.is_some() {
             sql.push_str("ORDER BY ip.sort_order ASC, i.updated_at DESC LIMIT ? OFFSET ?");
+            bind_values.push(rusqlite::types::Value::Integer(limit as i64));
+            bind_values.push(rusqlite::types::Value::Integer(offset as i64));
+        } else if use_keyset {
+            sql.push_str("ORDER BY i.is_favorite DESC, i.sort_order DESC, i.updated_at DESC, i.id DESC LIMIT ?");
+            bind_values.push(rusqlite::types::Value::Integer(limit as i64));
         } else {
-            sql.push_str("ORDER BY i.is_favorite DESC, i.sort_order DESC, i.updated_at DESC LIMIT ? OFFSET ?");
+            sql.push_str("ORDER BY i.is_favorite DESC, i.sort_order DESC, i.updated_at DESC, i.id DESC LIMIT ? OFFSET ?");
+            bind_values.push(rusqlite::types::Value::Integer(limit as i64));
+            bind_values.push(rusqlite::types::Value::Integer(offset as i64));
         }
-        bind_values.push(rusqlite::types::Value::Integer(limit as i64));
-        bind_values.push(rusqlite::types::Value::Integer(offset as i64));
 
         let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
         let rows = stmt
@@ -519,6 +569,7 @@ impl Database {
                     expires_at: row.get(15)?,
                     created_at: row.get(16)?,
                     updated_at: row.get(17)?,
+                    sort_order: row.get::<_, i64>(18).unwrap_or(0),
                     pinboard_ids: vec![],
                 })
             })
@@ -631,6 +682,7 @@ impl Database {
                     expires_at: row.get(15)?,
                     created_at: row.get(16)?,
                     updated_at: row.get(17)?,
+                    sort_order: 0,
                     pinboard_ids: vec![],
                 })
             })
@@ -1736,6 +1788,7 @@ impl Database {
                         expires_at: row.get(15)?,
                         created_at: row.get(16)?,
                         updated_at: row.get(17)?,
+                        sort_order: 0,
                         pinboard_ids: vec![],
                     })
                 })
@@ -1798,7 +1851,7 @@ impl Database {
             .query_row(
                 "SELECT id, content_type, text_content, alias, ocr_text, preview_title, metadata_json,
                         source_app, source_color, source_icon, char_count, content_hash,
-                        is_favorite, is_sensitive, has_rich_snapshot, expires_at, created_at, updated_at
+                        is_favorite, is_sensitive, has_rich_snapshot, expires_at, created_at, updated_at, sort_order
                  FROM items WHERE id = ?1",
                 params![id],
                 |row| {
@@ -1821,6 +1874,7 @@ impl Database {
                         expires_at: row.get(15)?,
                         created_at: row.get(16)?,
                         updated_at: row.get(17)?,
+                        sort_order: row.get::<_, i64>(18).unwrap_or(0),
                         pinboard_ids: vec![],
                     })
                 },
@@ -2718,7 +2772,7 @@ mod tests {
 
         // Expected order: b (last toggled in) -> a (assigned before b) -> c (created first in pb)
         let listed = db
-            .list_items(None, Some(pb.id), None, None, None, 20, 0)
+            .list_items(None, Some(pb.id), None, None, None, 20, 0, None)
             .unwrap();
         let ids: Vec<i64> = listed.into_iter().map(|it| it.id).collect();
         assert_eq!(ids, vec![b.id, a.id, c.id]);
@@ -2810,6 +2864,59 @@ mod tests {
         let removed_cards = db.delete_item(item.id).unwrap();
         assert_eq!(removed_cards, vec![card.id]);
         assert!(db.get_pinned_card(card.id).unwrap().is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn list_items_fts5_and_keyset_cursor_pagination() {
+        let dir = std::env::temp_dir().join(format!(
+            "likepaste_test_fts_cursor_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Database::open(&dir.join("test.db"), dir.join("images")).unwrap();
+
+        let i1 = db
+            .create_manual_item(ContentType::Text, None, "hello rustacean alpha".into(), None)
+            .unwrap();
+        let i2 = db
+            .create_manual_item(ContentType::Text, None, "second note beta".into(), None)
+            .unwrap();
+        let i3 = db
+            .create_manual_item(ContentType::Text, None, "third rustacean gamma".into(), None)
+            .unwrap();
+
+        // FTS5 ASCII search
+        let found = db
+            .list_items(Some("rustacean".into()), None, None, None, None, 10, 0, None)
+            .unwrap();
+        assert_eq!(found.len(), 2);
+
+        // Keyset cursor pagination
+        let page1 = db
+            .list_items(None, None, None, None, None, 2, 0, None)
+            .unwrap();
+        assert_eq!(page1.len(), 2);
+        let last = &page1[1];
+        let page2 = db
+            .list_items(
+                None,
+                None,
+                None,
+                None,
+                None,
+                2,
+                0,
+                Some((last.is_favorite, last.sort_order, last.updated_at, last.id)),
+            )
+            .unwrap();
+        assert_eq!(page2.len(), 1);
+        assert!(page1.iter().all(|x| x.id != page2[0].id));
+        assert!([i1.id, i2.id, i3.id].contains(&page2[0].id));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

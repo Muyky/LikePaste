@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { BarChart3, Lock, Pin, RefreshCw, Star, X } from 'lucide-react';
 import { getClipboardStats } from '../lib/api';
+import { isEnglishLanguage } from '../lib/i18nDomBridge';
 import { TYPE_META } from '../lib/itemUtils';
 import type { ClipboardStats, ContentType } from '../types';
 
@@ -44,7 +45,11 @@ export const StatsContent: React.FC<{ active?: boolean }> = ({ active = true }) 
             label: '累计字符',
             value:
               stats.totalChars >= 10000
-                ? `${(stats.totalChars / 10000).toFixed(1)}万`
+                ? isEnglishLanguage()
+                  ? stats.totalChars >= 1_000_000
+                    ? `${(stats.totalChars / 1_000_000).toFixed(1)}M`
+                    : `${(stats.totalChars / 1000).toFixed(1)}k`
+                  : `${(stats.totalChars / 10000).toFixed(1)}万`
                 : stats.totalChars,
             color: 'text-violet-500',
           },

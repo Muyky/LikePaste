@@ -53,6 +53,8 @@ pub struct ClipboardItem {
     #[serde(default)]
     pub is_favorite: bool,
     #[serde(default)]
+    pub sort_order: i64,
+    #[serde(default)]
     pub is_sensitive: bool,
     #[serde(default)]
     pub has_rich_snapshot: bool,

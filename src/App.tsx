@@ -193,6 +193,7 @@ export function App() {
   const [items, setItems] = useState<ClipboardItem[]>([]);
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
 
   const [pinboards, setPinboards] = useState<Pinboard[]>([]);
   const [settings, setSettings] = useState<AppSettings>(() => ({ ...DEFAULT_APP_SETTINGS }));
@@ -405,6 +406,7 @@ export function App() {
     setSelectedIndex((prev) =>
       fetchedItems.length === 0 ? 0 : Math.min(prev, fetchedItems.length - 1)
     );
+    setInitialLoading(false);
   }, [debouncedQuery, activePinboardId, activeType, imageColor, imageAspect, similarSourceItem]);
 
   const loadMoreItems = useCallback(async () => {
@@ -412,6 +414,16 @@ export function App() {
     const seq = refreshSeqRef.current;
     setLoadingMore(true);
     try {
+      const lastItem = items[items.length - 1];
+      const cursor =
+        activePinboardId === null && lastItem
+          ? {
+              isFavorite: Boolean(lastItem.isFavorite),
+              sortOrder: lastItem.sortOrder ?? 0,
+              updatedAt: lastItem.updatedAt,
+              id: lastItem.id,
+            }
+          : undefined;
       const nextBatch = await listItems({
         query: debouncedQuery,
         pinboardId: activePinboardId,
@@ -420,6 +432,7 @@ export function App() {
         imageAspect: activeType === 'image' ? imageAspect : undefined,
         limit: PAGE_SIZE,
         offset: items.length,
+        cursor,
       });
       if (seq !== refreshSeqRef.current) return;
       if (nextBatch.length < PAGE_SIZE) {
@@ -435,7 +448,7 @@ export function App() {
     } finally {
       setLoadingMore(false);
     }
-  }, [loadingMore, hasMore, similarSourceItem, debouncedQuery, activePinboardId, activeType, imageColor, imageAspect, items.length]);
+  }, [loadingMore, hasMore, similarSourceItem, debouncedQuery, activePinboardId, activeType, imageColor, imageAspect, items]);
 
   useEffect(() => {
     let active = true;
@@ -2281,9 +2294,22 @@ export function App() {
         variant === 'drawer' ? 'px-3 py-2' : 'px-2 py-2',
       ].join(' ')}
     >
-      {items.length === 0 ? (
+      {initialLoading && items.length === 0 ? (
+        <div className="space-y-2">
+          {[0, 1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="h-14 animate-pulse rounded-xl border border-slate-900/6 bg-slate-900/[0.04] dark:border-white/8 dark:bg-white/[0.05]"
+            />
+          ))}
+        </div>
+      ) : items.length === 0 ? (
         <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-4 text-center text-slate-400 dark:text-slate-500">
-          <p className="text-xs font-medium">没有匹配的剪贴板记录</p>
+          <p className="text-xs font-medium">
+            {debouncedQuery.trim() || activeType !== 'all' || activePinboardId !== null
+              ? '没有匹配的剪贴板记录'
+              : '暂无剪贴板记录'}
+          </p>
           <p className="text-[11px]">复制文本、代码、图片或文件后将自动出现在这里</p>
         </div>
       ) : (
@@ -2468,9 +2494,23 @@ export function App() {
               settings.noviceMode !== false ? 'pb-2' : 'pb-3',
             ].join(' ')}
           >
-            {items.length === 0 ? (
+            {initialLoading && items.length === 0 ? (
+              <div className="flex h-full items-center gap-3.5 overflow-hidden">
+                {[0, 1, 2, 3].map((i) => (
+                  <div
+                    key={i}
+                    style={{ width: `${settings.cardWidth || 252}px` }}
+                    className="h-full shrink-0 animate-pulse rounded-2xl border border-slate-900/6 bg-slate-900/[0.04] dark:border-white/8 dark:bg-white/[0.05]"
+                  />
+                ))}
+              </div>
+            ) : items.length === 0 ? (
               <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-center text-slate-400 dark:text-slate-500">
-                <p className="text-sm font-medium">没有匹配的剪贴板记录</p>
+                <p className="text-sm font-medium">
+                  {debouncedQuery.trim() || activeType !== 'all' || activePinboardId !== null
+                    ? '没有匹配的剪贴板记录'
+                    : '暂无剪贴板记录'}
+                </p>
                 <p className="text-xs">复制任意文本、代码、图片、链接、颜色或文件，将自动出现在这里</p>
               </div>
             ) : (
@@ -3224,7 +3264,7 @@ export function App() {
       {layoutMode === 'bottom' && (
         <div className="pointer-events-none absolute inset-x-0 top-10 flex flex-col items-center gap-2 px-6 text-center">
           <span className="rounded-full border border-slate-900/10 bg-white/60 px-3 py-1 text-[11px] font-semibold tracking-wide text-slate-600 backdrop-blur-md dark:border-white/10 dark:bg-white/8 dark:text-slate-300">
-            LikePaste v1.4.0 · 智能动作浮窗 + 临时收集箱 + 历史清理预览
+            LikePaste v{__APP_VERSION__} · 智能动作浮窗 + 临时收集箱 + 历史清理预览
           </span>
           <h1 className="text-2xl font-bold tracking-tight text-slate-800 dark:text-white">
             底部/顶部横向流 · 侧边抽屉 · 居中双栏 · 鼠标浮窗

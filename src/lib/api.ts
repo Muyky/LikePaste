@@ -19,11 +19,7 @@ import type {
   StackState,
   StorageInfo,
 } from '../types';
-import {
-  INITIAL_MOCK_ITEMS,
-  INITIAL_MOCK_PINBOARDS,
-  INITIAL_MOCK_SETTINGS,
-} from './mockData';
+import { DEFAULT_APP_SETTINGS } from './defaultSettings';
 
 export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -43,16 +39,26 @@ export function resolveImageSrc(rawPath: string, maxDim?: number): string {
   return rawPath;
 }
 
-// In-memory store used only when previewing in a standard browser
-let mockItems = [...INITIAL_MOCK_ITEMS];
-let mockPinboards = [...INITIAL_MOCK_PINBOARDS];
+// In-memory store used only when previewing in a standard browser (lazy-loaded so prod bundle excludes mockData)
+let mockLoaded = false;
+let mockItems: ClipboardItem[] = [];
+let mockPinboards: Pinboard[] = [];
 let mockPinboardOrders: Record<number, number[]> = {
   1: [101, 107],
   2: [104],
   3: [102, 106, 109],
 };
-let mockSettings: AppSettings = { ...INITIAL_MOCK_SETTINGS };
+let mockSettings: AppSettings = { ...DEFAULT_APP_SETTINGS };
 let nextPinboardId = 10;
+
+async function ensureMockLoaded(): Promise<void> {
+  if (mockLoaded) return;
+  const mod = await import('./mockData');
+  mockItems = [...mod.INITIAL_MOCK_ITEMS];
+  mockPinboards = [...mod.INITIAL_MOCK_PINBOARDS];
+  mockSettings = { ...mod.INITIAL_MOCK_SETTINGS };
+  mockLoaded = true;
+}
 
 export async function listItems(params: {
   query?: string;
@@ -62,6 +68,12 @@ export async function listItems(params: {
   imageAspect?: string;
   limit?: number;
   offset?: number;
+  cursor?: {
+    isFavorite: boolean;
+    sortOrder: number;
+    updatedAt: number;
+    id: number;
+  };
 }): Promise<ClipboardItem[]> {
   const limit = params.limit ?? 40;
   const offset = params.offset ?? 0;
@@ -75,9 +87,14 @@ export async function listItems(params: {
       imageAspect: params.imageAspect && params.imageAspect !== 'all' ? params.imageAspect : null,
       limit,
       offset,
+      cursorFavorite: params.cursor ? params.cursor.isFavorite : null,
+      cursorSortOrder: params.cursor ? params.cursor.sortOrder : null,
+      cursorUpdatedAt: params.cursor ? params.cursor.updatedAt : null,
+      cursorId: params.cursor ? params.cursor.id : null,
     });
   }
 
+  await ensureMockLoaded();
   let res = [...mockItems];
   if (params.pinboardId != null) {
     res = res.filter((it) => it.pinboardIds.includes(params.pinboardId!));
@@ -424,6 +441,7 @@ export async function getSettings(): Promise<AppSettings> {
   if (isTauriRuntime()) {
     return invoke<AppSettings>('get_settings');
   }
+  await ensureMockLoaded();
   return { ...mockSettings };
 }
 
@@ -1216,4 +1234,20 @@ export async function saveItemImageToDesktop(itemId: number): Promise<string> {
     return invoke<string>('save_item_image_to_desktop', { itemId });
   }
   return '';
+}
+
+export async function showPinContextMenu(params: {
+  cardId: number;
+  isImage: boolean;
+  isEditableMd: boolean;
+  collapsed: boolean;
+  stripEdge: string | null;
+  alwaysOnTop: boolean;
+  liveText: boolean;
+  mdRender: boolean;
+  opacity: number;
+}): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('show_pin_context_menu', params);
+  }
 }

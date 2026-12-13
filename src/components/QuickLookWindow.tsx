@@ -46,6 +46,7 @@ import {
 import { looksLikeMarkdown } from './MarkdownView';
 import { WysiwygMarkdownEditor } from './WysiwygMarkdownEditor';
 import { translate } from '../lib/i18n';
+import { useTheme } from '../hooks/useTheme';
 import { QrCodeModal } from './QrCodeModal';
 import {
   CodePreview,
@@ -444,14 +445,7 @@ export const QuickLookWindow: React.FC = () => {
     };
   }, []);
 
-  useEffect(() => {
-    const apply = (mode: ThemeMode) => {
-      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      const isDark = mode === 'dark' || (mode === 'system' && prefersDark);
-      document.documentElement.classList.toggle('dark', isDark);
-    };
-    apply(theme);
-  }, [theme]);
+  useTheme(theme);
 
   useEffect(() => {
     void getSettings().then((s) => {

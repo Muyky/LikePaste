@@ -830,12 +830,29 @@ async fn list_items(
     image_aspect: Option<String>,
     limit: Option<usize>,
     offset: Option<usize>,
+    cursor_favorite: Option<bool>,
+    cursor_sort_order: Option<i64>,
+    cursor_updated_at: Option<i64>,
+    cursor_id: Option<i64>,
 ) -> Result<Vec<ClipboardItem>, String> {
     let db = state.db.clone();
     let lim = limit.unwrap_or(50);
     let off = offset.unwrap_or(0);
+    let cursor = match (cursor_favorite, cursor_sort_order, cursor_updated_at, cursor_id) {
+        (Some(f), Some(s), Some(u), Some(id)) => Some((f, s, u, id)),
+        _ => None,
+    };
     tauri::async_runtime::spawn_blocking(move || {
-        db.list_items(query, pinboard_id, content_type, image_color, image_aspect, lim, off)
+        db.list_items(
+            query,
+            pinboard_id,
+            content_type,
+            image_color,
+            image_aspect,
+            lim,
+            off,
+            cursor,
+        )
     })
     .await
     .map_err(|e| format!("查询列表失败: {e}"))?
@@ -948,6 +965,7 @@ fn test_copy_toast(app: AppHandle, position: String) {
         expires_at: None,
         created_at: 0,
         updated_at: 0,
+        sort_order: 0,
         pinboard_ids: vec![],
     };
     show_copy_toast(&app, sample, &position);
@@ -1044,6 +1062,52 @@ fn get_settings(state: State<AppState>) -> AppSettings {
     s
 }
 
+fn build_tray_menu(app: &AppHandle, is_en: bool) -> tauri::Result<Menu<tauri::Wry>> {
+    let show_item = MenuItem::with_id(app, "show", if is_en { "Open LikePaste" } else { "打开 LikePaste" }, true, None::<&str>)?;
+    let stack_item = MenuItem::with_id(app, "stack", if is_en { "Paste Stack..." } else { "连续粘贴队列..." }, true, None::<&str>)?;
+    let scratch_item = MenuItem::with_id(app, "scratchpad", if is_en { "Scratchpad Inbox..." } else { "临时收集箱笔记..." }, true, None::<&str>)?;
+    let show_pins_item = MenuItem::with_id(app, "show_pins", if is_en { "Show Desktop Cards" } else { "显示所有桌面卡片" }, true, None::<&str>)?;
+    let hide_pins_item = MenuItem::with_id(app, "hide_pins", if is_en { "Hide Desktop Cards" } else { "收起所有桌面卡片" }, true, None::<&str>)?;
+    let settings_item = MenuItem::with_id(app, "settings", if is_en { "Preferences..." } else { "偏好设置..." }, true, None::<&str>)?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    let quit_item = MenuItem::with_id(app, "quit", if is_en { "Quit" } else { "退出" }, true, None::<&str>)?;
+    Menu::with_items(
+        app,
+        &[
+            &show_item,
+            &stack_item,
+            &scratch_item,
+            &show_pins_item,
+            &hide_pins_item,
+            &settings_item,
+            &sep,
+            &quit_item,
+        ],
+    )
+}
+
+fn apply_language_to_native_ui(app: &AppHandle, lang: &str) {
+    let is_en = lang.starts_with("en");
+    if let Some(tray) = app.tray_by_id("main-tray") {
+        if let Ok(menu) = build_tray_menu(app, is_en) {
+            let _ = tray.set_menu(Some(menu));
+        }
+    }
+    let titles: [(&str, &str, &str); 6] = [
+        ("main", "LikePaste", "LikePaste"),
+        ("settings", "LikePaste Preferences", "LikePaste 偏好设置"),
+        ("quicklook", "LikePaste Preview", "LikePaste 预览"),
+        ("newcard", "New Card", "新建卡片"),
+        ("stack", "Paste Stack", "连续粘贴队列"),
+        ("scratchpad", "Scratchpad Inbox", "临时收集箱笔记"),
+    ];
+    for (label, en_t, zh_t) in titles {
+        if let Some(win) = app.get_webview_window(label) {
+            let _ = win.set_title(if is_en { en_t } else { zh_t });
+        }
+    }
+}
+
 #[tauri::command]
 fn save_settings(
     app: AppHandle,
@@ -1076,6 +1140,9 @@ fn save_settings(
                 apply_popover_size_in_place(&app, settings.popover_width, settings.popover_height);
             }
         }
+    }
+    if prev.language != settings.language {
+        apply_language_to_native_ui(&app, &settings.language);
     }
     let _ = app.emit("settings-updated", settings);
     Ok(())
@@ -1495,6 +1562,7 @@ async fn import_backup_from_json(
     let settings = state.db.get_settings();
     state.keep_open.store(settings.keep_open, Ordering::SeqCst);
     let _ = sync_global_shortcuts(&app, &settings);
+    apply_language_to_native_ui(&app, &settings.language);
     let _ = app.emit("settings-updated", settings);
     let _ = app.emit("clipboard-cleared", ());
     Ok(res)
@@ -2552,6 +2620,133 @@ fn update_pinned_card(
 }
 
 #[tauri::command]
+fn show_pin_context_menu(
+    app: AppHandle,
+    state: State<AppState>,
+    card_id: i64,
+    is_image: bool,
+    is_editable_md: bool,
+    collapsed: bool,
+    strip_edge: Option<String>,
+    always_on_top: bool,
+    live_text: bool,
+    md_render: bool,
+    opacity: f64,
+) -> Result<(), String> {
+    let label = format!("pin_card_{card_id}");
+    let Some(win) = app.get_webview_window(&label) else {
+        return Ok(());
+    };
+    let is_en = state.db.get_settings().language.starts_with("en");
+    let item = |action: &str, text: &str| {
+        MenuItem::with_id(&app, format!("pin:{card_id}:{action}"), text, true, None::<&str>)
+    };
+
+    let mut items: Vec<MenuItem<tauri::Wry>> = Vec::new();
+    let sep1 = PredefinedMenuItem::separator(&app).map_err(|e| e.to_string())?;
+    let sep2 = PredefinedMenuItem::separator(&app).map_err(|e| e.to_string())?;
+    let sep3 = PredefinedMenuItem::separator(&app).map_err(|e| e.to_string())?;
+
+    if collapsed || strip_edge.is_some() {
+        items.push(
+            item("expand", if is_en { "Expand to Card" } else { "展开为完整卡片" })
+                .map_err(|e| e.to_string())?,
+        );
+    }
+    if !collapsed || strip_edge.is_some() {
+        items.push(
+            item("capsule", if is_en { "Collapse to Capsule" } else { "折叠为桌面胶囊" })
+                .map_err(|e| e.to_string())?,
+        );
+    }
+    if card_id > 0 && strip_edge.as_deref() != Some("left") {
+        items.push(
+            item("dock_left", if is_en { "Dock to Left Edge" } else { "贴靠屏幕左边" })
+                .map_err(|e| e.to_string())?,
+        );
+    }
+    if card_id > 0 && strip_edge.as_deref() != Some("right") {
+        items.push(
+            item("dock_right", if is_en { "Dock to Right Edge" } else { "贴靠屏幕右边" })
+                .map_err(|e| e.to_string())?,
+        );
+    }
+
+    let form_count = items.len();
+
+    if is_image {
+        let lt_label = if is_en {
+            if live_text { "Live Text (ON)" } else { "Live Text (OFF)" }
+        } else if live_text {
+            "图片选字模式（已开启）"
+        } else {
+            "图片选字模式（已关闭）"
+        };
+        items.push(item("live_text", lt_label).map_err(|e| e.to_string())?);
+        items.push(
+            item("native_size", if is_en { "Reset 1:1 Size (0)" } else { "恢复 1:1 原始像素 (0)" })
+                .map_err(|e| e.to_string())?,
+        );
+    } else if is_editable_md {
+        let md_label = if is_en {
+            if md_render { "Markdown Render (ON)" } else { "Markdown Render (OFF)" }
+        } else if md_render {
+            "Markdown 渲染（已开启）"
+        } else {
+            "Markdown 渲染（已关闭）"
+        };
+        items.push(item("md_render", md_label).map_err(|e| e.to_string())?);
+    }
+
+    items.push(item("edit", if is_en { "Edit" } else { "编辑" }).map_err(|e| e.to_string())?);
+    items.push(item("copy", if is_en { "Copy" } else { "复制" }).map_err(|e| e.to_string())?);
+    let content_end = items.len();
+
+    let top_label = if is_en {
+        if always_on_top { "Normal Layer" } else { "Always on Top" }
+    } else if always_on_top {
+        "取消置顶（普通层）"
+    } else {
+        "窗口置顶（悬浮层）"
+    };
+    items.push(item("topmost", top_label).map_err(|e| e.to_string())?);
+
+    if opacity < 0.99 {
+        items.push(
+            item(
+                "reset_opacity",
+                if is_en { "Reset 100% Opacity" } else { "恢复 100% 透明度" },
+            )
+            .map_err(|e| e.to_string())?,
+        );
+    }
+    let layer_end = items.len();
+
+    items.push(
+        item("close", if is_en { "Close Card (Esc)" } else { "关闭卡片 (Esc)" })
+            .map_err(|e| e.to_string())?,
+    );
+
+    let mut refs: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = Vec::with_capacity(items.len() + 3);
+    for (idx, it) in items.iter().enumerate() {
+        if idx == form_count && form_count > 0 {
+            refs.push(&sep1);
+        }
+        if idx == content_end {
+            refs.push(&sep2);
+        }
+        if idx == layer_end {
+            refs.push(&sep3);
+        }
+        refs.push(it);
+    }
+
+    let menu = Menu::with_items(&app, &refs).map_err(|e| e.to_string())?;
+    win.popup_menu(&menu).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
 fn close_pinned_card(app: AppHandle, state: State<AppState>, card_id: i64) -> Result<(), String> {
     let _ = state.db.delete_pinned_card(card_id);
     if let Ok(mut anchors) = CAPSULE_PREVIEW_ANCHORS.lock() {
@@ -3359,7 +3554,7 @@ fn stack_push_dragging_item(
         }
     } else if let Some(txt) = fallback_text.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
         // Fallback if dragged text came from external app or without dragging_item
-        if let Ok(items) = state.db.list_items(Some(txt.clone()), None, None, None, None, 5, 0) {
+        if let Ok(items) = state.db.list_items(Some(txt.clone()), None, None, None, None, 5, 0, None) {
             if let Some(found) = items.into_iter().find(|it| it.text_content == txt) {
                 if let Ok(mut guard) = state.stack_items.lock() {
                     if !guard.iter().any(|it| it.id == found.id) {
@@ -3780,6 +3975,14 @@ pub fn run() {
                     .unwrap(),
             }
         })
+        .on_menu_event(|app, event| {
+            let id_str = event.id().as_ref();
+            if let Some(rest) = id_str.strip_prefix("pin:") {
+                if let Some((cid_str, action)) = rest.split_once(':') {
+                    let _ = app.emit_to(&format!("pin_card_{cid_str}"), "pin-menu-action", action);
+                }
+            }
+        })
         .setup(|app| {
             let app_data = app
                 .path()
@@ -3966,29 +4169,9 @@ pub fn run() {
 
             // Windows System Tray right-click menu
             let is_en = initial_settings.language.starts_with("en");
-            let show_item = MenuItem::with_id(app, "show", if is_en { "Open LikePaste" } else { "打开 LikePaste" }, true, None::<&str>)?;
-            let stack_item = MenuItem::with_id(app, "stack", if is_en { "Paste Stack..." } else { "连续粘贴队列..." }, true, None::<&str>)?;
-            let scratch_item = MenuItem::with_id(app, "scratchpad", if is_en { "Scratchpad Inbox..." } else { "临时收集箱笔记..." }, true, None::<&str>)?;
-            let show_pins_item = MenuItem::with_id(app, "show_pins", if is_en { "Show Desktop Cards" } else { "显示所有桌面卡片" }, true, None::<&str>)?;
-            let hide_pins_item = MenuItem::with_id(app, "hide_pins", if is_en { "Hide Desktop Cards" } else { "收起所有桌面卡片" }, true, None::<&str>)?;
-            let settings_item = MenuItem::with_id(app, "settings", if is_en { "Preferences..." } else { "偏好设置..." }, true, None::<&str>)?;
-            let sep = PredefinedMenuItem::separator(app)?;
-            let quit_item = MenuItem::with_id(app, "quit", if is_en { "Quit" } else { "退出" }, true, None::<&str>)?;
-            let menu = Menu::with_items(
-                app,
-                &[
-                    &show_item,
-                    &stack_item,
-                    &scratch_item,
-                    &show_pins_item,
-                    &hide_pins_item,
-                    &settings_item,
-                    &sep,
-                    &quit_item,
-                ],
-            )?;
+            let menu = build_tray_menu(app.handle(), is_en)?;
 
-            let mut tray_builder = TrayIconBuilder::new()
+            let mut tray_builder = TrayIconBuilder::with_id("main-tray")
                 .menu(&menu)
                 .tooltip(format!("LikePaste v{}", env!("CARGO_PKG_VERSION")))
                 .on_menu_event(|app, event| match event.id.as_ref() {
@@ -4185,6 +4368,7 @@ pub fn run() {
             dock_pinned_card_strip,
             undock_pinned_card,
             peek_pinned_strip,
+            show_pin_context_menu,
             is_ctrl_pressed,
             set_capsule_preview_mode,
             start_ctrl_pin_drag,
