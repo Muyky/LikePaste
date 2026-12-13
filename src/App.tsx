@@ -1476,17 +1476,20 @@ export function App() {
         return;
       }
 
-      const activeEl = document.activeElement;
-      const inTextarea = activeEl instanceof HTMLTextAreaElement;
+      const activeEl = document.activeElement as HTMLElement | null;
+      const inContentEditable = Boolean(
+        activeEl?.isContentEditable || activeEl?.closest('[contenteditable="true"]')
+      );
+      const inTextarea = activeEl instanceof HTMLTextAreaElement || inContentEditable;
       const inInput = activeEl instanceof HTMLInputElement || inTextarea;
 
       if (inTextarea) {
         if (e.key === 'Escape') {
           e.preventDefault();
-          activeEl.blur();
+          activeEl?.blur();
         } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && items[selectedIndex]) {
           e.preventDefault();
-          activeEl.blur();
+          activeEl?.blur();
           void handlePaste(items[selectedIndex], e.shiftKey);
         }
         return;

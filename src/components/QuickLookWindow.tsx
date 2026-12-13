@@ -511,7 +511,10 @@ export const QuickLookWindow: React.FC = () => {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const activeEl = document.activeElement as HTMLElement | null;
-      const inTextarea = activeEl?.tagName === 'TEXTAREA' || activeEl?.tagName === 'INPUT';
+      const inEditable =
+        activeEl?.tagName === 'TEXTAREA' ||
+        activeEl?.tagName === 'INPUT' ||
+        Boolean(activeEl?.isContentEditable || activeEl?.closest('[contenteditable="true"]'));
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && item && isEditableText) {
         e.preventDefault();
@@ -548,7 +551,7 @@ export const QuickLookWindow: React.FC = () => {
         (e.ctrlKey || e.metaKey) &&
         e.key.toLowerCase() === 'c' &&
         item?.contentType === 'image' &&
-        !inTextarea
+        !inEditable
       ) {
         const sel = window.getSelection();
         if (!sel || sel.isCollapsed) {
@@ -567,7 +570,7 @@ export const QuickLookWindow: React.FC = () => {
         return;
       }
 
-      if (inTextarea) {
+      if (inEditable) {
         if (e.key === 'Escape') {
           e.preventDefault();
           exitTextEditMode();

@@ -57,10 +57,10 @@ const TOAST_LOGICAL_WIDTH: f64 = 240.0;
 const TOAST_LOGICAL_HEIGHT: f64 = 38.0;
 const CTRL_GHOST_LOGICAL_WIDTH: f64 = 240.0;
 const CTRL_GHOST_LOGICAL_HEIGHT: f64 = 44.0;
-const STRIP_RETRACTED_W: f64 = 8.0;
-const STRIP_RETRACTED_H: f64 = 60.0;
-const STRIP_PEEK_W: f64 = 176.0;
-const STRIP_PEEK_H: f64 = 32.0;
+const STRIP_RETRACTED_W: f64 = 18.0;
+const STRIP_RETRACTED_H: f64 = 72.0;
+const STRIP_PEEK_W: f64 = 204.0;
+const STRIP_PEEK_H: f64 = 56.0;
 const SMART_ACTION_LOGICAL_WIDTH: f64 = 360.0;
 const SMART_ACTION_LOGICAL_HEIGHT: f64 = 88.0;
 const IMAGE_QA_LOGICAL_WIDTH: f64 = 280.0;
@@ -3226,13 +3226,17 @@ fn peek_pinned_strip(
         ((STRIP_RETRACTED_W * sf).round() as i32, (STRIP_RETRACTED_H * sf).round() as i32)
     };
     let x = if edge == "left" {
-        work.x + if peeking { 6 } else { 0 }
+        work.x
     } else {
-        work.x + work.width - w - if peeking { 6 } else { 0 }
+        work.x + work.width - w
     };
-    let y = card
-        .y
-        .clamp(work.y + 12, (work.y + work.height - h - 12).max(work.y + 12));
+    let retracted_h = (STRIP_RETRACTED_H * sf).round() as i32;
+    let target_y = if peeking {
+        card.y + (retracted_h - h) / 2
+    } else {
+        card.y
+    };
+    let y = target_y.clamp(work.y + 8, (work.y + work.height - h - 8).max(work.y + 8));
     #[cfg(target_os = "windows")]
     if let Ok(hwnd) = win.hwnd() {
         platform::set_window_bounds_fast(hwnd.0 as isize, x, y, w, h);

@@ -332,6 +332,18 @@ export const PinImageWindow: React.FC = () => {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (renamingCapsule || editingNote) return;
+      const activeEl = document.activeElement as HTMLElement | null;
+      const inEditable =
+        activeEl?.tagName === 'TEXTAREA' ||
+        activeEl?.tagName === 'INPUT' ||
+        Boolean(activeEl?.isContentEditable || activeEl?.closest('[contenteditable="true"]'));
+      if (inEditable) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          activeEl?.blur();
+        }
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
         if (liveTextEnabled) {
@@ -555,7 +567,7 @@ export const PinImageWindow: React.FC = () => {
       if (cardId > 0) {
         void peekPinnedStrip(cardId, false).catch(() => {});
       }
-    }, 320);
+    }, 460);
   };
 
   const toggleAlwaysOnTop = () => {
@@ -937,6 +949,7 @@ export const PinImageWindow: React.FC = () => {
       return (
         <div
           onMouseEnter={handleStripMouseEnter}
+          onMouseMove={handleStripMouseEnter}
           onMouseDown={(e) =>
             startDrag(e, true, (altHeld) => undockToForm(altHeld ? 'card' : 'capsule'))
           }
@@ -944,32 +957,46 @@ export const PinImageWindow: React.FC = () => {
           onContextMenu={handleContextMenu}
           title={`${getCapsuleFallbackLabel(card, item)} · 拖离取消贴边 · 双击展开`}
           className={[
-            'flex h-screen w-screen cursor-grab items-center justify-center border bg-zinc-900/72 backdrop-blur-xl transition-all hover:bg-zinc-900/92 active:cursor-grabbing',
-            stripEdge === 'left'
-              ? 'rounded-r-lg border-l-0 border-white/18'
-              : 'rounded-l-lg border-r-0 border-white/18',
+            'flex h-screen w-screen cursor-grab items-center bg-transparent active:cursor-grabbing',
+            stripEdge === 'left' ? 'justify-start' : 'justify-end',
           ].join(' ')}
         >
-          <span
-            style={{ backgroundColor: contentDotColor }}
-            className="h-7 w-[3px] rounded-full shadow-xs"
-          />
+          <div
+            className={[
+              'flex h-[52px] w-[7px] items-center justify-center border bg-zinc-900/75 backdrop-blur-xl transition-all hover:w-[9px] hover:bg-zinc-900/92',
+              stripEdge === 'left'
+                ? 'rounded-r-lg border-l-0 border-white/20'
+                : 'rounded-l-lg border-r-0 border-white/20',
+            ].join(' ')}
+          >
+            <span
+              style={{ backgroundColor: contentDotColor }}
+              className="h-7 w-[3px] rounded-full shadow-xs"
+            />
+          </div>
         </div>
       );
     }
 
     return (
       <div
-        style={{ opacity }}
         onMouseEnter={handleStripMouseEnter}
+        onMouseMove={handleStripMouseEnter}
         onMouseLeave={handleStripMouseLeave}
-        onMouseDown={(e) =>
-          startDrag(e, true, (altHeld) => undockToForm(altHeld ? 'card' : 'capsule'))
-        }
-        onDoubleClick={() => void undockToForm('card')}
-        onContextMenu={handleContextMenu}
-        className={`flex h-screen w-screen cursor-grab items-center justify-between gap-1.5 rounded-full border px-2.5 text-[11px] font-medium shadow-lg backdrop-blur-2xl select-none active:cursor-grabbing ${activeTheme.light} ${activeTheme.dark}`}
+        className={[
+          'flex h-screen w-screen items-center bg-transparent',
+          stripEdge === 'left' ? 'pl-1.5 pr-1' : 'pr-1.5 pl-1',
+        ].join(' ')}
       >
+        <div
+          style={{ opacity }}
+          onMouseDown={(e) =>
+            startDrag(e, true, (altHeld) => undockToForm(altHeld ? 'card' : 'capsule'))
+          }
+          onDoubleClick={() => void undockToForm('card')}
+          onContextMenu={handleContextMenu}
+          className={`flex h-[38px] w-full cursor-grab items-center justify-between gap-1.5 rounded-full border px-2.5 text-[11px] font-medium shadow-lg backdrop-blur-2xl select-none active:cursor-grabbing ${activeTheme.light} ${activeTheme.dark}`}
+        >
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <span
             style={{ backgroundColor: contentDotColor }}
@@ -995,6 +1022,7 @@ export const PinImageWindow: React.FC = () => {
           >
             <X className="h-2.5 w-2.5" />
           </button>
+        </div>
         </div>
       </div>
     );
