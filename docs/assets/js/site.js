@@ -693,7 +693,7 @@
   /* ---------- 1b. Hero 4-in-1 Cinema Stage ---------- */
   var cinemaDemos = {
     layouts: {
-      src: 'assets/media/demo-layouts.mp4',
+      src: 'assets/media/demo-layouts.mp4?v=2',
       poster: 'assets/media/demo-layouts-poster.jpg',
       titleEn: '6 Panel Layouts Switching (Ctrl+L)',
       titleZh: '6 种面板布局一键切换 (Ctrl+L)'

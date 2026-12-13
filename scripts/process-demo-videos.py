@@ -36,6 +36,7 @@ class VideoSpec:
     base_rgb: tuple[int, int, int]
     glow1_rgb: tuple[int, int, int]
     glow2_rgb: tuple[int, int, int]
+    segments: tuple[tuple[int, int, int], ...] | None = None
 
 
 SPECS: list[VideoSpec] = [
@@ -48,6 +49,15 @@ SPECS: list[VideoSpec] = [
         base_rgb=(15, 23, 42),      # #0f172a
         glow1_rgb=(29, 78, 216),    # #1d4ed8
         glow2_rgb=(79, 70, 229),    # #4f46e5
+        segments=(
+            (24, 64, 0),    # Desktop intro + initial Bottom Bar
+            (76, 80, 16),   # Clean Top Bar (skip blank gray f=65..75)
+            (113, 119, 16), # Clean Right Drawer (skip clipped ghost f=81..112)
+            (120, 146, 0),  # Clean Left Drawer
+            (161, 177, 6),  # Clean Center Spotlight (skip half-ghost f=147..160)
+            (186, 207, 0),  # Clean Cursor Popover (skip blank gray f=178..185)
+            (209, 318, 0),  # Clean final Bottom Bar + colorful cards
+        ),
     ),
     VideoSpec(
         src_name="t2.mp4",
@@ -244,27 +254,71 @@ def process_one(spec: VideoSpec, root: str, ffmpeg_exe: str) -> None:
     )
     assert proc.stdin is not None
 
-    cap.set(cv2.CAP_PROP_POS_FRAMES, start_f)
     written = 0
     poster_saved = False
 
-    for f_idx in range(start_f, end_f + 1):
-        ret, frame_bgr = cap.read()
-        if not ret:
-            break
-        frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-        resized = cv2.resize(frame_rgb, (w, h), interpolation=cv2.INTER_AREA)
+    if spec.segments:
+        needed: set[int] = set()
+        for s_f, e_f, _ in spec.segments:
+            needed.update(range(s_f, min(total_frames - 1, e_f) + 1))
+        cache: dict[int, np.ndarray] = {}
+        min_f, max_f = min(needed), max(needed)
+        cap.set(cv2.CAP_PROP_POS_FRAMES, min_f)
+        for f_idx in range(min_f, max_f + 1):
+            ret, frame_bgr = cap.read()
+            if not ret:
+                break
+            if f_idx in needed:
+                rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+                cache[f_idx] = cv2.resize(rgb, (w, h), interpolation=cv2.INTER_AREA)
 
-        fade = min(1.0, (written + 1) / float(FADE_IN_FRAMES))
-        out_frame = composite_frame(
-            bg_with_shadow, inner_alpha, rim_alpha, resized, x, y, w, h, fade
-        )
-        proc.stdin.write(out_frame.tobytes())
-        written += 1
+        seq: list[tuple[np.ndarray, int]] = []
+        crossfade_n = 5
+        for seg_idx, (s_f, e_f, hold_n) in enumerate(spec.segments):
+            s_clamped = max(min_f, s_f)
+            e_clamped = min(max_f, e_f)
+            if seg_idx > 0 and seq:
+                prev_rgb = seq[-1][0].astype(np.float32)
+                next_rgb = cache[s_clamped].astype(np.float32)
+                for cf in range(1, crossfade_n + 1):
+                    t = cf / float(crossfade_n + 1)
+                    alpha = 0.5 * (1.0 - float(np.cos(np.pi * t)))
+                    blended = np.clip(prev_rgb * (1.0 - alpha) + next_rgb * alpha, 0, 255).astype(np.uint8)
+                    seq.append((blended, -1))
+            for f_idx in range(s_clamped, e_clamped + 1):
+                seq.append((cache[f_idx], f_idx))
+            for _ in range(hold_n):
+                seq.append((cache[e_clamped], e_clamped))
 
-        if not poster_saved and f_idx >= poster_f:
-            Image.fromarray(out_frame).save(out_poster, quality=88, optimize=True)
-            poster_saved = True
+        for resized, src_idx in seq:
+            fade = min(1.0, (written + 1) / float(FADE_IN_FRAMES))
+            out_frame = composite_frame(
+                bg_with_shadow, inner_alpha, rim_alpha, resized, x, y, w, h, fade
+            )
+            proc.stdin.write(out_frame.tobytes())
+            written += 1
+            if not poster_saved and src_idx >= poster_f:
+                Image.fromarray(out_frame).save(out_poster, quality=88, optimize=True)
+                poster_saved = True
+    else:
+        cap.set(cv2.CAP_PROP_POS_FRAMES, start_f)
+        for f_idx in range(start_f, end_f + 1):
+            ret, frame_bgr = cap.read()
+            if not ret:
+                break
+            frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+            resized = cv2.resize(frame_rgb, (w, h), interpolation=cv2.INTER_AREA)
+
+            fade = min(1.0, (written + 1) / float(FADE_IN_FRAMES))
+            out_frame = composite_frame(
+                bg_with_shadow, inner_alpha, rim_alpha, resized, x, y, w, h, fade
+            )
+            proc.stdin.write(out_frame.tobytes())
+            written += 1
+
+            if not poster_saved and f_idx >= poster_f:
+                Image.fromarray(out_frame).save(out_poster, quality=88, optimize=True)
+                poster_saved = True
 
     cap.release()
     proc.stdin.close()
