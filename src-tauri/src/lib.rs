@@ -27,6 +27,9 @@ use crate::win32_helper::platform;
 
 static TOAST_SEQ: AtomicU64 = AtomicU64::new(0);
 static CTRL_PIN_DRAG_ACTIVE: AtomicBool = AtomicBool::new(false);
+static CAPSULE_PREVIEW_ANCHORS: once_cell::sync::Lazy<
+    Mutex<std::collections::HashMap<i64, (i32, i32)>>,
+> = once_cell::sync::Lazy::new(|| Mutex::new(std::collections::HashMap::new()));
 
 const TOAST_LOGICAL_WIDTH: f64 = 240.0;
 const TOAST_LOGICAL_HEIGHT: f64 = 38.0;
@@ -2033,6 +2036,11 @@ fn spawn_pinned_card_window(
     ));
     win.on_window_event(move |event| match event {
         tauri::WindowEvent::Moved(pos) => {
+            if let Ok(anchors) = CAPSULE_PREVIEW_ANCHORS.lock() {
+                if anchors.contains_key(&card_id) {
+                    return;
+                }
+            }
             move_state.0.store(pos.x, std::sync::atomic::Ordering::Relaxed);
             move_state.1.store(pos.y, std::sync::atomic::Ordering::Relaxed);
             let seq = move_state
@@ -2045,6 +2053,11 @@ fn spawn_pinned_card_window(
                 std::thread::sleep(std::time::Duration::from_millis(160));
                 if state_clone.2.load(std::sync::atomic::Ordering::SeqCst) != seq {
                     return;
+                }
+                if let Ok(anchors) = CAPSULE_PREVIEW_ANCHORS.lock() {
+                    if anchors.contains_key(&card_id) {
+                        return;
+                    }
                 }
                 let final_x = state_clone.0.load(std::sync::atomic::Ordering::Relaxed);
                 let final_y = state_clone.1.load(std::sync::atomic::Ordering::Relaxed);
@@ -2059,14 +2072,33 @@ fn spawn_pinned_card_window(
             });
         }
         tauri::WindowEvent::Resized(sz) => {
-            if sz.width >= 120 && sz.height >= 80 {
-                if let Ok(Some(cur)) = db_evt.get_pinned_card(card_id) {
-                    if cur.form == "card" {
+            if let Ok(anchors) = CAPSULE_PREVIEW_ANCHORS.lock() {
+                if anchors.contains_key(&card_id) {
+                    return;
+                }
+            }
+            if let Ok(Some(cur)) = db_evt.get_pinned_card(card_id) {
+                if cur.form == "card" && sz.width >= 120 && sz.height >= 80 {
+                    let _ = db_evt.update_pinned_card(
+                        card_id,
+                        models::PinnedCardPatch {
+                            w: Some(sz.width as i32),
+                            h: Some(sz.height as i32),
+                            ..Default::default()
+                        },
+                    );
+                } else if cur.form == "capsule" {
+                    let sf = platform::get_cursor_monitor_work_area()
+                        .map(|w| w.scale_factor.max(1.0))
+                        .unwrap_or(1.0);
+                    let lw = ((sz.width as f64) / sf).round() as i32;
+                    let lh = ((sz.height as f64) / sf).round() as i32;
+                    if (140..=420).contains(&lw) && (28..=68).contains(&lh) {
                         let _ = db_evt.update_pinned_card(
                             card_id,
                             models::PinnedCardPatch {
-                                w: Some(sz.width as i32),
-                                h: Some(sz.height as i32),
+                                capsule_w: Some(lw),
+                                capsule_h: Some(lh),
                                 ..Default::default()
                             },
                         );
@@ -2110,6 +2142,7 @@ fn open_pin_card_internal(
     item_id: i64,
     start_as_capsule: bool,
     at_pos: Option<(i32, i32)>,
+    floating_size: Option<(f64, f64)>,
 ) -> Result<models::PinnedCard, String> {
     let count = db.count_pinned_cards()?;
     if count >= MAX_PINNED_CARDS {
@@ -2121,6 +2154,7 @@ fn open_pin_card_internal(
     let item = db
         .get_item_by_id(item_id)?
         .ok_or_else(|| "未找到该记录".to_string())?;
+    let settings = db.get_settings();
 
     let work_opt = platform::get_cursor_monitor_work_area();
     let scale = work_opt
@@ -2146,22 +2180,57 @@ fn open_pin_card_internal(
                 (w as f64, h as f64)
             });
         let ratio = (img_w / img_h.max(1.0)).clamp(0.25, 4.0);
-        let (max_log_w, max_log_h) = if let Some(ref work) = work_opt {
-            let lw = (work.width as f64) / scale;
-            let lh = (work.height as f64) / scale;
-            ((lw * 0.62).min(760.0).max(260.0), (lh * 0.68).min(620.0).max(180.0))
+        let (work_lw, work_lh) = if let Some(ref work) = work_opt {
+            ((work.width as f64) / scale, (work.height as f64) / scale)
         } else {
-            (680.0, 560.0)
+            (1280.0, 800.0)
         };
-        let mut lw = (img_w / scale).clamp(180.0, max_log_w);
-        let mut lh = lw / ratio;
-        if lh > max_log_h {
-            lh = max_log_h;
-            lw = (lh * ratio).clamp(160.0, max_log_w);
-        } else if lh < 100.0 {
-            lh = 100.0;
-            lw = (lh * ratio).clamp(160.0, max_log_w);
-        }
+        let (max_log_w, max_log_h) = (
+            (work_lw * 0.62).min(760.0).max(260.0),
+            (work_lh * 0.68).min(620.0).max(180.0),
+        );
+
+        let (lw, lh) = match settings.pin_image_size_mode.as_str() {
+            "match-floating" => {
+                if let Some((fw, fh)) = floating_size {
+                    (fw.clamp(140.0, max_log_w), fh.clamp(96.0, max_log_h))
+                } else {
+                    compute_single_image_qa_card_size(img_w.round() as u32, img_h.round() as u32)
+                }
+            }
+            "scale" => {
+                let pct = (settings.pin_image_scale_percent.clamp(25, 200) as f64) / 100.0;
+                let screen_max_w = (work_lw * 0.92).max(260.0);
+                let screen_max_h = (work_lh * 0.92).max(180.0);
+                let mut w = ((img_w / scale) * pct).max(140.0);
+                let mut h = w / ratio;
+                if w > screen_max_w {
+                    w = screen_max_w;
+                    h = w / ratio;
+                }
+                if h > screen_max_h {
+                    h = screen_max_h;
+                    w = (h * ratio).max(140.0);
+                }
+                if h < 90.0 {
+                    h = 90.0;
+                    w = (h * ratio).clamp(140.0, screen_max_w);
+                }
+                (w, h)
+            }
+            _ => {
+                let mut lw = (img_w / scale).clamp(180.0, max_log_w);
+                let mut lh = lw / ratio;
+                if lh > max_log_h {
+                    lh = max_log_h;
+                    lw = (lh * ratio).clamp(160.0, max_log_w);
+                } else if lh < 100.0 {
+                    lh = 100.0;
+                    lw = (lh * ratio).clamp(160.0, max_log_w);
+                }
+                (lw, lh)
+            }
+        };
         (lw, lh, ratio, Some((img_w.round() as u32, img_h.round() as u32)))
     } else {
         let (lw, lh) = match item.content_type {
@@ -2227,6 +2296,7 @@ fn open_pin_card_internal(
 
     let form = if start_as_capsule { "capsule" } else { "card" };
     let default_title = item.alias.clone().filter(|s| !s.trim().is_empty());
+    let default_cap_w = settings.capsule_default_width.clamp(152, 380) as i32;
     let card = db.create_pinned_card(
         Some(item.id),
         item.content_type.as_str(),
@@ -2234,6 +2304,7 @@ fn open_pin_card_internal(
         y,
         pw,
         ph,
+        default_cap_w,
         form,
         default_title,
         "default",
@@ -2253,7 +2324,7 @@ async fn open_pin_card(
     at_y: Option<i32>,
 ) -> Result<models::PinnedCard, String> {
     let at_pos = at_x.zip(at_y);
-    open_pin_card_internal(&app, state.db.clone(), item_id, start_collapsed.unwrap_or(false), at_pos)
+    open_pin_card_internal(&app, state.db.clone(), item_id, start_collapsed.unwrap_or(false), at_pos, None)
 }
 
 #[tauri::command]
@@ -2262,8 +2333,18 @@ async fn open_pin_image_window(
     state: State<'_, AppState>,
     item_id: i64,
     start_collapsed: Option<bool>,
+    floating_w: Option<f64>,
+    floating_h: Option<f64>,
 ) -> Result<(), String> {
-    let _ = open_pin_card(app, state, item_id, start_collapsed, None, None).await?;
+    let floating_size = floating_w.zip(floating_h);
+    let _ = open_pin_card_internal(
+        &app,
+        state.db.clone(),
+        item_id,
+        start_collapsed.unwrap_or(false),
+        None,
+        floating_size,
+    )?;
     Ok(())
 }
 
@@ -2377,7 +2458,7 @@ fn start_ctrl_pin_drag(app: AppHandle, state: State<AppState>, item_id: i64) -> 
                     let _ = app_bg.emit("ctrl-pin-drag-ended", serde_json::json!({ "status": "cancelled" }));
                     break;
                 }
-                match open_pin_card_internal(&app_bg, db_bg.clone(), item_id, false, Some((cx, cy))) {
+                match open_pin_card_internal(&app_bg, db_bg.clone(), item_id, false, Some((cx, cy)), None) {
                     Ok(card) => {
                         let _ = app_bg.emit("ctrl-pin-drag-ended", serde_json::json!({ "status": "pinned", "cardId": card.id }));
                     }
@@ -2782,6 +2863,77 @@ fn peek_pinned_strip(
         platform::set_window_bounds_fast(hwnd.0 as isize, x, y, w, h);
     }
     Ok(())
+}
+
+#[tauri::command]
+fn is_ctrl_pressed() -> bool {
+    platform::is_vk_pressed(0x11)
+}
+
+#[tauri::command]
+fn set_capsule_preview_mode(
+    app: AppHandle,
+    state: State<AppState>,
+    card_id: i64,
+    open: bool,
+    preview_w: f64,
+    preview_h: f64,
+) -> Result<String, String> {
+    let label = format!("pin_card_{card_id}");
+    let Some(win) = app.get_webview_window(&label) else {
+        if !open {
+            if let Ok(mut anchors) = CAPSULE_PREVIEW_ANCHORS.lock() {
+                anchors.remove(&card_id);
+            }
+        }
+        return Ok("closed".to_string());
+    };
+    let Some(card) = state.db.get_pinned_card(card_id)? else {
+        return Ok("closed".to_string());
+    };
+    let work = platform::get_cursor_monitor_work_area().ok_or("无法获取屏幕区域")?;
+    let sf = work.scale_factor.max(1.0);
+    let cap_w = (card.capsule_w.clamp(152, 380) as f64).max(152.0);
+    let cap_h = (card.capsule_h.clamp(32, 56) as f64).max(32.0);
+
+    if open {
+        let cur_pos = win.outer_position().ok();
+        let (orig_x, orig_y) = {
+            let mut anchors = CAPSULE_PREVIEW_ANCHORS.lock().map_err(|e| e.to_string())?;
+            *anchors.entry(card_id).or_insert_with(|| {
+                cur_pos.map(|p| (p.x, p.y)).unwrap_or((card.x, card.y))
+            })
+        };
+        let total_w = ((cap_w.max(preview_w)) * sf).round() as i32;
+        let total_h = ((cap_h + 8.0 + preview_h) * sf).round() as i32;
+        let target_x = orig_x.clamp(work.x + 8, (work.x + work.width - total_w - 8).max(work.x + 8));
+        let (target_y, placement) = if orig_y + total_h <= work.y + work.height - 8 {
+            (orig_y, "below")
+        } else {
+            let above_y = (orig_y - ((preview_h + 8.0) * sf).round() as i32).max(work.y + 8);
+            (above_y, "above")
+        };
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = win.hwnd() {
+            platform::set_window_bounds_fast(hwnd.0 as isize, target_x, target_y, total_w, total_h);
+        }
+        Ok(placement.to_string())
+    } else {
+        let orig_opt = CAPSULE_PREVIEW_ANCHORS
+            .lock()
+            .ok()
+            .and_then(|mut anchors| anchors.remove(&card_id));
+        let (orig_x, orig_y) = orig_opt
+            .or_else(|| win.outer_position().ok().map(|p| (p.x, p.y)))
+            .unwrap_or((card.x, card.y));
+        let cap_pw = (cap_w * sf).round() as i32;
+        let cap_ph = (cap_h * sf).round() as i32;
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = win.hwnd() {
+            platform::set_window_bounds_fast(hwnd.0 as isize, orig_x, orig_y, cap_pw, cap_ph);
+        }
+        Ok("closed".to_string())
+    }
 }
 
 #[tauri::command]
@@ -4010,6 +4162,8 @@ pub fn run() {
             dock_pinned_card_strip,
             undock_pinned_card,
             peek_pinned_strip,
+            is_ctrl_pressed,
+            set_capsule_preview_mode,
             start_ctrl_pin_drag,
             show_all_pinned_cards,
             hide_all_pinned_cards,

@@ -11,6 +11,8 @@ export type CopyToastPosition =
   | 'bottom-center'
   | 'bottom-right'
   | 'near-cursor';
+export type PinImageSizeMode = 'adaptive' | 'scale' | 'match-floating';
+
 export type LayoutMode =
   | 'bottom'
   | 'top'
@@ -271,6 +273,10 @@ export interface AppSettings {
   imageQuickAccessPosition: CopyToastPosition;
   imageQuickAccessDurationMs: number;
   imageSaveDir: string;
+  pinImageSizeMode: PinImageSizeMode;
+  pinImageScalePercent: number;
+  capsuleDefaultWidth: number;
+  markdownPreviewEnabled: boolean;
   noviceMode: boolean;
   ocrEnabled: boolean;
   sensitiveProtectEnabled: boolean;

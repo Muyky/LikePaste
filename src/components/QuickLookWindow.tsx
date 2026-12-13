@@ -43,7 +43,8 @@ import {
   parseOcrLayout,
   setCachedOcrLayout,
 } from './LiveTextImage';
-import { looksLikeMarkdown, MarkdownView } from './MarkdownView';
+import { looksLikeMarkdown } from './MarkdownView';
+import { WysiwygMarkdownEditor } from './WysiwygMarkdownEditor';
 import { translate } from '../lib/i18n';
 import { QrCodeModal } from './QrCodeModal';
 import {
@@ -146,6 +147,8 @@ export const QuickLookWindow: React.FC = () => {
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const [language, setLanguage] = useState<'zh-CN' | 'en-US'>('zh-CN');
   const [noviceMode, setNoviceMode] = useState<boolean>(true);
+  const [markdownPreviewEnabled, setMarkdownPreviewEnabled] = useState<boolean>(true);
+  const [headerHovered, setHeaderHovered] = useState<boolean>(false);
   const [mdMode, setMdMode] = useState(false);
   const [textEditMode, setTextEditMode] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
@@ -249,10 +252,17 @@ export const QuickLookWindow: React.FC = () => {
       setImageEditMode(false);
     }
     setMdMode(
-      (item.contentType === 'text' || item.contentType === 'code') &&
+      markdownPreviewEnabled &&
+        (item.contentType === 'text' || item.contentType === 'code') &&
         looksLikeMarkdown(item.textContent)
     );
-  }, [item?.id, flushSave]);
+  }, [item?.id, flushSave, markdownPreviewEnabled]);
+
+  useEffect(() => {
+    if (!markdownPreviewEnabled && mdMode) {
+      setMdMode(false);
+    }
+  }, [markdownPreviewEnabled, mdMode]);
 
   // Drag-resize handler for the side text extraction drawer
   const handleExtractResizeStart = useCallback(
@@ -448,6 +458,7 @@ export const QuickLookWindow: React.FC = () => {
       setTheme(s.theme);
       setLanguage(s.language === 'en-US' ? 'en-US' : 'zh-CN');
       setNoviceMode(s.noviceMode !== false);
+      setMarkdownPreviewEnabled(s.markdownPreviewEnabled !== false);
     });
     void getQuickLookItem().then(setItem);
 
@@ -482,6 +493,7 @@ export const QuickLookWindow: React.FC = () => {
     void listen<AppSettings>('settings-updated', (e) => {
       setTheme(e.payload.theme);
       setNoviceMode(e.payload.noviceMode !== false);
+      setMarkdownPreviewEnabled(e.payload.markdownPreviewEnabled !== false);
     }).then((fn) => {
       unSettings = fn;
     });
@@ -623,9 +635,11 @@ export const QuickLookWindow: React.FC = () => {
   return (
     <div className="h-screen w-screen bg-transparent p-2">
       <div className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white shadow-[0_12px_30px_-8px_rgba(15,23,42,0.22),0_2px_8px_-2px_rgba(15,23,42,0.08)] dark:border-white/14 dark:bg-zinc-900 dark:shadow-[0_16px_36px_-8px_rgba(0,0,0,0.6)]">
-      {/* Compact Unified Top Bar (all actions consolidated here — no bottom footer!) */}
+      {/* Compact Unified Top Bar (actions hidden by default, revealed on header hover) */}
       <div
         data-tauri-drag-region
+        onMouseEnter={() => setHeaderHovered(true)}
+        onMouseLeave={() => setHeaderHovered(false)}
         className="flex h-11 shrink-0 cursor-move items-center justify-between gap-2 border-b border-slate-900/8 px-3 dark:border-white/10"
       >
         <div className="pointer-events-none flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
@@ -710,7 +724,14 @@ export const QuickLookWindow: React.FC = () => {
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div
+          className={[
+            'flex shrink-0 items-center gap-1 transition-opacity duration-150',
+            headerHovered || imageEditMode || findOpen || extractOpen || editingTitle
+              ? 'pointer-events-auto opacity-100'
+              : 'pointer-events-none opacity-0',
+          ].join(' ')}
+        >
           {/* Prev / Next Navigation Pill */}
           <div className="flex items-center gap-0.5 rounded-lg bg-slate-900/5 p-0.5 dark:bg-white/8">
             <button
@@ -779,10 +800,10 @@ export const QuickLookWindow: React.FC = () => {
               </button>
             </>
           )}
-          {(item.contentType === 'text' || item.contentType === 'code') && (
+          {markdownPreviewEnabled && (item.contentType === 'text' || item.contentType === 'code') && (
             <button
               type="button"
-              title={mdMode ? '切换回默认视图' : 'Markdown / LaTeX 公式渲染'}
+              title={mdMode ? '切换回默认视图' : 'Markdown 所见即所得预览与编辑'}
               onClick={() => {
                 setTextEditMode(false);
                 setMdMode((v) => !v);
@@ -1057,10 +1078,16 @@ export const QuickLookWindow: React.FC = () => {
               onCopiedText={(txt) => flashQuickToast(`已复制 ${txt.length} 字`)}
             />
           </div>
-        ) : mdMode ? (
-          <div className="min-h-full rounded-xl bg-slate-900/[0.03] p-4 dark:bg-black/30">
-            <MarkdownView content={draftText} />
-          </div>
+        ) : mdMode && markdownPreviewEnabled ? (
+          <WysiwygMarkdownEditor
+            value={draftText}
+            onChange={handleDraftChange}
+            onBlurFlush={() => {
+              if (item && draftText !== item.textContent) {
+                void flushSave(item, draftText);
+              }
+            }}
+          />
         ) : isEditableText && textEditMode ? (
           <textarea
             autoFocus

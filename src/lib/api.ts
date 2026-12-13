@@ -1053,11 +1053,42 @@ export async function openPinCard(
 
 export async function openPinImageWindow(
   itemId: number,
-  startCollapsed = false
+  startCollapsed = false,
+  floatingW?: number,
+  floatingH?: number
 ): Promise<void> {
   if (isTauriRuntime()) {
-    return invoke('open_pin_image_window', { itemId, startCollapsed });
+    return invoke('open_pin_image_window', {
+      itemId,
+      startCollapsed,
+      floatingW,
+      floatingH,
+    });
   }
+}
+
+export async function isCtrlPressed(): Promise<boolean> {
+  if (isTauriRuntime()) {
+    return invoke<boolean>('is_ctrl_pressed');
+  }
+  return false;
+}
+
+export async function setCapsulePreviewMode(
+  cardId: number,
+  open: boolean,
+  previewW = 300,
+  previewH = 200
+): Promise<'below' | 'above' | 'closed'> {
+  if (isTauriRuntime()) {
+    return invoke<'below' | 'above' | 'closed'>('set_capsule_preview_mode', {
+      cardId,
+      open,
+      previewW,
+      previewH,
+    });
+  }
+  return 'closed';
 }
 
 export async function getPinnedCard(cardId: number): Promise<PinnedCard | null> {

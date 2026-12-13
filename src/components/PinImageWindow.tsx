@@ -31,6 +31,7 @@ import {
   getItemById,
   getPinnedCard,
   getSettings,
+  isCtrlPressed,
   openExternalUrl,
   openImageStudio,
   pasteItem,
@@ -38,6 +39,8 @@ import {
   resizePinWindow,
   resolveImageSrc,
   revealInExplorer,
+  setCapsulePreviewMode,
+  startNativeFileDrag,
   subscribeSettingsUpdated,
   undockPinnedCard,
   updateItemContent,
@@ -108,6 +111,13 @@ export const PinImageWindow: React.FC = () => {
   const stripLeaveTimerRef = useRef<number | null>(null);
   const [noteFontSize, setNoteFontSize] = useState<number>(13);
   const [capsuleSize, setCapsuleSize] = useState<{ w: number; h: number }>({ w: 220, h: 38 });
+  const capsuleSizeRef = useRef<{ w: number; h: number }>({ w: 220, h: 38 });
+  capsuleSizeRef.current = capsuleSize;
+  const [capsuleHovered, setCapsuleHovered] = useState(false);
+  const [ctrlHeld, setCtrlHeld] = useState(false);
+  const [ctrlPreviewPos, setCtrlPreviewPos] = useState<'below' | 'above' | null>(null);
+  const externalDraggingRef = useRef(false);
+  const previewCloseTimerRef = useRef<number | null>(null);
   const [renamingCapsule, setRenamingCapsule] = useState(false);
   const [capsuleNameDraft, setCapsuleNameDraft] = useState('');
   const [editingNote, setEditingNote] = useState(false);
@@ -224,6 +234,8 @@ export const PinImageWindow: React.FC = () => {
 
     const loadData = async () => {
       let targetItemId = id;
+      const appSettings = await getSettings().catch(() => null);
+      const defaultCapW = appSettings?.capsuleDefaultWidth || 220;
       if (cid > 0) {
         const persisted = await getPinnedCard(cid).catch(() => null);
         if (persisted) {
@@ -231,7 +243,9 @@ export const PinImageWindow: React.FC = () => {
           setOpacity(persisted.opacity || 1);
           setAlwaysOnTop(persisted.alwaysOnTop);
           setStickyColor(persisted.color || 'default');
-          setCapsuleSize({ w: persisted.capsuleW || 220, h: persisted.capsuleH || 38 });
+          const nextCap = { w: persisted.capsuleW || defaultCapW, h: persisted.capsuleH || 38 };
+          capsuleSizeRef.current = nextCap;
+          setCapsuleSize(nextCap);
           if (persisted.form === 'strip') {
             setStripEdge(persisted.dockEdge === 'left' ? 'left' : 'right');
             setCollapsed(true);
@@ -246,6 +260,10 @@ export const PinImageWindow: React.FC = () => {
           };
           if (persisted.itemId) targetItemId = persisted.itemId;
         }
+      } else {
+        const nextCap = { w: defaultCapW, h: 38 };
+        capsuleSizeRef.current = nextCap;
+        setCapsuleSize(nextCap);
       }
       if (targetItemId > 0) {
         const found = await getItemById(targetItemId).catch(() => null);
@@ -461,22 +479,53 @@ export const PinImageWindow: React.FC = () => {
     setRenamingCapsule(false);
     setEditingNote(false);
     setStripPeeking(false);
+    if (previewCloseTimerRef.current) {
+      window.clearTimeout(previewCloseTimerRef.current);
+      previewCloseTimerRef.current = null;
+    }
+    if (ctrlPreviewPos) {
+      setCtrlPreviewPos(null);
+      if (cardId > 0) {
+        await setCapsulePreviewMode(cardId, false, 0, 0).catch(() => {});
+      }
+    }
     try {
       if (!collapsed && !stripEdge) {
         savedSizeRef.current = { w: window.innerWidth, h: window.innerHeight };
-        await getCurrentWindow().setSize(new LogicalSize(capsuleSize.w, capsuleSize.h));
+        const capW = Math.max(152, Math.min(380, capsuleSizeRef.current.w));
+        const capH = Math.max(32, Math.min(56, capsuleSizeRef.current.h));
+        await getCurrentWindow().setSize(new LogicalSize(capW, capH));
         setStripEdge(null);
         setCollapsed(true);
-        persistCardPatch({ form: 'capsule', dockEdge: '' });
+        persistCardPatch({ form: 'capsule', dockEdge: '', capsuleW: capW, capsuleH: capH });
       } else if (stripEdge) {
         await undockToForm('card');
       } else {
+        if (
+          !ctrlPreviewPos &&
+          window.innerWidth >= 140 &&
+          window.innerWidth <= 420 &&
+          window.innerHeight >= 28 &&
+          window.innerHeight <= 68
+        ) {
+          const curCap = {
+            w: Math.max(152, Math.min(380, window.innerWidth)),
+            h: Math.max(32, Math.min(56, window.innerHeight)),
+          };
+          capsuleSizeRef.current = curCap;
+          setCapsuleSize(curCap);
+        }
         await getCurrentWindow().setSize(
           new LogicalSize(savedSizeRef.current.w, savedSizeRef.current.h)
         );
         setStripEdge(null);
         setCollapsed(false);
-        persistCardPatch({ form: 'card', dockEdge: '' });
+        persistCardPatch({
+          form: 'card',
+          dockEdge: '',
+          capsuleW: capsuleSizeRef.current.w,
+          capsuleH: capsuleSizeRef.current.h,
+        });
       }
     } catch {
       // Keep window state aligned if resize fails
@@ -549,18 +598,109 @@ export const PinImageWindow: React.FC = () => {
         return;
       }
       const grow = e.deltaY < 0;
-      const nextW = Math.max(152, Math.min(380, capsuleSize.w + (grow ? 18 : -18)));
-      const nextH = Math.max(32, Math.min(56, capsuleSize.h + (grow ? 2 : -2)));
-      setCapsuleSize({ w: nextW, h: nextH });
+      const cur = capsuleSizeRef.current;
+      const nextW = Math.max(152, Math.min(380, cur.w + (grow ? 18 : -18)));
+      const nextH = Math.max(32, Math.min(56, cur.h + (grow ? 2 : -2)));
+      const nextCap = { w: nextW, h: nextH };
+      capsuleSizeRef.current = nextCap;
+      setCapsuleSize(nextCap);
       persistCardPatch({ capsuleW: nextW, capsuleH: nextH });
-      try {
-        await getCurrentWindow().setSize(new LogicalSize(nextW, nextH));
-      } catch {
-        // ignore
+      if (!ctrlPreviewPos) {
+        try {
+          await getCurrentWindow().setSize(new LogicalSize(nextW, nextH));
+        } catch {
+          // ignore
+        }
       }
     },
-    [capsuleSize, persistCardPatch]
+    [persistCardPatch, ctrlPreviewPos]
   );
+
+  // Sync manual border-drag resizes of capsule back into capsuleSizeRef & DB
+  useEffect(() => {
+    if (!collapsed || stripEdge || ctrlPreviewPos) return;
+    let timer: number | null = null;
+    const onResize = () => {
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        if (w >= 140 && w <= 420 && h >= 28 && h <= 68) {
+          const nextCap = {
+            w: Math.max(152, Math.min(380, w)),
+            h: Math.max(32, Math.min(56, h)),
+          };
+          capsuleSizeRef.current = nextCap;
+          setCapsuleSize(nextCap);
+          persistCardPatch({ capsuleW: nextCap.w, capsuleH: nextCap.h });
+        }
+      }, 140);
+    };
+    window.addEventListener('resize', onResize);
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [collapsed, stripEdge, ctrlPreviewPos, persistCardPatch]);
+
+  // Track Ctrl key state for real OS drag & capsule Ctrl-hover preview
+  useEffect(() => {
+    const syncKey = (e: KeyboardEvent) => setCtrlHeld(e.ctrlKey);
+    const resetKey = () => setCtrlHeld(false);
+    window.addEventListener('keydown', syncKey);
+    window.addEventListener('keyup', syncKey);
+    window.addEventListener('blur', resetKey);
+    return () => {
+      window.removeEventListener('keydown', syncKey);
+      window.removeEventListener('keyup', syncKey);
+      window.removeEventListener('blur', resetKey);
+    };
+  }, []);
+
+  // Poll OS Ctrl key while hovering capsule (even if capsule window is unfocused)
+  useEffect(() => {
+    if (!capsuleHovered || !collapsed || stripEdge) return;
+    let cancelled = false;
+    const check = () => {
+      if (externalDraggingRef.current) return;
+      void isCtrlPressed().then((pressed) => {
+        if (!cancelled) setCtrlHeld(pressed);
+      });
+    };
+    check();
+    const timer = window.setInterval(check, 120);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [capsuleHovered, collapsed, stripEdge]);
+
+  // Open / close Ctrl+hover capsule card preview
+  useEffect(() => {
+    if (collapsed && !stripEdge && cardId > 0 && capsuleHovered && ctrlHeld && !renamingCapsule && !ctxMenu) {
+      if (previewCloseTimerRef.current) {
+        window.clearTimeout(previewCloseTimerRef.current);
+        previewCloseTimerRef.current = null;
+      }
+      if (!ctrlPreviewPos) {
+        void setCapsulePreviewMode(cardId, true, 300, 200)
+          .then((pos) => {
+            if (pos === 'below' || pos === 'above') setCtrlPreviewPos(pos);
+          })
+          .catch(() => {});
+      }
+      return;
+    }
+    if (ctrlPreviewPos && !externalDraggingRef.current && (!capsuleHovered || !ctrlHeld)) {
+      if (previewCloseTimerRef.current) window.clearTimeout(previewCloseTimerRef.current);
+      previewCloseTimerRef.current = window.setTimeout(() => {
+        setCtrlPreviewPos(null);
+        if (cardId > 0) {
+          void setCapsulePreviewMode(cardId, false, 0, 0).catch(() => {});
+        }
+      }, 100);
+    }
+  }, [collapsed, stripEdge, cardId, capsuleHovered, ctrlHeld, renamingCapsule, ctxMenu, ctrlPreviewPos]);
 
   const startCapsuleRename = () => {
     setCapsuleNameDraft(card?.title ?? item?.alias ?? '');
@@ -602,6 +742,28 @@ export const PinImageWindow: React.FC = () => {
     });
   }, [flashHint]);
 
+  const handleExternalDragStart = (e: React.DragEvent) => {
+    if (!item || !(e.ctrlKey || ctrlHeld) || isImage || item.contentType === 'files') {
+      e.preventDefault();
+      return;
+    }
+    e.dataTransfer.setData('text/plain', item.textContent);
+    e.dataTransfer.effectAllowed = 'copy';
+    externalDraggingRef.current = true;
+    flashHint('拖入目标文本框即可粘贴');
+  };
+
+  const handleExternalDragEnd = () => {
+    externalDraggingRef.current = false;
+    void isCtrlPressed().then((pressed) => {
+      setCtrlHeld(pressed);
+      if (!pressed && ctrlPreviewPos && cardId > 0) {
+        setCtrlPreviewPos(null);
+        void setCapsulePreviewMode(cardId, false, 0, 0).catch(() => {});
+      }
+    });
+  };
+
   const startDrag = (
     e: React.MouseEvent,
     forceAllow = false,
@@ -611,9 +773,15 @@ export const PinImageWindow: React.FC = () => {
     if ((e.target as HTMLElement).closest('button, input, textarea, [data-pin-menu]')) return;
     if (liveTextEnabled && !forceAllow) return;
 
+    // Ctrl+Drag for text/code/link/color uses HTML5 native draggable CF_UNICODETEXT drag
+    if (e.ctrlKey && !isImage && item?.contentType !== 'files') {
+      return;
+    }
+
     const startX = e.screenX;
     const startY = e.screenY;
     const altHeld = e.altKey;
+    const ctrlAtDown = e.ctrlKey;
     let triggered = false;
 
     const cleanup = () => {
@@ -626,6 +794,20 @@ export const PinImageWindow: React.FC = () => {
       if (Math.hypot(mv.screenX - startX, mv.screenY - startY) < 4) return;
       triggered = true;
       cleanup();
+      if (ctrlAtDown && item && (isImage || item.contentType === 'files')) {
+        const filePath =
+          item.contentType === 'files'
+            ? item.textContent.split(/\r?\n/).map((l) => l.trim()).find(Boolean) || ''
+            : item.textContent;
+        if (filePath) {
+          externalDraggingRef.current = true;
+          flashHint('拖入目标窗口即可发送');
+          void startNativeFileDrag(filePath).finally(() => {
+            externalDraggingRef.current = false;
+          });
+        }
+        return;
+      }
       void (async () => {
         if (beforeDrag) {
           await beforeDrag(altHeld);
@@ -914,11 +1096,35 @@ export const PinImageWindow: React.FC = () => {
     );
   }
 
-  // ---------- 1. Capsule Mode (all card types, TYPE_META icon + color dot, 2 actions) ----------
+  // ---------- 1. Capsule Mode (all card types, TYPE_META icon + color dot, Ctrl+Hover preview & Ctrl+Drag) ----------
   if (collapsed) {
-    return (
+    const canHtml5CtrlDrag = !isImage && item.contentType !== 'files' && !renamingCapsule;
+    const capsulePill = (
       <div
-        style={{ opacity }}
+        style={
+          ctrlPreviewPos
+            ? { width: capsuleSize.w, height: capsuleSize.h, opacity }
+            : { opacity }
+        }
+        draggable={ctrlHeld && canHtml5CtrlDrag}
+        onMouseEnter={(e) => {
+          setCapsuleHovered(true);
+          if (e.ctrlKey !== ctrlHeld) setCtrlHeld(e.ctrlKey);
+        }}
+        onMouseLeave={() => {
+          if (!ctrlPreviewPos) setCapsuleHovered(false);
+        }}
+        onMouseMove={(e) => {
+          if (e.ctrlKey !== ctrlHeld) setCtrlHeld(e.ctrlKey);
+        }}
+        onMouseDownCapture={(e) => {
+          if (e.ctrlKey && canHtml5CtrlDrag) {
+            (e.currentTarget as HTMLElement).draggable = true;
+            setCtrlHeld(true);
+          }
+        }}
+        onDragStart={handleExternalDragStart}
+        onDragEnd={handleExternalDragEnd}
         onWheel={(e) => void resizeCapsuleByWheel(e)}
         onMouseDown={(e) => {
           if ((e.target as HTMLElement).closest('input, button')) return;
@@ -929,8 +1135,14 @@ export const PinImageWindow: React.FC = () => {
           void toggleCollapse();
         }}
         onContextMenu={handleContextMenu}
-        title="拖到边缘贴边 · 滚轮调大小 · 双击展开"
-        className={`flex h-screen w-screen cursor-move items-center justify-between gap-2 rounded-full border px-3 text-[11.5px] font-medium shadow-lg backdrop-blur-2xl select-none ${activeTheme.light} ${activeTheme.dark}`}
+        title="按住 Ctrl 预览并拖拽到其他应用 · 滚轮调大小 · 双击展开"
+        className={[
+          'flex items-center justify-between gap-2 rounded-full border px-3 text-[11.5px] font-medium shadow-lg backdrop-blur-2xl select-none',
+          ctrlPreviewPos ? 'shrink-0' : 'h-screen w-screen',
+          ctrlHeld ? 'cursor-grab ring-2 ring-blue-500/70' : 'cursor-move',
+          activeTheme.light,
+          activeTheme.dark,
+        ].join(' ')}
       >
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <span
@@ -999,7 +1211,70 @@ export const PinImageWindow: React.FC = () => {
             <X className="h-3 w-3" />
           </button>
         </div>
-        {renderUnifiedContextMenu()}
+        {!ctrlPreviewPos && renderUnifiedContextMenu()}
+      </div>
+    );
+
+    if (!ctrlPreviewPos) {
+      return capsulePill;
+    }
+
+    return (
+      <div
+        onMouseEnter={() => setCapsuleHovered(true)}
+        onMouseLeave={() => setCapsuleHovered(false)}
+        onMouseMove={(e) => {
+          if (e.ctrlKey !== ctrlHeld) setCtrlHeld(e.ctrlKey);
+        }}
+        className={[
+          'flex h-screen w-screen flex-col items-start bg-transparent select-none',
+          ctrlPreviewPos === 'above' ? 'flex-col-reverse justify-end' : '',
+        ].join(' ')}
+      >
+        {capsulePill}
+        <div className="h-2 shrink-0" />
+        <div
+          draggable={ctrlHeld && canHtml5CtrlDrag}
+          onMouseDownCapture={(e) => {
+            if (e.ctrlKey && canHtml5CtrlDrag) {
+              (e.currentTarget as HTMLElement).draggable = true;
+              setCtrlHeld(true);
+            }
+          }}
+          onDragStart={handleExternalDragStart}
+          onDragEnd={handleExternalDragEnd}
+          onMouseDown={(e) => startDrag(e, true)}
+          className={`flex h-[200px] w-[300px] shrink-0 cursor-grab flex-col overflow-hidden rounded-2xl border shadow-2xl backdrop-blur-2xl active:cursor-grabbing ${activeTheme.light} ${activeTheme.dark}`}
+        >
+          <div className="min-h-0 flex-1 overflow-hidden p-2.5">
+            {isImage ? (
+              <img
+                src={resolveImageSrc(item.textContent, 800)}
+                alt={item.previewTitle || '胶囊预览'}
+                draggable={false}
+                className="h-full w-full rounded-lg object-contain"
+              />
+            ) : item.contentType === 'color' ? (
+              <div className="flex h-full flex-col items-center justify-center gap-2">
+                <div
+                  style={{ backgroundColor: item.textContent.trim() }}
+                  className="h-20 w-36 rounded-xl border border-black/15 shadow-inner dark:border-white/20"
+                />
+                <span className="font-code-modern text-xs font-semibold">
+                  {item.textContent.trim()}
+                </span>
+              </div>
+            ) : (
+              <pre className="font-md-editor h-full overflow-hidden whitespace-pre-wrap break-words text-[12px] leading-relaxed opacity-90">
+                {item.textContent}
+              </pre>
+            )}
+          </div>
+          <div className="flex h-6 shrink-0 items-center justify-between border-t border-black/8 px-2.5 text-[10px] opacity-65 dark:border-white/10">
+            <span>{TYPE_META[item.contentType]?.label || item.contentType}</span>
+            <span>按住 Ctrl 拖出到目标应用粘贴</span>
+          </div>
+        </div>
       </div>
     );
   }
@@ -1009,8 +1284,17 @@ export const PinImageWindow: React.FC = () => {
     return (
       <div
         style={{ opacity }}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
+        onMouseEnter={(e) => {
+          setHovered(true);
+          if (e.ctrlKey !== ctrlHeld) setCtrlHeld(e.ctrlKey);
+        }}
+        onMouseLeave={() => {
+          setHovered(false);
+          setCtrlHeld(false);
+        }}
+        onMouseMove={(e) => {
+          if (e.ctrlKey !== ctrlHeld) setCtrlHeld(e.ctrlKey);
+        }}
         onWheel={handleWheel}
         onMouseDown={(e) => startDrag(e)}
         onContextMenu={handleContextMenu}
@@ -1022,7 +1306,7 @@ export const PinImageWindow: React.FC = () => {
         }}
         className={[
           'relative flex h-screen w-screen items-center justify-center overflow-hidden rounded-lg bg-zinc-950 select-none',
-          liveTextEnabled ? 'cursor-text' : 'cursor-move',
+          ctrlHeld && hovered ? 'cursor-grab ring-2 ring-blue-500/75' : liveTextEnabled ? 'cursor-text' : 'cursor-move',
         ].join(' ')}
       >
         {liveTextEnabled ? (
@@ -1152,18 +1436,35 @@ export const PinImageWindow: React.FC = () => {
 
   // ---------- 3. General Desktop Sticky Card Mode (Text / Markdown / Code / Link / Color / Files) ----------
   const isEditable = item.contentType === 'text' || item.contentType === 'code' || item.contentType === 'link';
+  const canCardCtrlDrag = item.contentType !== 'files' && !editingNote;
 
   return (
     <div
       style={{ opacity }}
-      onMouseEnter={() => setHovered(true)}
+      draggable={ctrlHeld && canCardCtrlDrag}
+      onMouseEnter={(e) => {
+        setHovered(true);
+        if (e.ctrlKey !== ctrlHeld) setCtrlHeld(e.ctrlKey);
+      }}
       onMouseLeave={() => {
         setHovered(false);
         setColorPickerOpen(false);
+        setCtrlHeld(false);
       }}
+      onMouseMove={(e) => {
+        if (e.ctrlKey !== ctrlHeld) setCtrlHeld(e.ctrlKey);
+      }}
+      onMouseDownCapture={(e) => {
+        if (e.ctrlKey && canCardCtrlDrag) {
+          (e.currentTarget as HTMLElement).draggable = true;
+          setCtrlHeld(true);
+        }
+      }}
+      onDragStart={handleExternalDragStart}
+      onDragEnd={handleExternalDragEnd}
       onWheel={handleWheel}
       onContextMenu={handleContextMenu}
-      className={`relative flex h-screen w-screen flex-col overflow-hidden rounded-2xl border shadow-2xl backdrop-blur-2xl ${activeTheme.light} ${activeTheme.dark}`}
+      className={`relative flex h-screen w-screen flex-col overflow-hidden rounded-2xl border shadow-2xl backdrop-blur-2xl ${ctrlHeld && hovered ? 'ring-2 ring-blue-500/75' : ''} ${activeTheme.light} ${activeTheme.dark}`}
     >
       {/* Draggable Sticky Header */}
       <header

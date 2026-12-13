@@ -109,6 +109,22 @@ fn default_language() -> String {
     "zh-CN".to_string()
 }
 
+fn default_true() -> bool {
+    true
+}
+
+fn default_capsule_width() -> u32 {
+    220
+}
+
+fn default_pin_image_size_mode() -> String {
+    "adaptive".to_string()
+}
+
+fn default_pin_image_scale_percent() -> u32 {
+    100
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
@@ -150,6 +166,14 @@ pub struct AppSettings {
     pub image_quick_access_duration_ms: u32,
     #[serde(default)]
     pub image_save_dir: String,
+    #[serde(default = "default_pin_image_size_mode")]
+    pub pin_image_size_mode: String, // "adaptive" | "scale" | "match-floating"
+    #[serde(default = "default_pin_image_scale_percent")]
+    pub pin_image_scale_percent: u32,
+    #[serde(default = "default_capsule_width")]
+    pub capsule_default_width: u32,
+    #[serde(default = "default_true")]
+    pub markdown_preview_enabled: bool,
     pub novice_mode: bool,
     pub ocr_enabled: bool,
     pub sensitive_protect_enabled: bool,
@@ -203,6 +227,10 @@ impl Default for AppSettings {
             image_quick_access_position: "bottom-right".to_string(),
             image_quick_access_duration_ms: 5000,
             image_save_dir: String::new(),
+            pin_image_size_mode: default_pin_image_size_mode(),
+            pin_image_scale_percent: default_pin_image_scale_percent(),
+            capsule_default_width: default_capsule_width(),
+            markdown_preview_enabled: true,
             novice_mode: true,
             ocr_enabled: true,
             sensitive_protect_enabled: true,

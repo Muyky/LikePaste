@@ -75,29 +75,6 @@ type TabId =
   | 'stats'
   | 'guide';
 
-const SIZE_PRESETS = [
-  {
-    id: 'compact',
-    label: '紧凑小屏',
-    desc: '高 280 · 卡片 220',
-    shelfHeight: 280,
-    shelfWidthPercent: 100,
-    cardWidth: 220,
-    quickLookWidth: 640,
-    quickLookHeight: 440,
-  },
-  {
-    id: 'standard',
-    label: '标准均衡',
-    desc: '高 340 · 卡片 252',
-    shelfHeight: 340,
-    shelfWidthPercent: 100,
-    cardWidth: 252,
-    quickLookWidth: 760,
-    quickLookHeight: 520,
-  },
-] as const;
-
 const DEFAULT_SHORTCUTS = {
   shortcut: 'Alt+V',
   pasteNextShortcut: 'Alt+Shift+V',
@@ -892,6 +869,101 @@ export const SettingsWindow: React.FC = () => {
                       </button>
                     </div>
                   </div>
+
+                  {/* Pinned Image Default Size Mode */}
+                  <div className="space-y-2 rounded-xl bg-slate-900/[0.03] px-2.5 py-2 dark:bg-white/[0.04]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                        贴为桌面卡片时的默认图片大小
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          { id: 'adaptive', label: '自适应屏幕' },
+                          { id: 'scale', label: '固定比例缩放' },
+                          { id: 'match-floating', label: '与悬浮窗一致' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            void persist(
+                              { ...draft, pinImageSizeMode: opt.id },
+                              `贴图默认大小：${opt.label}`
+                            )
+                          }
+                          className={[
+                            'rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors',
+                            (draft.pinImageSizeMode || 'adaptive') === opt.id
+                              ? 'bg-blue-500 text-white'
+                              : 'bg-slate-900/5 text-slate-600 hover:bg-slate-900/10 dark:bg-white/8 dark:text-slate-300',
+                          ].join(' ')}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    {(draft.pinImageSizeMode || 'adaptive') === 'scale' && (
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex items-center gap-2.5">
+                          <span className="shrink-0 text-[11px] text-slate-500 dark:text-slate-400">
+                            原图缩放比例
+                          </span>
+                          <input
+                            type="range"
+                            min={25}
+                            max={200}
+                            step={5}
+                            value={Math.max(25, Math.min(200, draft.pinImageScalePercent || 100))}
+                            onChange={(e) => {
+                              const pct = Number(e.target.value);
+                              setDraft((prev) => ({ ...prev, pinImageScalePercent: pct }));
+                            }}
+                            onMouseUp={() =>
+                              void persist(
+                                draft,
+                                `贴图固定比例 ${draft.pinImageScalePercent || 100}%`
+                              )
+                            }
+                            onTouchEnd={() =>
+                              void persist(
+                                draft,
+                                `贴图固定比例 ${draft.pinImageScalePercent || 100}%`
+                              )
+                            }
+                            className="h-1.5 flex-1 cursor-pointer accent-blue-500"
+                          />
+                          <span className="w-10 shrink-0 text-right font-mono text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                            {draft.pinImageScalePercent || 100}%
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {[50, 75, 100, 125, 150].map((pct) => (
+                            <button
+                              key={pct}
+                              type="button"
+                              onClick={() =>
+                                void persist(
+                                  { ...draft, pinImageScalePercent: pct },
+                                  `贴图固定比例 ${pct}%`
+                                )
+                              }
+                              className={[
+                                'rounded-md px-2 py-0.5 font-mono text-[10.5px] transition-colors',
+                                (draft.pinImageScalePercent || 100) === pct
+                                  ? 'bg-blue-500/15 font-semibold text-blue-600 dark:text-blue-400'
+                                  : 'bg-slate-900/5 text-slate-500 hover:bg-slate-900/10 dark:bg-white/8 dark:text-slate-400',
+                              ].join(' ')}
+                            >
+                              {pct}%
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -1049,6 +1121,47 @@ export const SettingsWindow: React.FC = () => {
                 />
               </button>
             </div>
+
+            {/* Optional Markdown WYSIWYG Preview & Editor */}
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+              <div>
+                <div className="font-semibold text-slate-800 dark:text-slate-100">
+                  文本 Markdown 所见即所得预览与编辑
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  开启后，空格预览窗口支持 Markdown / LaTeX 块级所见即所得编辑与实时预览；关闭后保持纯文本预览
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={draft.markdownPreviewEnabled !== false}
+                onClick={() =>
+                  void persist(
+                    {
+                      ...draft,
+                      markdownPreviewEnabled: !(draft.markdownPreviewEnabled !== false),
+                    },
+                    draft.markdownPreviewEnabled !== false
+                      ? '已关闭 Markdown 所见即所得预览'
+                      : '已开启 Markdown 所见即所得预览'
+                  )
+                }
+                className={[
+                  'relative h-6 w-11 shrink-0 rounded-full transition-colors',
+                  draft.markdownPreviewEnabled !== false
+                    ? 'bg-blue-500'
+                    : 'bg-slate-300 dark:bg-zinc-700',
+                ].join(' ')}
+              >
+                <span
+                  className={[
+                    'block h-5 w-5 rounded-full bg-white shadow transition-transform',
+                    draft.markdownPreviewEnabled !== false ? 'translate-x-5.5' : 'translate-x-0.5',
+                  ].join(' ')}
+                />
+              </button>
+            </div>
             {/* Optional Office / Rich Format Raw Binary Snapshot (v1.8.0) */}
             <div className="flex items-center justify-between gap-3 rounded-2xl border border-violet-500/20 bg-violet-500/[0.04] p-3.5 dark:border-violet-400/20 dark:bg-violet-500/[0.06]">
               <div>
@@ -1132,48 +1245,6 @@ export const SettingsWindow: React.FC = () => {
               </div>
             </div>
 
-            <div className="space-y-2">
-              <div className="font-semibold text-slate-600 dark:text-slate-300">
-                一键尺寸预设
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                {SIZE_PRESETS.map((p) => {
-                  const active =
-                    draft.shelfHeight === p.shelfHeight &&
-                    (draft.cardWidthLocked || draft.cardWidth === p.cardWidth) &&
-                    draft.shelfWidthPercent === p.shelfWidthPercent;
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() =>
-                        void persist(
-                          {
-                            ...draft,
-                            shelfHeight: p.shelfHeight,
-                            shelfWidthPercent: p.shelfWidthPercent,
-                            cardWidth: draft.cardWidthLocked ? draft.cardWidth : p.cardWidth,
-                            quickLookWidth: p.quickLookWidth,
-                            quickLookHeight: p.quickLookHeight,
-                          },
-                          `已切换至「${p.label}」布局`
-                        )
-                      }
-                      className={[
-                        'flex flex-col items-start gap-0.5 rounded-xl border px-3 py-2.5 text-left transition-colors',
-                        active
-                          ? 'border-blue-500 bg-blue-500/10 text-blue-600 dark:text-blue-400'
-                          : 'border-slate-900/10 hover:bg-slate-900/5 dark:border-white/10 dark:hover:bg-white/6',
-                      ].join(' ')}
-                    >
-                      <span className="font-semibold">{p.label}</span>
-                      <span className="text-[10.5px] opacity-70">{p.desc}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
             <div className="space-y-3 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
                 提示：也可以直接用鼠标**拖拽横向面板/侧边抽屉边缘**实时调整尺寸
@@ -1242,6 +1313,14 @@ export const SettingsWindow: React.FC = () => {
                   min: 340,
                   max: 880,
                   step: 20,
+                  unit: 'px',
+                },
+                {
+                  key: 'capsuleDefaultWidth' as const,
+                  label: '桌面胶囊默认横向宽度',
+                  min: 152,
+                  max: 380,
+                  step: 8,
                   unit: 'px',
                 },
               ].map((s) => {

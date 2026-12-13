@@ -367,8 +367,9 @@ export const ImageQuickAccessWindow: React.FC = () => {
 
   const handlePin = useCallback(
     (card: StackCard) => {
+      const sz = computeCardDisplaySize(card.width, card.height);
       handleDismiss(card.uid, true);
-      void openPinImageWindow(card.itemId, false);
+      void openPinImageWindow(card.itemId, false, sz.w, sz.h);
     },
     [handleDismiss]
   );

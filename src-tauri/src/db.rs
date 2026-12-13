@@ -2376,16 +2376,18 @@ impl Database {
         y: i32,
         w: i32,
         h: i32,
+        capsule_w: i32,
         form: &str,
         title: Option<String>,
         color: &str,
     ) -> Result<crate::models::PinnedCard, String> {
         let now = Utc::now().timestamp_millis();
+        let cap_w = capsule_w.clamp(152, 380);
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
             "INSERT INTO pinned_cards (item_id, kind, x, y, w, h, capsule_w, capsule_h, opacity, form, always_on_top, title, color, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 220, 38, 1.0, ?7, 1, ?8, ?9, ?10, ?11)",
-            params![item_id, kind, x, y, w, h, form, title, color, now, now],
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 38, 1.0, ?8, 1, ?9, ?10, ?11, ?12)",
+            params![item_id, kind, x, y, w, h, cap_w, form, title, color, now, now],
         )
         .map_err(|e| e.to_string())?;
         let id = conn.last_insert_rowid();
@@ -2688,6 +2690,68 @@ mod tests {
             .unwrap();
         let ids: Vec<i64> = listed.into_iter().map(|it| it.id).collect();
         assert_eq!(ids, vec![b.id, a.id, c.id]);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pinned_card_preserves_custom_capsule_size_across_form_toggles() {
+        let dir = std::env::temp_dir().join(format!(
+            "likepaste_test_pin_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Database::open(&dir.join("test.db"), dir.join("images")).unwrap();
+
+        let card = db
+            .create_pinned_card(None, "text", 100, 100, 340, 280, 296, "capsule", None, "default")
+            .unwrap();
+        assert_eq!(card.capsule_w, 296);
+
+        let resized = db
+            .update_pinned_card(
+                card.id,
+                crate::models::PinnedCardPatch {
+                    capsule_w: Some(336),
+                    capsule_h: Some(44),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(resized.capsule_w, 336);
+        assert_eq!(resized.capsule_h, 44);
+
+        let expanded = db
+            .update_pinned_card(
+                card.id,
+                crate::models::PinnedCardPatch {
+                    form: Some("card".to_string()),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(expanded.form, "card");
+        assert_eq!(expanded.capsule_w, 336);
+        assert_eq!(expanded.capsule_h, 44);
+
+        let collapsed_again = db
+            .update_pinned_card(
+                card.id,
+                crate::models::PinnedCardPatch {
+                    form: Some("capsule".to_string()),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(collapsed_again.form, "capsule");
+        assert_eq!(collapsed_again.capsule_w, 336);
+        assert_eq!(collapsed_again.capsule_h, 44);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
