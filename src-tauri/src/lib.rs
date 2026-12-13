@@ -2763,9 +2763,9 @@ fn execute_popup_menu_action(
 }
 
 #[tauri::command]
-fn show_pin_context_menu(
+async fn show_pin_context_menu(
     app: AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     card_id: i64,
     is_image: bool,
     is_editable_md: bool,
@@ -4330,6 +4330,16 @@ pub fn run() {
                         platform::make_window_click_through_no_activate(hwnd.0 as isize);
                     }
                 }
+            }
+
+            if let Some(pm_win) = app.get_webview_window("popup_menu") {
+                let pm_clone = pm_win.clone();
+                pm_win.on_window_event(move |event| {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        let _ = pm_clone.hide();
+                    }
+                });
             }
 
             let _ = sync_global_shortcuts(app.handle(), &initial_settings);
