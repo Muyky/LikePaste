@@ -12,3 +12,6 @@ Thumbs.db
 *.log
 .vscode/
 .idea/
+
+# Raw unedited screen recordings
+docs/testvideos/

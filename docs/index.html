@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LikePaste — Card-First Windows Clipboard &amp; Multi-Spatial Desktop Workspace</title>
-  <meta name="description" content="LikePaste v2.2.0: Card-first Windows clipboard &amp; multi-spatial desktop workspace. 6 adaptive layouts, desktop sticky notes, floating capsules &amp; auto-peeking edge strips, offline bilingual OCR, Markdown/KaTeX, and 100% local privacy." />
+  <meta name="description" content="LikePaste v2.2.1: Card-first Windows clipboard &amp; multi-spatial desktop workspace. 6 adaptive layouts, desktop sticky notes, floating capsules &amp; auto-peeking edge strips, screenshot pinning, zero-focus Smart Action Pill, and 100% local privacy." />
   <link rel="canonical" href="https://muyky.github.io/LikePaste/" />
   <meta name="theme-color" content="#0c111a" />
   <meta property="og:type" content="website" />
@@ -20,9 +20,9 @@
   <!-- Release Ribbon -->
   <div class="rel-ribbon">
     <span class="wrap">
-      <strong class="rr-tag" data-i="rr-tag">v2.2.0 OUT NOW</strong>
+      <strong class="rr-tag" data-i="rr-tag">v2.2.1 OUT NOW</strong>
       <a class="rr-link" href="https://github.com/Muyky/LikePaste/blob/main/CHANGELOG.md" target="_blank" rel="noopener">
-        <span class="rr-text" data-i="rr-text">One-page shortcut cheatsheet, 3-step onboarding &amp; open-source docs</span>
+        <span class="rr-text" data-i="rr-text">Full i18n gate, multi-image quick overlay, adjacent pinning &amp; Ctrl+Z undo delete</span>
         <span class="rr-cta" data-i="rr-cta">See changelog →</span>
       </a>
       <button class="rr-x" type="button" aria-label="Dismiss" title="Dismiss">&times;</button>
@@ -43,16 +43,16 @@
       <nav class="nav-right" id="nav">
         <a class="nav-link" href="#sim-layouts" data-i="nav-layouts">Card UI</a>
         <a class="nav-link" href="#sim-spatial" data-i="nav-spatial">Spatial Forms</a>
-        <a class="nav-link" href="#sim-labs" data-i="nav-labs">Engines</a>
+        <a class="nav-link" href="#demo-pin" data-i="nav-pin">Screenshot Pin</a>
+        <a class="nav-link" href="#sim-labs" data-i="nav-labs">Smart Link</a>
         <a class="nav-link" href="#shortcuts" data-i="nav-sc">Shortcuts</a>
         <a class="nav-link" href="#download" data-i="nav-dl">Download</a>
-        <a class="nav-link" href="#faq" data-i="nav-faq">FAQ</a>
         <a class="nav-btn" href="https://github.com/Muyky/LikePaste" target="_blank" rel="noopener">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
           <span data-i="nav-star">GitHub</span>
         </a>
         <a class="nav-btn primary-sm" href="https://github.com/Muyky/LikePaste/releases/latest" target="_blank" rel="noopener">
-          <span data-i="nav-dl-btn">Get v2.2.0</span>
+          <span data-i="nav-dl-btn">Get v2.2.1</span>
         </a>
         <div class="lang" role="group" aria-label="Language">
           <button id="lang-en" type="button" class="on" aria-pressed="true" onclick="setLang('en')">EN</button>
@@ -63,7 +63,7 @@
   </header>
 
   <main>
-    <!-- Hero + Unified Shelf <-> Desktop Space Simulator -->
+    <!-- Hero + CleanShot 4-in-1 Cinema Stage -->
     <section class="hero">
       <div class="wrap">
         <div class="hero-grid">
@@ -77,7 +77,7 @@
             <p class="lead" data-i="lead">Browse history in a high-contrast card stream, then pin any card straight onto your desktop as a sticky note, collapse it into a floating capsule, or tuck it into an auto-peeking edge strip.</p>
             <p class="hook" data-i="hook"><b>Card Shelf · Desktop Note · Floating Capsule · Edge Strip</b> · Fluidly convertible.</p>
             <div class="cta">
-              <a class="button primary" href="https://github.com/Muyky/LikePaste/releases/latest" target="_blank" rel="noopener" data-i="cta-dl">Download v2.2.0</a>
+              <a class="button primary" href="https://github.com/Muyky/LikePaste/releases/latest" target="_blank" rel="noopener" data-i="cta-dl">Download v2.2.1</a>
               <a class="button ghost" href="https://github.com/Muyky/LikePaste" target="_blank" rel="noopener" data-i="cta-gh">View on GitHub</a>
             </div>
             <p class="works">
@@ -86,34 +86,73 @@
             </p>
           </div>
 
-          <!-- Unified Hero Simulator -->
-          <div>
-            <div class="hero-sim">
-              <div class="sim-bar">
-                <div class="sim-bar-left">
-                  <div class="win-dots"><span></span><span></span><span></span></div>
-                  <button type="button" class="sim-copy-btn" onclick="simulateCopy()" data-i="sim-copy-btn">⚡ Simulate Ctrl+C</button>
-                </div>
-                <div class="layout-pills">
-                  <button type="button" class="layout-pill on" data-layout="bottom" onclick="setHeroLayout('bottom')" data-i="tab-bottom">Bottom</button>
-                  <button type="button" class="layout-pill" data-layout="spotlight" onclick="setHeroLayout('spotlight')" data-i="tab-spotlight">Spotlight</button>
-                  <button type="button" class="layout-pill" data-layout="drawer" onclick="setHeroLayout('drawer')" data-i="tab-drawer">Drawer</button>
-                  <button type="button" class="layout-pill" data-layout="popover" onclick="setHeroLayout('popover')" data-i="tab-popover">Popover</button>
-                </div>
-              </div>
-              <div class="sim-stage">
-                <div id="hero-toast" class="hero-toast"></div>
-                <div id="desktop-float-zone" class="desktop-float-zone"></div>
-                <div id="hero-shelf" class="mock-shelf mode-bottom">
-                  <div class="mock-topbar">
-                    <input id="hero-search" class="hero-search-input" type="text" placeholder="Search cards, aliases, or OCR text..." />
-                    <span id="hero-count" class="mock-count">3 cards</span>
-                  </div>
-                  <div id="hero-cards" class="hero-cards"></div>
-                </div>
+          <!-- Hero Fused Showcase: Real Capture Cinema + Interactive Simulator -->
+          <div class="hero-showcase-wrap">
+            <div class="hero-mode-row">
+              <div class="mode-switch" role="tablist" aria-label="Hero Showcase Mode">
+                <button type="button" class="mode-btn on" data-hero-mode="cinema" onclick="setHeroMode('cinema')" data-i="hero-mode-cinema">● Real Capture</button>
+                <button type="button" class="mode-btn" data-hero-mode="sim" onclick="setHeroMode('sim')" data-i="hero-mode-sim">⚡ Interactive Sim</button>
               </div>
             </div>
-            <div class="sim-cap" data-i="hero-cap">Click 📌 on any card to pin it to the desktop space above, then morph between Card / Capsule / Strip</div>
+
+            <div id="hero-view-cinema" class="hero-view active">
+              <div class="hero-cinema">
+                <div class="hero-cinema-bar">
+                  <div class="win-dots"><span></span><span></span><span></span></div>
+                  <div class="cinema-tabs" role="tablist" aria-label="Feature Demos">
+                    <button type="button" class="cinema-tab on" data-cinema="layouts" onclick="setHeroCinema('layouts')" data-i="ctab-layouts">6 Layouts</button>
+                    <button type="button" class="cinema-tab" data-cinema="spatial" onclick="setHeroCinema('spatial')" data-i="ctab-spatial">Spatial Forms</button>
+                    <button type="button" class="cinema-tab" data-cinema="pin" onclick="setHeroCinema('pin')" data-i="ctab-pin">Screenshot Pin</button>
+                    <button type="button" class="cinema-tab" data-cinema="smart" onclick="setHeroCinema('smart')" data-i="ctab-smart">Smart Link</button>
+                  </div>
+                </div>
+                <div class="cs-player" id="hero-cs-player" data-title-en="LikePaste · Real Capture Demo" data-title-zh="LikePaste · 实机演示">
+                  <div class="cs-media-wrap">
+                    <span class="cs-badge"><span class="cs-dot"></span><span data-i="cs-live">Real Capture · Windows 11</span></span>
+                    <video id="hero-cs-video" class="cs-video" muted loop playsinline preload="metadata" poster="assets/media/demo-layouts-poster.jpg">
+                      <source src="assets/media/demo-layouts.mp4" type="video/mp4" />
+                    </video>
+                    <div class="cs-hud">
+                      <button type="button" class="cs-btn cs-btn-play" aria-label="Play / Pause">⏸</button>
+                      <div class="cs-progress" role="slider" aria-label="Seek"><div class="cs-progress-fill"></div></div>
+                      <span class="cs-time">0:00 / 0:00</span>
+                      <button type="button" class="cs-btn cs-btn-speed">1×</button>
+                      <button type="button" class="cs-btn cs-btn-expand" aria-label="Expand">⤢</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="sim-cap" id="hero-cinema-cap" data-i="ccap-layouts">Real Windows 11 capture: cycle Bottom, Top, Left/Right Drawers, Spotlight &amp; Cursor Popover with Ctrl+L</div>
+            </div>
+
+            <div id="hero-view-sim" class="hero-view">
+              <div class="hero-sim">
+                <div class="sim-bar">
+                  <div class="sim-bar-left">
+                    <div class="win-dots"><span></span><span></span><span></span></div>
+                    <button type="button" class="sim-copy-btn" onclick="simulateCopy()" data-i="sim-copy-btn">⚡ Simulate Ctrl+C</button>
+                  </div>
+                  <div class="layout-pills">
+                    <button type="button" class="layout-pill on" data-layout="bottom" onclick="setHeroLayout('bottom')" data-i="tab-bottom">Bottom</button>
+                    <button type="button" class="layout-pill" data-layout="spotlight" onclick="setHeroLayout('spotlight')" data-i="tab-spotlight">Spotlight</button>
+                    <button type="button" class="layout-pill" data-layout="drawer" onclick="setHeroLayout('drawer')" data-i="tab-drawer">Drawer</button>
+                    <button type="button" class="layout-pill" data-layout="popover" onclick="setHeroLayout('popover')" data-i="tab-popover">Popover</button>
+                  </div>
+                </div>
+                <div class="sim-stage">
+                  <div id="hero-toast" class="hero-toast"></div>
+                  <div id="desktop-float-zone" class="desktop-float-zone"></div>
+                  <div id="hero-shelf" class="mock-shelf mode-bottom">
+                    <div class="mock-topbar">
+                      <input id="hero-search" class="hero-search-input" type="text" placeholder="Search cards, aliases, or OCR text..." />
+                      <span id="hero-count" class="mock-count">3 cards</span>
+                    </div>
+                    <div id="hero-cards" class="hero-cards"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="sim-cap" data-i="hero-cap">Click 📌 on any card to pin it to the desktop space above, then morph between Card / Capsule / Strip</div>
+            </div>
           </div>
         </div>
 
@@ -133,61 +172,90 @@
               <span data-i="p2-d">Desktop sticky notes, compact capsules, and auto-peeking edge strips that hide during fullscreen.</span>
             </div>
           </a>
-          <a class="pillar" href="#sim-spatial">
+          <a class="pillar" href="#demo-pin">
             <span class="pillar-num">03</span>
             <div>
-              <strong data-i="p3-t">Fluid 1 ⇄ 2 Conversion</strong>
-              <span data-i="p3-d">Ctrl+Drag out or right-click to pin; morph forms anytime with automatic state persistence.</span>
+              <strong data-i="p3-t">Screenshot &amp; Smart Actions</strong>
+              <span data-i="p3-d">Instant quick-access overlay for screenshots, adjacent desktop pinning, and zero-focus URL pills.</span>
             </div>
           </a>
         </div>
       </div>
     </section>
 
-    <!-- Section 1: Card Interface (6 Layouts + Palette + Width) -->
+    <!-- Section 1: Card Interface (Real Capture + Interactive Sandbox Side-by-Side) -->
     <section class="block" id="sim-layouts">
       <div class="wrap">
         <div class="kicker" data-i="k-1">Core Highlight 01 · Card Interface</div>
         <h2 data-i="h2-1">6 Panel Layouts × Live Palette &amp; Width Control</h2>
         <p class="lead narrow" data-i="p-1">Switch instantly between Bottom/Top shelves, Left/Right drawers, Center Spotlight, and Cursor Popover with Ctrl+L. Color cards by source app or content type, and resize with Ctrl+Wheel.</p>
-        <div class="sim-box">
-          <div class="sim-toolbar">
-            <div class="tool-group">
-              <button type="button" class="pill-btn on" data-st-layout="bottom" onclick="setStudioLayout('bottom')" data-i="l-bottom">Bottom Bar</button>
-              <button type="button" class="pill-btn" data-st-layout="top" onclick="setStudioLayout('top')" data-i="l-top">Top Bar</button>
-              <button type="button" class="pill-btn" data-st-layout="side-right" onclick="setStudioLayout('side-right')" data-i="l-right">Right Drawer</button>
-              <button type="button" class="pill-btn" data-st-layout="side-left" onclick="setStudioLayout('side-left')" data-i="l-left">Left Drawer</button>
-              <button type="button" class="pill-btn" data-st-layout="spotlight" onclick="setStudioLayout('spotlight')" data-i="l-spotlight">Spotlight</button>
-              <button type="button" class="pill-btn" data-st-layout="popover" onclick="setStudioLayout('popover')" data-i="l-popover">Popover</button>
+
+        <div class="dual-split">
+          <div class="split-card">
+            <div class="split-card-head">
+              <span class="split-tag"><span class="cs-dot"></span><span data-i="mode-video">Real Capture</span></span>
             </div>
-            <div class="tool-group">
-              <button type="button" class="pill-btn on" data-st-pal="app" onclick="setStudioPalette('app')" data-i="pal-app">App Accent Colors</button>
-              <button type="button" class="pill-btn" data-st-pal="type" onclick="setStudioPalette('type')" data-i="pal-type">Content Type Colors</button>
-              <label class="zoom-wrap">
-                <span data-i="w-label">Card Width</span>
-                <input type="range" min="180" max="265" value="215" oninput="setStudioCardWidth(this.value)" />
-                <span id="studio-w-val">215px</span>
-              </label>
+            <div class="cs-player" data-title-en="6 Panel Layouts Switching (Ctrl+L)" data-title-zh="6 种面板布局一键切换 (Ctrl+L)">
+              <div class="cs-media-wrap">
+                <span class="cs-badge"><span class="cs-dot"></span><span data-i="cs-live">Real Capture · Windows 11</span></span>
+                <video class="cs-video" muted loop playsinline preload="metadata" poster="assets/media/demo-layouts-poster.jpg">
+                  <source src="assets/media/demo-layouts.mp4" type="video/mp4" />
+                </video>
+                <div class="cs-hud">
+                  <button type="button" class="cs-btn cs-btn-play" aria-label="Play / Pause">⏸</button>
+                  <div class="cs-progress" role="slider" aria-label="Seek"><div class="cs-progress-fill"></div></div>
+                  <span class="cs-time">0:00 / 0:00</span>
+                  <button type="button" class="cs-btn cs-btn-speed">1×</button>
+                  <button type="button" class="cs-btn cs-btn-expand" aria-label="Expand">⤢</button>
+                </div>
+              </div>
             </div>
           </div>
-          <div id="studio-stage" class="studio-stage st-bottom">
-            <div class="studio-panel">
-              <div id="studio-cards" class="studio-cards palette-app">
-                <div class="scard" data-app="vscode" data-type="code">
-                  <div class="scard-head"><span>VS Code</span><span data-i="st-c1-t">Code</span></div>
-                  <div class="scard-body"><code>cargo test --lib</code><div data-i="st-c1-d">14 unit tests passed</div></div>
+
+          <div class="split-card">
+            <div class="split-card-head">
+              <span class="split-tag" data-i="mode-sandbox">Interactive Sandbox</span>
+            </div>
+            <div class="sim-box">
+              <div class="sim-toolbar">
+                <div class="tool-group">
+                  <button type="button" class="pill-btn on" data-st-layout="bottom" onclick="setStudioLayout('bottom')" data-i="l-bottom">Bottom Bar</button>
+                  <button type="button" class="pill-btn" data-st-layout="top" onclick="setStudioLayout('top')" data-i="l-top">Top Bar</button>
+                  <button type="button" class="pill-btn" data-st-layout="side-right" onclick="setStudioLayout('side-right')" data-i="l-right">Right Drawer</button>
+                  <button type="button" class="pill-btn" data-st-layout="side-left" onclick="setStudioLayout('side-left')" data-i="l-left">Left Drawer</button>
+                  <button type="button" class="pill-btn" data-st-layout="spotlight" onclick="setStudioLayout('spotlight')" data-i="l-spotlight">Spotlight</button>
+                  <button type="button" class="pill-btn" data-st-layout="popover" onclick="setStudioLayout('popover')" data-i="l-popover">Popover</button>
                 </div>
-                <div class="scard" data-app="figma" data-type="color">
-                  <div class="scard-head"><span>Figma</span><span data-i="st-c2-t">Color</span></div>
-                  <div class="scard-body"><div class="color-chip"><span class="color-dot"></span><span>#3B82F6</span></div><div data-i="st-c2-d">Sapphire Primary</div></div>
+                <div class="tool-group">
+                  <button type="button" class="pill-btn on" data-st-pal="app" onclick="setStudioPalette('app')" data-i="pal-app">App Accent Colors</button>
+                  <button type="button" class="pill-btn" data-st-pal="type" onclick="setStudioPalette('type')" data-i="pal-type">Content Type Colors</button>
+                  <label class="zoom-wrap">
+                    <span data-i="w-label">Card Width</span>
+                    <input type="range" min="180" max="265" value="215" oninput="setStudioCardWidth(this.value)" />
+                    <span id="studio-w-val">215px</span>
+                  </label>
                 </div>
-                <div class="scard" data-app="chrome" data-type="link">
-                  <div class="scard-head"><span>Chrome</span><span data-i="st-c3-t">Link</span></div>
-                  <div class="scard-body"><div>github.com/Muyky/LikePaste</div><div style="color:#94a3b8;font-size:11px;" data-i="st-c3-d">v2.2.0 Releases</div></div>
-                </div>
-                <div class="scard" data-app="notion" data-type="text">
-                  <div class="scard-head"><span>Notion</span><span data-i="st-c4-t">Markdown</span></div>
-                  <div class="scard-body"><div><strong data-i="st-c4-h">Checklist</strong></div><div style="color:#94a3b8;font-size:11px;" data-i="st-c4-d">[x] Ship v2.2.0 Docs</div></div>
+              </div>
+              <div id="studio-stage" class="studio-stage st-bottom">
+                <div class="studio-panel">
+                  <div id="studio-cards" class="studio-cards palette-app">
+                    <div class="scard" data-app="vscode" data-type="code">
+                      <div class="scard-head"><span>VS Code</span><span data-i="st-c1-t">Code</span></div>
+                      <div class="scard-body"><code>cargo test --lib</code><div data-i="st-c1-d">14 unit tests passed</div></div>
+                    </div>
+                    <div class="scard" data-app="figma" data-type="color">
+                      <div class="scard-head"><span>Figma</span><span data-i="st-c2-t">Color</span></div>
+                      <div class="scard-body"><div class="color-chip"><span class="color-dot"></span><span>#3B82F6</span></div><div data-i="st-c2-d">Sapphire Primary</div></div>
+                    </div>
+                    <div class="scard" data-app="chrome" data-type="link">
+                      <div class="scard-head"><span>Chrome</span><span data-i="st-c3-t">Link</span></div>
+                      <div class="scard-body"><div>github.com/Muyky/LikePaste</div><div style="color:#94a3b8;font-size:11px;" data-i="st-c3-d">v2.2.1 Releases</div></div>
+                    </div>
+                    <div class="scard" data-app="notion" data-type="text">
+                      <div class="scard-head"><span>Notion</span><span data-i="st-c4-t">Markdown</span></div>
+                      <div class="scard-body"><div><strong data-i="st-c4-h">Checklist</strong></div><div style="color:#94a3b8;font-size:11px;" data-i="st-c4-d">[x] Ship v2.2.1 Docs</div></div>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -196,145 +264,200 @@
       </div>
     </section>
 
-    <!-- Section 2: Multi-Spatial Forms & 1 <-> 2 Conversion -->
+    <!-- Section 2: Multi-Spatial Forms & 1 <-> 2 Conversion (Side-by-Side) -->
     <section class="block" id="sim-spatial">
       <div class="wrap">
         <div class="kicker" data-i="k-2">Core Highlight 02 · Spatial Forms &amp; 1 ⇄ 2 Conversion</div>
         <h2 data-i="h2-2">One Card, Four States: Shelf ⇄ Sticky Note ⇄ Capsule ⇄ Edge Strip</h2>
-        <p class="lead narrow" data-i="p-2">Click any stage below to watch a clipboard card transition seamlessly from the panel into persistent desktop spatial forms.</p>
-        <div class="sim-box">
-          <div class="flow-pipeline">
-            <button type="button" class="flow-node" data-flow-stage="shelf" onclick="setFlowStage('shelf')">
-              <small data-i="fn-1-s">Step 1 · In Panel</small>
-              <strong data-i="fn-1-t">Panel Card</strong>
-              <span data-i="fn-1-d">Ctrl+Drag Out / Right-Click</span>
-            </button>
-            <button type="button" class="flow-node on" data-flow-stage="card" onclick="setFlowStage('card')">
-              <small data-i="fn-2-s">Step 2 · Desktop Window</small>
-              <strong data-i="fn-2-t">Sticky Note</strong>
-              <span data-i="fn-2-d">6 Soft Tones · 4-Corner Resize</span>
-            </button>
-            <button type="button" class="flow-node" data-flow-stage="capsule" onclick="setFlowStage('capsule')">
-              <small data-i="fn-3-s">Step 3 · Compact Form</small>
-              <strong data-i="fn-3-t">Floating Capsule</strong>
-              <span data-i="fn-3-d">Double-Click / 1-Click Fold</span>
-            </button>
-            <button type="button" class="flow-node" data-flow-stage="strip" onclick="setFlowStage('strip')">
-              <small data-i="fn-4-s">Step 4 · Minimal Form</small>
-              <strong data-i="fn-4-t">Edge Strip (Hover Peek)</strong>
-              <span data-i="fn-4-d">Dock to Edge · Hover to Peek</span>
-            </button>
-          </div>
-          <div class="sim-toolbar">
-            <div class="tool-group">
-              <button type="button" class="pill-btn on" data-sp-edge="right" onclick="setSpatialEdge('right')" data-i="edge-r">Dock Right Edge</button>
-              <button type="button" class="pill-btn" data-sp-edge="left" onclick="setSpatialEdge('left')" data-i="edge-l">Dock Left Edge</button>
+        <p class="lead narrow" data-i="p-2">Pin any clipboard card to your desktop, collapse it into a compact floating capsule, or tuck it into an 18px auto-peeking edge strip that stays out of your way until hovered.</p>
+
+        <div class="dual-split">
+          <div class="split-card">
+            <div class="split-card-head">
+              <span class="split-tag"><span class="cs-dot"></span><span data-i="mode-video">Real Capture</span></span>
             </div>
-            <div class="tool-group">
-              <div class="swatch-row" aria-label="Sticky Note Theme">
-                <button type="button" class="swatch on" data-tone="default" style="background:#334155" onclick="setSpatialTone('default')" title="Default"></button>
-                <button type="button" class="swatch" data-tone="yellow" style="background:#ca8a04" onclick="setSpatialTone('yellow')" title="Yellow"></button>
-                <button type="button" class="swatch" data-tone="blue" style="background:#2563eb" onclick="setSpatialTone('blue')" title="Blue"></button>
-                <button type="button" class="swatch" data-tone="green" style="background:#059669" onclick="setSpatialTone('green')" title="Green"></button>
-                <button type="button" class="swatch" data-tone="pink" style="background:#db2777" onclick="setSpatialTone('pink')" title="Pink"></button>
-                <button type="button" class="swatch" data-tone="purple" style="background:#7c3aed" onclick="setSpatialTone('purple')" title="Purple"></button>
-              </div>
-              <button type="button" id="sp-fs-btn" class="pill-btn" onclick="toggleSpatialFs()" data-i="sp-fs">Simulate Fullscreen App</button>
-            </div>
-          </div>
-          <div class="spatial-stage">
-            <div class="desktop-bg-hint" id="sp-stage-hint"></div>
-            <div id="pin-entity" class="pin-entity state-card tone-default edge-right" onclick="toggleStripPeek()">
-              <div class="pin-strip-label">PIN</div>
-              <div class="pin-card-inner">
-                <div class="pin-card-head">
-                  <span data-i="pin-title">📌 Release Checklist</span>
-                  <span style="font-size:10px;opacity:.7;" data-i="pin-topmost">Topmost</span>
-                </div>
-                <div class="pin-card-body">
-                  <div data-i="pin-i1">[x] cargo test --lib (14/14)</div>
-                  <div data-i="pin-i2">[x] pnpm.cmd tauri build</div>
-                  <div data-i="pin-i3">[ ] Publish LikePaste v2.2.0</div>
+            <div class="cs-player" data-title-en="Multi-Spatial Forms: Sticky Note ⇄ Capsule ⇄ Edge Strip" data-title-zh="多空间形态自由转换：便签 ⇄ 悬浮胶囊 ⇄ 贴边微条">
+              <div class="cs-media-wrap">
+                <span class="cs-badge"><span class="cs-dot"></span><span data-i="cs-live">Real Capture · Windows 11</span></span>
+                <video class="cs-video" muted loop playsinline preload="metadata" poster="assets/media/demo-spatial-poster.jpg">
+                  <source src="assets/media/demo-spatial.mp4" type="video/mp4" />
+                </video>
+                <div class="cs-hud">
+                  <button type="button" class="cs-btn cs-btn-play" aria-label="Play / Pause">⏸</button>
+                  <div class="cs-progress" role="slider" aria-label="Seek"><div class="cs-progress-fill"></div></div>
+                  <span class="cs-time">0:00 / 0:00</span>
+                  <button type="button" class="cs-btn cs-btn-speed">1×</button>
+                  <button type="button" class="cs-btn cs-btn-expand" aria-label="Expand">⤢</button>
                 </div>
               </div>
             </div>
-            <div id="fs-overlay" class="fs-overlay">
-              <div data-i="sp-fs-msg">🎬 Fullscreen app detected — desktop cards &amp; edge strips temporarily hidden</div>
+          </div>
+
+          <div class="split-card">
+            <div class="split-card-head">
+              <span class="split-tag" data-i="mode-sandbox">Interactive Sandbox</span>
+            </div>
+            <div class="sim-box">
+              <div class="flow-pipeline">
+                <button type="button" class="flow-node" data-flow-stage="shelf" onclick="setFlowStage('shelf')">
+                  <small data-i="fn-1-s">Step 1 · In Panel</small>
+                  <strong data-i="fn-1-t">Panel Card</strong>
+                  <span data-i="fn-1-d">Ctrl+Drag Out / Right-Click</span>
+                </button>
+                <button type="button" class="flow-node on" data-flow-stage="card" onclick="setFlowStage('card')">
+                  <small data-i="fn-2-s">Step 2 · Desktop Window</small>
+                  <strong data-i="fn-2-t">Sticky Note</strong>
+                  <span data-i="fn-2-d">6 Soft Tones · 4-Corner Resize</span>
+                </button>
+                <button type="button" class="flow-node" data-flow-stage="capsule" onclick="setFlowStage('capsule')">
+                  <small data-i="fn-3-s">Step 3 · Compact Form</small>
+                  <strong data-i="fn-3-t">Floating Capsule</strong>
+                  <span data-i="fn-3-d">Double-Click / 1-Click Fold</span>
+                </button>
+                <button type="button" class="flow-node" data-flow-stage="strip" onclick="setFlowStage('strip')">
+                  <small data-i="fn-4-s">Step 4 · Minimal Form</small>
+                  <strong data-i="fn-4-t">Edge Strip (Hover Peek)</strong>
+                  <span data-i="fn-4-d">Dock to Edge · Hover to Peek</span>
+                </button>
+              </div>
+              <div class="sim-toolbar">
+                <div class="tool-group">
+                  <button type="button" class="pill-btn on" data-sp-edge="right" onclick="setSpatialEdge('right')" data-i="edge-r">Dock Right Edge</button>
+                  <button type="button" class="pill-btn" data-sp-edge="left" onclick="setSpatialEdge('left')" data-i="edge-l">Dock Left Edge</button>
+                </div>
+                <div class="tool-group">
+                  <div class="swatch-row" aria-label="Sticky Note Theme">
+                    <button type="button" class="swatch on" data-tone="default" style="background:#334155" onclick="setSpatialTone('default')" title="Default"></button>
+                    <button type="button" class="swatch" data-tone="yellow" style="background:#ca8a04" onclick="setSpatialTone('yellow')" title="Yellow"></button>
+                    <button type="button" class="swatch" data-tone="blue" style="background:#2563eb" onclick="setSpatialTone('blue')" title="Blue"></button>
+                    <button type="button" class="swatch" data-tone="green" style="background:#059669" onclick="setSpatialTone('green')" title="Green"></button>
+                    <button type="button" class="swatch" data-tone="pink" style="background:#db2777" onclick="setSpatialTone('pink')" title="Pink"></button>
+                    <button type="button" class="swatch" data-tone="purple" style="background:#7c3aed" onclick="setSpatialTone('purple')" title="Purple"></button>
+                  </div>
+                  <button type="button" id="sp-fs-btn" class="pill-btn" onclick="toggleSpatialFs()" data-i="sp-fs">Simulate Fullscreen App</button>
+                </div>
+              </div>
+              <div class="spatial-stage">
+                <div class="desktop-bg-hint" id="sp-stage-hint"></div>
+                <div id="pin-entity" class="pin-entity state-card tone-default edge-right" onclick="toggleStripPeek()">
+                  <div class="pin-strip-label">PIN</div>
+                  <div class="pin-card-inner">
+                    <div class="pin-card-head">
+                      <span data-i="pin-title">📌 Release Checklist</span>
+                      <span style="font-size:10px;opacity:.7;" data-i="pin-topmost">Topmost</span>
+                    </div>
+                    <div class="pin-card-body">
+                      <div data-i="pin-i1">[x] cargo test --lib (15/15)</div>
+                      <div data-i="pin-i2">[x] pnpm.cmd tauri build</div>
+                      <div data-i="pin-i3">[ ] Publish LikePaste v2.2.1</div>
+                    </div>
+                  </div>
+                </div>
+                <div id="fs-overlay" class="fs-overlay">
+                  <div data-i="sp-fs-msg">🎬 Fullscreen app detected — desktop cards &amp; edge strips temporarily hidden</div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Section 3: Supporting Engines (Tabbed OCR + Smart Action + 4 Cards) -->
+    <!-- Section 3: Screenshot Quick Access & Pin to Desktop -->
+    <section class="block" id="demo-pin">
+      <div class="wrap">
+        <div class="kicker" data-i="k-pin">Core Highlight 03 · Screenshot Pin</div>
+        <h2 data-i="h2-pin">Snap, Preview, and Pin Right Beside Your Work</h2>
+        <p class="lead narrow" data-i="p-pin">Every screenshot pops up an unobtrusive quick-access overlay. Pin multiple images side-by-side without overlapping, adjust opacity, or collapse them into capsules while referencing documents.</p>
+
+        <div class="cs-player" style="margin-top:22px;" data-title-en="Screenshot Quick Access & Desktop Pinning" data-title-zh="截图快捷浮窗与桌面贴图演示">
+          <div class="cs-media-wrap">
+            <span class="cs-badge"><span class="cs-dot"></span><span data-i="cs-live">Real Capture · Windows 11</span></span>
+            <video class="cs-video" muted loop playsinline preload="metadata" poster="assets/media/demo-pin-image-poster.jpg">
+              <source src="assets/media/demo-pin-image.mp4" type="video/mp4" />
+            </video>
+            <div class="cs-hud">
+              <button type="button" class="cs-btn cs-btn-play" aria-label="Play / Pause">⏸</button>
+              <div class="cs-progress" role="slider" aria-label="Seek"><div class="cs-progress-fill"></div></div>
+              <span class="cs-time">0:00 / 0:00</span>
+              <button type="button" class="cs-btn cs-btn-speed">1×</button>
+              <button type="button" class="cs-btn cs-btn-expand" aria-label="Expand">⤢</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="pin-highlights">
+          <div class="pin-hi">
+            <strong data-i="pin-h1-t">Multi-Image Quick Overlay</strong>
+            <span data-i="pin-h1-d">Copy one or multiple screenshots from Snipping Tool or Explorer and act on them immediately.</span>
+          </div>
+          <div class="pin-hi">
+            <strong data-i="pin-h2-t">Adjacent Non-Overlapping Placement</strong>
+            <span data-i="pin-h2-d">Pinned images open cleanly beside the quick-access overlay using 2D slot detection—never stacked blindly.</span>
+          </div>
+          <div class="pin-hi">
+            <strong data-i="pin-h3-t">Opacity, Zoom &amp; Hover Toolbar</strong>
+            <span data-i="pin-h3-d">Scroll to zoom, adjust transparency for tracing/comparing, or morph into a capsule/strip anytime.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 4: Smart Action Pill & Supporting Engines (Side-by-Side) -->
     <section class="block" id="sim-labs">
       <div class="wrap">
-        <div class="kicker" data-i="k-3">Supporting Engines</div>
-        <h2 data-i="h2-3">Offline intelligence built into every card</h2>
-        <p class="lead narrow" data-i="p-3">Beyond Card UI and spatial forms, LikePaste includes offline bilingual OCR, Smart Action Pill, and local-first privacy.</p>
+        <div class="kicker" data-i="k-3">Supporting Engines · Smart Action Pill</div>
+        <h2 data-i="h2-3">Zero-Focus URL &amp; Content Recognition</h2>
+        <p class="lead narrow" data-i="p-3">Copy a URL, academic DOI, Unix timestamp, or minified JSON—LikePaste quietly surfaces a non-stealing action pill so you can open, clean, or format in one click.</p>
 
-        <div class="sim-box">
-          <div class="sim-toolbar">
-            <div class="tool-group">
-              <button type="button" class="pill-btn on" data-lab-tab="ocr" onclick="setLabTab('ocr')" data-i="lab-ocr">Offline Bilingual OCR &amp; Live Text</button>
-              <button type="button" class="pill-btn" data-lab-tab="smart" onclick="setLabTab('smart')" data-i="lab-smart">Zero-Focus Smart Action Pill</button>
+        <div class="dual-split">
+          <div class="split-card">
+            <div class="split-card-head">
+              <span class="split-tag"><span class="cs-dot"></span><span data-i="mode-video">Real Capture</span></span>
             </div>
-          </div>
-
-          <div id="lab-ocr" class="lab-panel active">
-            <div class="ocr-split">
-              <div class="ocr-canvas-wrap">
-                <div class="ocr-shot">
-                  <div class="ocr-shot-head">
-                    <span>Screenshot_2026_12.png</span>
-                    <span>Windows.Media.Ocr</span>
-                  </div>
-                  <div class="ocr-line">
-                    <button type="button" class="ocr-word selected" data-idx="0" data-line="1" onclick="toggleOcrWord(this)">LikePaste</button>
-                    <button type="button" class="ocr-word selected" data-idx="1" data-line="1" onclick="toggleOcrWord(this)">v2.2.0</button>
-                    <button type="button" class="ocr-word selected" data-idx="2" data-line="1" data-i="ocr-w-2" onclick="toggleOcrWord(this)">Bilingual</button>
-                    <button type="button" class="ocr-word selected" data-idx="3" data-line="1" onclick="toggleOcrWord(this)">OCR</button>
-                  </div>
-                  <div class="ocr-line">
-                    <button type="button" class="ocr-word selected" data-idx="4" data-line="2" onclick="toggleOcrWord(this)">Local-First</button>
-                    <button type="button" class="ocr-word selected" data-idx="5" data-line="2" onclick="toggleOcrWord(this)">Clipboard</button>
-                    <button type="button" class="ocr-word selected" data-idx="6" data-line="2" onclick="toggleOcrWord(this)">Workspace</button>
-                    <button type="button" class="ocr-word selected" data-idx="7" data-line="2" data-i="ocr-w-7" onclick="toggleOcrWord(this)">Zero-Upload</button>
-                  </div>
-                </div>
-              </div>
-              <div class="ocr-drawer">
-                <div class="tool-group">
-                  <button type="button" id="ocr-btn-layout" class="pill-btn on" onclick="setOcrMerge(false)" data-i="ocr-mode-layout">Preserve Layout</button>
-                  <button type="button" id="ocr-btn-merge" class="pill-btn" onclick="setOcrMerge(true)" data-i="ocr-mode-merge">Smart Merge Lines</button>
-                </div>
-                <div id="ocr-output" class="ocr-output"></div>
-                <div style="display:flex;justify-content:flex-end;">
-                  <button type="button" id="ocr-copy-btn" class="pill-btn on" onclick="copyOcrOutput()" data-i="ocr-copy-btn">Copy Extracted</button>
+            <div class="cs-player" data-title-en="Zero-Focus Smart Action Pill (URL Recognition)" data-title-zh="Smart Action 零打扰网页链接识别浮窗">
+              <div class="cs-media-wrap">
+                <span class="cs-badge"><span class="cs-dot"></span><span data-i="cs-live">Real Capture · Windows 11</span></span>
+                <video class="cs-video" muted loop playsinline preload="metadata" poster="assets/media/demo-smart-link-poster.jpg">
+                  <source src="assets/media/demo-smart-link.mp4" type="video/mp4" />
+                </video>
+                <div class="cs-hud">
+                  <button type="button" class="cs-btn cs-btn-play" aria-label="Play / Pause">⏸</button>
+                  <div class="cs-progress" role="slider" aria-label="Seek"><div class="cs-progress-fill"></div></div>
+                  <span class="cs-time">0:00 / 0:00</span>
+                  <button type="button" class="cs-btn cs-btn-speed">1×</button>
+                  <button type="button" class="cs-btn cs-btn-expand" aria-label="Expand">⤢</button>
                 </div>
               </div>
             </div>
           </div>
 
-          <div id="lab-smart" class="lab-panel">
-            <div class="smart-stage">
-              <div class="tool-group">
-                <button type="button" class="pill-btn on" data-smart-key="doi" onclick="triggerSmartScenario('doi')" data-i="sm-doi">Academic DOI</button>
-                <button type="button" class="pill-btn" data-smart-key="ts" onclick="triggerSmartScenario('ts')" data-i="sm-ts">Unix Timestamp</button>
-                <button type="button" class="pill-btn" data-smart-key="url" onclick="triggerSmartScenario('url')" data-i="sm-url">Tracking URL</button>
-                <button type="button" class="pill-btn" data-smart-key="json" onclick="triggerSmartScenario('json')" data-i="sm-json">Minified JSON</button>
-              </div>
-              <div id="smart-raw" class="smart-input-preview"></div>
-              <div class="smart-pill">
-                <div class="smart-pill-row">
-                  <div>
-                    <span id="smart-badge" class="smart-badge"></span>
-                    <div id="smart-title" class="smart-title"></div>
+          <div class="split-card">
+            <div class="split-card-head">
+              <span class="split-tag" data-i="mode-smart-sb">Interactive Smart Pill</span>
+            </div>
+            <div class="sim-box">
+              <div id="lab-smart" class="lab-panel active">
+                <div class="smart-stage">
+                  <div class="tool-group">
+                    <button type="button" class="pill-btn on" data-smart-key="doi" onclick="triggerSmartScenario('doi')" data-i="sm-doi">Academic DOI</button>
+                    <button type="button" class="pill-btn" data-smart-key="ts" onclick="triggerSmartScenario('ts')" data-i="sm-ts">Unix Timestamp</button>
+                    <button type="button" class="pill-btn" data-smart-key="url" onclick="triggerSmartScenario('url')" data-i="sm-url">Tracking URL</button>
+                    <button type="button" class="pill-btn" data-smart-key="json" onclick="triggerSmartScenario('json')" data-i="sm-json">Minified JSON</button>
                   </div>
-                  <button type="button" id="smart-act-btn" class="smart-act-btn" onclick="runSmartAction()"></button>
+                  <div id="smart-raw" class="smart-input-preview"></div>
+                  <div class="smart-pill">
+                    <div class="smart-pill-row">
+                      <div>
+                        <span id="smart-badge" class="smart-badge"></span>
+                        <div id="smart-title" class="smart-title"></div>
+                      </div>
+                      <button type="button" id="smart-act-btn" class="smart-act-btn" onclick="runSmartAction()"></button>
+                    </div>
+                    <pre id="smart-result" class="smart-result"></pre>
+                    <div id="smart-bar" class="smart-bar running"></div>
+                  </div>
                 </div>
-                <pre id="smart-result" class="smart-result"></pre>
-                <div id="smart-bar" class="smart-bar running"></div>
               </div>
             </div>
           </div>
@@ -354,8 +477,8 @@
             <p data-i="m3-p">Preserves native Word/Excel/PowerPoint binary formats with per-app merge or plain-text rules.</p>
           </article>
           <article class="card">
-            <h3 data-i="m4-t">100% Local Privacy &amp; Upgrades</h3>
-            <p data-i="m4-p">SQLite WAL + atomic settings.json, secret masking/TTL, and 1-click full JSON backup/restore.</p>
+            <h3 data-i="m4-t">100% Local Privacy &amp; Ctrl+Z Undo</h3>
+            <p data-i="m4-p">SQLite WAL + atomic settings.json, secret masking/TTL, and instant Ctrl+Z lossless delete recovery.</p>
           </article>
         </div>
       </div>
@@ -385,7 +508,7 @@
               <div class="sc-row"><kbd>Space</kbd><span data-i="sc-r7">QuickLook Preview</span></div>
               <div class="sc-row"><kbd>Ctrl + N</kbd><span data-i="sc-r8">New Markdown / Code Card</span></div>
               <div class="sc-row"><kbd>Ctrl + L</kbd><span data-i="sc-r9">Cycle 6 Layouts</span></div>
-              <div class="sc-row"><kbd>F2 / F / Q</kbd><span data-i="sc-r10">Alias / Star / Stack</span></div>
+              <div class="sc-row"><kbd>Ctrl + Z</kbd><span data-i="sc-r10">Undo Delete</span></div>
             </div>
           </div>
           <div class="sc-panel">
@@ -405,7 +528,7 @@
     <!-- Download -->
     <section class="block" id="download">
       <div class="wrap">
-        <div class="kicker" data-i="k-dl">Get LikePaste v2.2.0</div>
+        <div class="kicker" data-i="k-dl">Get LikePaste v2.2.1</div>
         <h2 data-i="h2-dl">Ready in under a minute</h2>
         <p class="lead narrow" data-i="p-dl">Includes a 3-step welcome guide on first launch. Available as NSIS setup or portable .exe.</p>
         <div class="download-grid">
@@ -414,7 +537,7 @@
               <span class="dl-tag" data-i="dl1-tag">Recommended · Installer</span>
               <h3 data-i="dl1-t">Windows Setup (x64)</h3>
               <p data-i="dl1-p">Standard NSIS installer. Upgrading in place preserves all history and settings.json.</p>
-              <div class="dl-file">LikePaste_2.2.0_x64-setup.exe</div>
+              <div class="dl-file">LikePaste_2.2.1_x64-setup.exe</div>
             </div>
             <div>
               <a class="button primary" href="https://github.com/Muyky/LikePaste/releases/latest" target="_blank" rel="noopener" data-i="dl1-btn">Download Setup .exe</a>
@@ -461,6 +584,17 @@
       </div>
     </section>
   </main>
+
+  <!-- Video Lightbox Modal -->
+  <div id="video-lightbox" class="video-lightbox" role="dialog" aria-modal="true" aria-labelledby="lb-title">
+    <div class="lb-dialog">
+      <div class="lb-head">
+        <span id="lb-title" class="lb-title">LikePaste Demo</span>
+        <button id="lb-close" class="lb-close" type="button" aria-label="Close">&times;</button>
+      </div>
+      <video id="lb-video" class="lb-video" controls loop playsinline></video>
+    </div>
+  </div>
 
   <footer>
     <div class="wrap foot-row">

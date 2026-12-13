@@ -1,17 +1,17 @@
 (function () {
   var dict = {
     zh: {
-      'rr-tag': 'v2.2.0 正式发布',
-      'rr-text': '一页式快捷键速查、3 步极简引导与全套开源许可上线',
+      'rr-tag': 'v2.2.1 正式发布',
+      'rr-text': '全库中英校验门禁、多图快捷浮窗、防遮挡邻近贴图与 Ctrl+Z 撤回删除上线',
       'rr-cta': '查看更新日志 →',
       'nav-layouts': '卡片界面',
       'nav-spatial': '空间转换',
-      'nav-labs': '硬核引擎',
+      'nav-pin': '截图贴图',
+      'nav-labs': '智能链接',
       'nav-sc': '快捷键',
       'nav-dl': '下载',
-      'nav-faq': 'FAQ',
       'nav-star': 'GitHub',
-      'nav-dl-btn': '下载 v2.2.0',
+      'nav-dl-btn': '下载 v2.2.1',
       'badge-1': '卡片界面 × 多空间形态',
       'badge-2': 'Windows 10 / 11',
       'badge-3': '100% 本地离线',
@@ -20,9 +20,12 @@
       'h1c': '。',
       'lead': '平时以高辨识卡片流静默收纳；需要对照时一键钉到桌面、折叠为悬浮胶囊，或贴边收起为悬停即看的微条——在面板卡片与桌面空间形态之间无缝流转。',
       'hook': '<b>卡片流 · 桌面便签 · 悬浮胶囊 · 贴边微条</b> · 全部实时联动持久化。',
-      'cta-dl': '下载 v2.2.0 安装包',
+      'cta-dl': '下载 v2.2.1 安装包',
       'cta-gh': '浏览 GitHub 仓库',
       'works': '支持安装包与绿色单文件 · 覆盖更新不丢失任何偏好与卡片',
+
+      'hero-mode-cinema': '● 实机演示',
+      'hero-mode-sim': '⚡ 交互模拟',
       'sim-copy-btn': '⚡ 模拟 Ctrl+C',
       'tab-bottom': '底部横栏',
       'tab-spotlight': '居中双栏',
@@ -31,12 +34,27 @@
       'hero-search-ph': '搜索卡片内容、别名或 OCR 文字...',
       'float-hint': '点击下方卡片右上角「📌 钉桌面」，体验卡片从面板飞向桌面并随时变形',
       'hero-cap': '点击任意卡片的 📌 按钮钉到上方桌面，再点击「便签 / 胶囊 / 边条」实时转换形态',
+
+      'cs-live': '实机录制 · Windows 11',
+      'ctab-layouts': '6 种布局',
+      'ctab-spatial': '多空间形态',
+      'ctab-pin': '截图贴图',
+      'ctab-smart': '链接识别',
+      'ccap-layouts': 'Windows 11 实机演示：Ctrl+L 一键轮换底部、顶部、左右抽屉、居中双栏与鼠标浮窗',
+      'ccap-spatial': 'Windows 11 实机演示：面板卡片 ⇄ 桌面便签 ⇄ 悬浮胶囊 ⇄ 18px 贴边微条自由转换',
+      'ccap-pin': 'Windows 11 实机演示：截图快捷浮窗、邻近不重叠桌面贴图与透明度调节',
+      'ccap-smart': 'Windows 11 实机演示：复制网页链接时静默弹出 Smart Action 浮窗，零打扰一键打开或净化',
+
+      'mode-video': '实机演示',
+      'mode-sandbox': '交互沙盒',
+      'mode-smart-sb': '交互体验',
+
       'p1-t': '高辨识卡片界面',
       'p1-d': '按来源应用主色或内容类型自动着色，6 种布局模式 + Ctrl+滚轮自由调宽。',
       'p2-t': '多空间桌面形态',
       'p2-d': '独立悬浮便签、紧凑胶囊、左右贴边微条（悬停即看），全屏游戏/视频自动隐藏。',
-      'p3-t': '1 ⇄ 2 无缝转换',
-      'p3-d': 'Ctrl+拖出 / 右键一键钉桌面，桌面形态随时还原或展开，重启自动恢复。',
+      'p3-t': '截图贴图 & 智能链接',
+      'p3-d': '截图即现快捷浮窗，不重叠邻近贴图；复制网页链接静默弹出零打扰动作胶囊。',
 
       'k-1': '核心亮点 01 · 卡片界面',
       'h2-1': '6 种面板布局 × 配色与宽度自由定制',
@@ -51,18 +69,18 @@
       'pal-type': '按内容类型配色',
       'w-label': '卡片宽度',
       'st-c1-t': '代码',
-      'st-c1-d': '14 项单元测试全部通过',
+      'st-c1-d': '15 项单元测试全部通过',
       'st-c2-t': '色值',
       'st-c2-d': '宝石蓝主色',
       'st-c3-t': '链接',
-      'st-c3-d': 'v2.2.0 发布页',
+      'st-c3-d': 'v2.2.1 发布页',
       'st-c4-t': '笔记',
       'st-c4-h': '待办清单',
-      'st-c4-d': '[x] 完善 v2.2.0 文档',
+      'st-c4-d': '[x] 完善 v2.2.1 文档',
 
       'k-2': '核心亮点 02 · 多空间形态与 1 ⇄ 2 转换',
       'h2-2': '一卡四态：面板卡片 ⇄ 桌面便签 ⇄ 胶囊 ⇄ 贴边微条',
-      'p-2': '点击下方流程节点或形态按钮，体验同一张卡片如何在剪贴板面板与多种桌面空间形态之间自由转换。',
+      'p-2': '任意剪贴板卡片均可钉到桌面成为独立窗口、折叠为紧凑悬浮胶囊，或收起为 18px 贴边微条——平时不占工作区，鼠标轻扫即滑出预览。',
       'fn-1-s': 'Step 1 · 面板内',
       'fn-1-t': '面板卡片',
       'fn-1-d': 'Ctrl+拖出 / 右键钉桌面',
@@ -86,21 +104,23 @@
       'sp-fs-msg': '🎬 检测到全屏应用运行中 — 已自动临时隐藏所有桌面便签与边条',
       'pin-title': '📌 发布检查清单',
       'pin-topmost': '置顶',
-      'pin-i1': '[x] 单元测试通过 (14/14)',
+      'pin-i1': '[x] 单元测试通过 (15/15)',
       'pin-i2': '[x] 安装包构建完成',
-      'pin-i3': '[ ] 发布 LikePaste v2.2.0',
+      'pin-i3': '[ ] 发布 LikePaste v2.2.1',
 
-      'k-3': '幕后能力引擎',
-      'h2-3': '为每一张卡片注入离线智能与高效工具',
-      'p-3': '在卡片界面与多空间形态之外，LikePaste 内置离线双语 OCR、Smart Action 动作胶囊与全套本地隐私保护。',
-      'lab-ocr': '离线双语 OCR & Live Text 选字',
-      'lab-smart': 'Smart Action 零打扰动作浮窗',
-      'ocr-w-2': '离线双语',
-      'ocr-w-7': '零上传',
-      'ocr-mode-layout': '还原图片排版',
-      'ocr-mode-merge': '智能合并断行',
-      'ocr-copy-btn': '复制提取文本',
-      'ocr-copied': '已复制！',
+      'k-pin': '核心亮点 03 · 截图贴图',
+      'h2-pin': '截图即现快捷浮窗，随手钉在工作区旁',
+      'p-pin': '每次截图或批量复制图片后，LikePaste 都会弹出不抢焦点的快捷浮窗。支持邻近不重叠贴图、透明度与缩放微调，以及随时折叠为胶囊或贴边微条。',
+      'pin-h1-t': '单张 / 多图快捷浮窗',
+      'pin-h1-d': '系统截图或资源管理器复制多张图片后立即浮现，可逐张预览、复制或一键贴图。',
+      'pin-h2-t': '邻近不重叠智能排布',
+      'pin-h2-d': '通过 2D 空位检测算法在快捷浮窗旁展开桌面贴图，绝不盲目堆叠或遮挡浮窗本身。',
+      'pin-h3-t': '滚轮缩放 · 透明度 · 悬停工具栏',
+      'pin-h3-d': '支持滚轮无级缩放、调节半透明方便描图或对比文档，并可随时切换胶囊或贴边形态。',
+
+      'k-3': '幕后能力引擎 · Smart Action 浮窗',
+      'h2-3': '零打扰网页链接与智能内容识别',
+      'p-3': '复制网页链接、学术 DOI、Unix 时间戳或压缩 JSON 时，在角落静默弹出不抢焦点的动作胶囊，一键直达浏览器、净化追踪参数或格式化。',
       'sm-doi': '学术 DOI',
       'sm-ts': 'Unix 时间戳',
       'sm-url': '追踪参数链接',
@@ -111,8 +131,8 @@
       'm2-p': 'Alt+Shift+V 按队列顺序粘贴批量填表；Scratchpad 自动收集连续复制为 Markdown 笔记。',
       'm3-t': 'Office 原生格式快照',
       'm3-p': 'Word / Excel / PPT 连续复制保留底层二进制格式，按目标软件切换智能合并或纯文本。',
-      'm4-t': '100% 本地隐私 & 无损升级',
-      'm4-p': 'SQLite WAL + settings.json 原子双写，敏感凭据脱敏自毁，覆盖升级不丢配置。',
+      'm4-t': '100% 本地隐私 & Ctrl+Z 撤回',
+      'm4-p': 'SQLite WAL + settings.json 原子双写，敏感凭据脱敏自毁，误删支持 Ctrl+Z 瞬间无损恢复。',
 
       'k-sc': '全键盘流',
       'h2-sc': '按 Ctrl+/ 随时呼出一页速查卡',
@@ -129,14 +149,14 @@
       'sc-r7': 'QuickLook 大窗预览',
       'sc-r8': '新建 Markdown / 代码卡片',
       'sc-r9': '轮换 6 种界面布局',
-      'sc-r10': '改别名 / 星标 / 入队',
+      'sc-r10': '撤回最近删除的卡片',
       'sc-r11': '实时调节卡片宽度',
       'sc-r12': '多选卡片并批量合并',
       'sc-r13': '拖出生成桌面浮空便签',
       'sc-r14': '贴边收起为悬停微条',
       'sc-r15': '100% / 800% 缩放看图',
 
-      'k-dl': '获取 LikePaste v2.2.0',
+      'k-dl': '获取 LikePaste v2.2.1',
       'h2-dl': '一分钟上手，开箱即用',
       'p-dl': '首次启动自动弹出 3 步极简引导，支持安装包与绿色单文件。',
       'dl1-tag': '推荐 · 安装版',
@@ -163,17 +183,17 @@
       'foot-lic': 'MIT 开源协议'
     },
     en: {
-      'rr-tag': 'v2.2.0 OUT NOW',
-      'rr-text': 'One-page shortcut cheatsheet, 3-step onboarding & open-source docs',
+      'rr-tag': 'v2.2.1 OUT NOW',
+      'rr-text': 'Full i18n gate, multi-image quick overlay, adjacent pinning & Ctrl+Z undo delete',
       'rr-cta': 'See changelog →',
       'nav-layouts': 'Card UI',
       'nav-spatial': 'Spatial Forms',
-      'nav-labs': 'Engines',
+      'nav-pin': 'Screenshot Pin',
+      'nav-labs': 'Smart Link',
       'nav-sc': 'Shortcuts',
       'nav-dl': 'Download',
-      'nav-faq': 'FAQ',
       'nav-star': 'GitHub',
-      'nav-dl-btn': 'Get v2.2.0',
+      'nav-dl-btn': 'Get v2.2.1',
       'badge-1': 'Card UI × Spatial Forms',
       'badge-2': 'Windows 10 / 11',
       'badge-3': '100% Local Offline',
@@ -182,9 +202,12 @@
       'h1c': '.',
       'lead': 'Browse history in a high-contrast card stream, then pin any card straight onto your desktop as a sticky note, collapse it into a floating capsule, or tuck it into an auto-peeking edge strip.',
       'hook': '<b>Card Shelf · Desktop Note · Floating Capsule · Edge Strip</b> · Fluidly convertible.',
-      'cta-dl': 'Download v2.2.0',
+      'cta-dl': 'Download v2.2.1',
       'cta-gh': 'View on GitHub',
       'works': 'Installer & portable .exe · Safe in-place upgrades preserving all settings & cards',
+
+      'hero-mode-cinema': '● Real Capture',
+      'hero-mode-sim': '⚡ Interactive Sim',
       'sim-copy-btn': '⚡ Simulate Ctrl+C',
       'tab-bottom': 'Bottom',
       'tab-spotlight': 'Spotlight',
@@ -193,12 +216,27 @@
       'hero-search-ph': 'Search cards, aliases, or OCR text...',
       'float-hint': 'Click "📌 Pin" on any card below to fly it onto the desktop and morph its form',
       'hero-cap': 'Click 📌 on any card to pin it to the desktop space above, then morph between Card / Capsule / Strip',
+
+      'cs-live': 'Real Capture · Windows 11',
+      'ctab-layouts': '6 Layouts',
+      'ctab-spatial': 'Spatial Forms',
+      'ctab-pin': 'Screenshot Pin',
+      'ctab-smart': 'Smart Link',
+      'ccap-layouts': 'Real Windows 11 capture: cycle Bottom, Top, Left/Right Drawers, Spotlight & Cursor Popover with Ctrl+L',
+      'ccap-spatial': 'Real Windows 11 capture: fluidly convert between Panel Card ⇄ Sticky Note ⇄ Capsule ⇄ 18px Edge Strip',
+      'ccap-pin': 'Real Windows 11 capture: instant screenshot quick-access overlay, adjacent pinning & opacity control',
+      'ccap-smart': 'Real Windows 11 capture: copy a URL to trigger the zero-focus Smart Action Pill in the corner',
+
+      'mode-video': 'Real Capture',
+      'mode-sandbox': 'Interactive Sandbox',
+      'mode-smart-sb': 'Interactive Smart Pill',
+
       'p1-t': 'Card-First UI',
       'p1-d': 'Auto-colored by source app or content type, 6 panel layouts, and Ctrl+Wheel card width.',
       'p2-t': 'Multi-Spatial Forms',
       'p2-d': 'Desktop sticky notes, compact capsules, and auto-peeking edge strips that hide during fullscreen.',
-      'p3-t': 'Fluid 1 ⇄ 2 Conversion',
-      'p3-d': 'Ctrl+Drag out or right-click to pin; morph forms anytime with automatic state persistence.',
+      'p3-t': 'Screenshot & Smart Actions',
+      'p3-d': 'Instant quick-access overlay for screenshots, adjacent desktop pinning, and zero-focus URL pills.',
 
       'k-1': 'Core Highlight 01 · Card Interface',
       'h2-1': '6 Panel Layouts × Live Palette & Width Control',
@@ -213,18 +251,18 @@
       'pal-type': 'Content Type Colors',
       'w-label': 'Card Width',
       'st-c1-t': 'Code',
-      'st-c1-d': '14 unit tests passed',
+      'st-c1-d': '15 unit tests passed',
       'st-c2-t': 'Color',
       'st-c2-d': 'Sapphire Primary',
       'st-c3-t': 'Link',
-      'st-c3-d': 'v2.2.0 Releases',
+      'st-c3-d': 'v2.2.1 Releases',
       'st-c4-t': 'Markdown',
       'st-c4-h': 'Checklist',
-      'st-c4-d': '[x] Ship v2.2.0 Docs',
+      'st-c4-d': '[x] Ship v2.2.1 Docs',
 
       'k-2': 'Core Highlight 02 · Spatial Forms & 1 ⇄ 2 Conversion',
       'h2-2': 'One Card, Four States: Shelf ⇄ Sticky Note ⇄ Capsule ⇄ Edge Strip',
-      'p-2': 'Click any stage below to watch a clipboard card transition seamlessly from the panel into persistent desktop spatial forms.',
+      'p-2': 'Pin any clipboard card to your desktop, collapse it into a compact floating capsule, or tuck it into an 18px auto-peeking edge strip that stays out of your way until hovered.',
       'fn-1-s': 'Step 1 · In Panel',
       'fn-1-t': 'Panel Card',
       'fn-1-d': 'Ctrl+Drag Out / Right-Click',
@@ -248,21 +286,23 @@
       'sp-fs-msg': '🎬 Fullscreen app detected — desktop cards & edge strips temporarily hidden',
       'pin-title': '📌 Release Checklist',
       'pin-topmost': 'Topmost',
-      'pin-i1': '[x] cargo test --lib (14/14)',
+      'pin-i1': '[x] cargo test --lib (15/15)',
       'pin-i2': '[x] pnpm.cmd tauri build',
-      'pin-i3': '[ ] Publish LikePaste v2.2.0',
+      'pin-i3': '[ ] Publish LikePaste v2.2.1',
 
-      'k-3': 'Supporting Engines',
-      'h2-3': 'Offline intelligence built into every card',
-      'p-3': 'Beyond Card UI and spatial forms, LikePaste includes offline bilingual OCR, Smart Action Pill, and local-first privacy.',
-      'lab-ocr': 'Offline Bilingual OCR & Live Text',
-      'lab-smart': 'Zero-Focus Smart Action Pill',
-      'ocr-w-2': 'Bilingual',
-      'ocr-w-7': 'Zero-Upload',
-      'ocr-mode-layout': 'Preserve Layout',
-      'ocr-mode-merge': 'Smart Merge Lines',
-      'ocr-copy-btn': 'Copy Extracted',
-      'ocr-copied': 'Copied!',
+      'k-pin': 'Core Highlight 03 · Screenshot Pin',
+      'h2-pin': 'Snap, Preview, and Pin Right Beside Your Work',
+      'p-pin': 'Every screenshot pops up an unobtrusive quick-access overlay. Pin multiple images side-by-side without overlapping, adjust opacity, or collapse them into capsules while referencing documents.',
+      'pin-h1-t': 'Multi-Image Quick Overlay',
+      'pin-h1-d': 'Copy one or multiple screenshots from Snipping Tool or Explorer and act on them immediately.',
+      'pin-h2-t': 'Adjacent Non-Overlapping Placement',
+      'pin-h2-d': 'Pinned images open cleanly beside the quick-access overlay using 2D slot detection—never stacked blindly.',
+      'pin-h3-t': 'Opacity, Zoom & Hover Toolbar',
+      'pin-h3-d': 'Scroll to zoom, adjust transparency for tracing/comparing, or morph into a capsule/strip anytime.',
+
+      'k-3': 'Supporting Engines · Smart Action Pill',
+      'h2-3': 'Zero-Focus URL & Content Recognition',
+      'p-3': 'Copy a URL, academic DOI, Unix timestamp, or minified JSON—LikePaste quietly surfaces a non-stealing action pill so you can open, clean, or format in one click.',
       'sm-doi': 'Academic DOI',
       'sm-ts': 'Unix Timestamp',
       'sm-url': 'Tracking URL',
@@ -273,8 +313,8 @@
       'm2-p': 'Alt+Shift+V pastes queued items sequentially; Scratchpad Inbox collects copies into Markdown notes.',
       'm3-t': 'Office Raw Format Replay',
       'm3-p': 'Preserves native Word/Excel/PowerPoint binary formats with per-app merge or plain-text rules.',
-      'm4-t': '100% Local Privacy & Upgrades',
-      'm4-p': 'SQLite WAL + atomic settings.json, secret masking/TTL, and 1-click full JSON backup/restore.',
+      'm4-t': '100% Local Privacy & Ctrl+Z Undo',
+      'm4-p': 'SQLite WAL + atomic settings.json, secret masking/TTL, and instant Ctrl+Z lossless delete recovery.',
 
       'k-sc': 'Keyboard-First',
       'h2-sc': 'Press Ctrl+/ for the one-page cheatsheet',
@@ -291,14 +331,14 @@
       'sc-r7': 'QuickLook Preview',
       'sc-r8': 'New Markdown / Code Card',
       'sc-r9': 'Cycle 6 Layouts',
-      'sc-r10': 'Alias / Star / Stack',
+      'sc-r10': 'Undo Delete',
       'sc-r11': 'Resize Card Width',
       'sc-r12': 'Multi-Select & Merge',
       'sc-r13': 'Pin Floating Card',
       'sc-r14': 'Dock Auto-Peek Edge Strip',
       'sc-r15': '100% / 800% Zoom',
 
-      'k-dl': 'Get LikePaste v2.2.0',
+      'k-dl': 'Get LikePaste v2.2.1',
       'h2-dl': 'Ready in under a minute',
       'p-dl': 'Includes a 3-step welcome guide on first launch. Available as NSIS setup or portable .exe.',
       'dl1-tag': 'Recommended · Installer',
@@ -330,7 +370,36 @@
     return document.documentElement.lang.indexOf('en') === 0 ? 'en' : 'zh';
   }
 
-  /* ---------- 1. Hero Unified Simulator (Shelf <-> Desktop Pin) ---------- */
+  function formatTime(sec) {
+    if (!isFinite(sec) || sec < 0) return '0:00';
+    var s = Math.floor(sec);
+    var m = Math.floor(s / 60);
+    var r = s % 60;
+    return m + ':' + (r < 10 ? '0' : '') + r;
+  }
+
+  /* ---------- 1. Hero Fused Showcase (Cinema + Interactive Simulator) ---------- */
+  window.setHeroMode = function (mode) {
+    var btns = document.querySelectorAll('[data-hero-mode]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('on', btns[i].getAttribute('data-hero-mode') === mode);
+    }
+    var cinemaView = document.getElementById('hero-view-cinema');
+    var simView = document.getElementById('hero-view-sim');
+    if (cinemaView) cinemaView.classList.toggle('active', mode === 'cinema');
+    if (simView) simView.classList.toggle('active', mode === 'sim');
+
+    var v = document.getElementById('hero-cs-video');
+    if (v) {
+      if (mode === 'cinema' && v.getAttribute('data-user-paused') !== '1') {
+        var p = v.play();
+        if (p && p.catch) p.catch(function () {});
+      } else if (mode !== 'cinema') {
+        v.pause();
+      }
+    }
+  };
+
   var baseCards = [
     {
       id: 1, app: 'VS Code', tagZh: 'Rust', tagEn: 'Rust', kind: 'code',
@@ -340,14 +409,14 @@
     },
     {
       id: 2, app: 'Snipping', tagZh: '1920×1080', tagEn: '1920×1080', kind: 'ocr',
-      title: 'Release_Notes_v2.2.png',
+      title: 'Release_Notes_v2.2.1.png',
       subZh: '离线 OCR 已建索引', subEn: 'Offline OCR Indexed',
-      ocrZh: 'OCR: LikePaste v2.2.0 发布', ocrEn: 'OCR: LikePaste v2.2.0 Release'
+      ocrZh: 'OCR: LikePaste v2.2.1 发布', ocrEn: 'OCR: LikePaste v2.2.1 Release'
     },
     {
       id: 3, app: 'TipTap', tagZh: 'Markdown', tagEn: 'Markdown', kind: 'md',
       title: 'Weekly Sync & LaTeX',
-      subZh: 'E = mc^2 · [x] 发布 v2.2.0', subEn: 'E = mc^2 · [x] Ship v2.2.0',
+      subZh: 'E = mc^2 · [x] 发布 v2.2.1', subEn: 'E = mc^2 · [x] Ship v2.2.1',
       ocrZh: '', ocrEn: ''
     }
   ];
@@ -360,8 +429,8 @@
     },
     {
       id: 5, app: 'Terminal', tagZh: 'Cargo', tagEn: 'Cargo', kind: 'code',
-      title: 'cargo test --lib -> 14 passed',
-      subZh: '14 项测试全部通过', subEn: '0 failed · settings_resilient_parse',
+      title: 'cargo test --lib -> 15 passed',
+      subZh: '15 项测试全部通过', subEn: '0 failed · undo_last_delete',
       ocrZh: '', ocrEn: ''
     }
   ];
@@ -557,7 +626,225 @@
     showHeroToast((getLang() === 'en' ? 'Captured from ' : '已捕获来自 ') + item.app + ' · ' + tag);
   };
 
-  /* ---------- 2. Section 1: 6-Layout & Card UI Studio ---------- */
+  /* ---------- 1b. Hero 4-in-1 Cinema Stage ---------- */
+  var cinemaDemos = {
+    layouts: {
+      src: 'assets/media/demo-layouts.mp4',
+      poster: 'assets/media/demo-layouts-poster.jpg',
+      titleEn: '6 Panel Layouts Switching (Ctrl+L)',
+      titleZh: '6 种面板布局一键切换 (Ctrl+L)'
+    },
+    spatial: {
+      src: 'assets/media/demo-spatial.mp4',
+      poster: 'assets/media/demo-spatial-poster.jpg',
+      titleEn: 'Multi-Spatial Forms: Card ⇄ Capsule ⇄ Edge Strip',
+      titleZh: '多空间形态自由转换：便签 ⇄ 胶囊 ⇄ 贴边微条'
+    },
+    pin: {
+      src: 'assets/media/demo-pin-image.mp4',
+      poster: 'assets/media/demo-pin-image-poster.jpg',
+      titleEn: 'Screenshot Quick Access & Desktop Pinning',
+      titleZh: '截图快捷浮窗与桌面贴图演示'
+    },
+    smart: {
+      src: 'assets/media/demo-smart-link.mp4',
+      poster: 'assets/media/demo-smart-link-poster.jpg',
+      titleEn: 'Zero-Focus Smart Action Pill (URL Recognition)',
+      titleZh: 'Smart Action 零打扰网页链接识别浮窗'
+    }
+  };
+  var activeCinemaKey = 'layouts';
+
+  window.setHeroCinema = function (key) {
+    var item = cinemaDemos[key];
+    if (!item) return;
+    activeCinemaKey = key;
+
+    var tabs = document.querySelectorAll('.cinema-tab');
+    for (var i = 0; i < tabs.length; i++) {
+      tabs[i].classList.toggle('on', tabs[i].getAttribute('data-cinema') === key);
+    }
+
+    var player = document.getElementById('hero-cs-player');
+    var video = document.getElementById('hero-cs-video');
+    var cap = document.getElementById('hero-cinema-cap');
+
+    if (player) {
+      player.setAttribute('data-title-en', item.titleEn);
+      player.setAttribute('data-title-zh', item.titleZh);
+      player.classList.remove('is-paused');
+    }
+    if (video) {
+      video.removeAttribute('data-user-paused');
+      video.poster = item.poster;
+      var srcEl = video.querySelector('source');
+      if (srcEl) srcEl.src = item.src;
+      video.src = item.src;
+      video.load();
+      var p = video.play();
+      if (p && p.catch) p.catch(function () {});
+    }
+    if (cap) {
+      var capKey = 'ccap-' + key;
+      cap.setAttribute('data-i', capKey);
+      cap.textContent = dict[getLang()][capKey] || '';
+    }
+  };
+
+  /* ---------- 2. CleanShot-Style Video Player & Lightbox ---------- */
+  function openLightbox(src, poster, title) {
+    var lb = document.getElementById('video-lightbox');
+    var lbVideo = document.getElementById('lb-video');
+    var lbTitle = document.getElementById('lb-title');
+    if (!lb || !lbVideo) return;
+    if (lbTitle) lbTitle.textContent = title || 'LikePaste Demo';
+    lbVideo.poster = poster || '';
+    lbVideo.src = src;
+    lbVideo.load();
+    lb.classList.add('open');
+    var p = lbVideo.play();
+    if (p && p.catch) p.catch(function () {});
+  }
+
+  function closeLightbox() {
+    var lb = document.getElementById('video-lightbox');
+    var lbVideo = document.getElementById('lb-video');
+    if (lb) lb.classList.remove('open');
+    if (lbVideo) {
+      lbVideo.pause();
+      lbVideo.removeAttribute('src');
+      lbVideo.load();
+    }
+  }
+
+  function initCleanShotPlayers() {
+    var players = document.querySelectorAll('.cs-player');
+    var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    for (var i = 0; i < players.length; i++) {
+      (function (player) {
+        var video = player.querySelector('.cs-video');
+        var playBtn = player.querySelector('.cs-btn-play');
+        var progress = player.querySelector('.cs-progress');
+        var fill = player.querySelector('.cs-progress-fill');
+        var timeEl = player.querySelector('.cs-time');
+        var speedBtn = player.querySelector('.cs-btn-speed');
+        var expandBtn = player.querySelector('.cs-btn-expand');
+        if (!video) return;
+
+        function syncPlayState() {
+          var paused = video.paused;
+          player.classList.toggle('is-paused', paused);
+          if (playBtn) playBtn.textContent = paused ? '▶' : '⏸';
+        }
+
+        function syncProgress() {
+          var dur = video.duration || 0;
+          var cur = video.currentTime || 0;
+          if (fill) fill.style.width = dur > 0 ? ((cur / dur) * 100).toFixed(2) + '%' : '0%';
+          if (timeEl) timeEl.textContent = formatTime(cur) + ' / ' + formatTime(dur);
+        }
+
+        video.addEventListener('play', syncPlayState);
+        video.addEventListener('pause', syncPlayState);
+        video.addEventListener('timeupdate', syncProgress);
+        video.addEventListener('loadedmetadata', syncProgress);
+
+        if (playBtn) {
+          playBtn.addEventListener('click', function () {
+            if (video.paused) {
+              video.removeAttribute('data-user-paused');
+              var p = video.play();
+              if (p && p.catch) p.catch(function () {});
+            } else {
+              video.setAttribute('data-user-paused', '1');
+              video.pause();
+            }
+          });
+        }
+
+        if (speedBtn) {
+          speedBtn.addEventListener('click', function () {
+            var next = video.playbackRate === 1.5 ? 1 : 1.5;
+            video.playbackRate = next;
+            speedBtn.textContent = next + '×';
+          });
+        }
+
+        if (progress) {
+          var seeking = false;
+          function seekAt(clientX) {
+            var rect = progress.getBoundingClientRect();
+            if (!rect.width || !video.duration) return;
+            var ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+            video.currentTime = ratio * video.duration;
+          }
+          progress.addEventListener('mousedown', function (e) {
+            seeking = true;
+            seekAt(e.clientX);
+          });
+          window.addEventListener('mousemove', function (e) {
+            if (seeking) seekAt(e.clientX);
+          });
+          window.addEventListener('mouseup', function () {
+            seeking = false;
+          });
+          progress.addEventListener('click', function (e) {
+            seekAt(e.clientX);
+          });
+        }
+
+        if (expandBtn) {
+          expandBtn.addEventListener('click', function () {
+            var srcEl = video.querySelector('source');
+            var src = video.currentSrc || (srcEl ? srcEl.src : '') || video.src;
+            var en = getLang() === 'en';
+            var title = player.getAttribute(en ? 'data-title-en' : 'data-title-zh') || 'LikePaste Demo';
+            openLightbox(src, video.poster, title);
+          });
+        }
+
+        syncPlayState();
+      })(players[i]);
+    }
+
+    if ('IntersectionObserver' in window && !reduceMotion) {
+      var obs = new IntersectionObserver(function (entries) {
+        for (var j = 0; j < entries.length; j++) {
+          var ent = entries[j];
+          var player = ent.target;
+          var video = player.querySelector('.cs-video');
+          if (!video) continue;
+          var heroView = player.closest('#hero-view-cinema');
+          var heroHidden = heroView && !heroView.classList.contains('active');
+          if (ent.isIntersecting && !heroHidden && video.getAttribute('data-user-paused') !== '1') {
+            var p = video.play();
+            if (p && p.catch) p.catch(function () {});
+          } else {
+            video.pause();
+          }
+        }
+      }, { threshold: 0.35 });
+
+      for (var k = 0; k < players.length; k++) {
+        obs.observe(players[k]);
+      }
+    }
+
+    var lb = document.getElementById('video-lightbox');
+    var lbClose = document.getElementById('lb-close');
+    if (lbClose) lbClose.addEventListener('click', closeLightbox);
+    if (lb) {
+      lb.addEventListener('click', function (e) {
+        if (e.target === lb) closeLightbox();
+      });
+    }
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeLightbox();
+    });
+  }
+
+  /* ---------- 4. Section 1 Sandbox: 6-Layout & Card UI Studio ---------- */
   window.setStudioLayout = function (mode) {
     var stage = document.getElementById('studio-stage');
     if (stage) stage.className = 'studio-stage st-' + mode;
@@ -585,7 +872,7 @@
     if (lbl) lbl.textContent = val + 'px';
   };
 
-  /* ---------- 3. Section 2: 1 <-> 2 Conversion & Spatial Stage ---------- */
+  /* ---------- 5. Section 2 Sandbox: 1 <-> 2 Conversion & Spatial Stage ---------- */
   var flowStage = 'card';
   var spatialFs = false;
 
@@ -651,71 +938,7 @@
     if (entity && flowStage === 'strip') entity.classList.toggle('peeking');
   };
 
-  /* ---------- 4. Section 3: Tabbed Supporting Labs ---------- */
-  var ocrMerge = false;
-  var ocrSelected = { 0: true, 1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true };
-
-  window.setLabTab = function (tab) {
-    var panels = document.querySelectorAll('.lab-panel');
-    for (var i = 0; i < panels.length; i++) {
-      panels[i].classList.toggle('active', panels[i].id === 'lab-' + tab);
-    }
-    var btns = document.querySelectorAll('[data-lab-tab]');
-    for (var j = 0; j < btns.length; j++) {
-      btns[j].classList.toggle('on', btns[j].getAttribute('data-lab-tab') === tab);
-    }
-  };
-
-  function updateOcrOutput() {
-    var out = document.getElementById('ocr-output');
-    if (!out) return;
-    var words = document.querySelectorAll('.ocr-word');
-    var line1 = [];
-    var line2 = [];
-    for (var i = 0; i < words.length; i++) {
-      var idx = words[i].getAttribute('data-idx');
-      var line = words[i].getAttribute('data-line');
-      if (ocrSelected[idx]) {
-        if (line === '1') line1.push(words[i].textContent);
-        else line2.push(words[i].textContent);
-      }
-    }
-    var t1 = line1.join(' ');
-    var t2 = line2.join(' ');
-    if (!t1 && !t2) {
-      out.textContent = getLang() === 'en' ? '(Click words on the left)' : '（点击左图词块提取文字）';
-      return;
-    }
-    out.textContent = ocrMerge ? [t1, t2].filter(Boolean).join(' ') : [t1, t2].filter(Boolean).join('\n');
-  }
-
-  window.setOcrMerge = function (merge) {
-    ocrMerge = merge;
-    var bLayout = document.getElementById('ocr-btn-layout');
-    var bMerge = document.getElementById('ocr-btn-merge');
-    if (bLayout) bLayout.classList.toggle('on', !merge);
-    if (bMerge) bMerge.classList.toggle('on', merge);
-    updateOcrOutput();
-  };
-
-  window.toggleOcrWord = function (btn) {
-    var idx = btn.getAttribute('data-idx');
-    ocrSelected[idx] = !ocrSelected[idx];
-    btn.classList.toggle('selected', Boolean(ocrSelected[idx]));
-    updateOcrOutput();
-  };
-
-  window.copyOcrOutput = function () {
-    var out = document.getElementById('ocr-output');
-    var btn = document.getElementById('ocr-copy-btn');
-    if (!out || !btn) return;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(out.textContent).catch(function () {});
-    }
-    btn.textContent = dict[getLang()]['ocr-copied'];
-    setTimeout(function () { btn.textContent = dict[getLang()]['ocr-copy-btn']; }, 1400);
-  };
-
+  /* ---------- 6. Section 4 Sandbox: Smart Action Pill ---------- */
   var smartScenarios = {
     doi: {
       raw: '10.1038/s41586-024-07487-w',
@@ -742,12 +965,12 @@
       resEn: '✓ https://github.com/Muyky/LikePaste'
     },
     json: {
-      raw: '{"app":"LikePaste","version":"2.2.0","offline":true}',
+      raw: '{"app":"LikePaste","version":"2.2.1","offline":true}',
       badgeZh: '开发调试 · JSON', badgeEn: 'Dev · Minified JSON',
       titleZh: '检测到单行压缩 JSON', titleEn: 'Minified JSON Detected',
       actZh: '格式化美化', actEn: 'Format JSON',
-      resZh: '{\n  "app": "LikePaste",\n  "version": "2.2.0",\n  "offline": true\n}',
-      resEn: '{\n  "app": "LikePaste",\n  "version": "2.2.0",\n  "offline": true\n}'
+      resZh: '{\n  "app": "LikePaste",\n  "version": "2.2.1",\n  "offline": true\n}',
+      resEn: '{\n  "app": "LikePaste",\n  "version": "2.2.1",\n  "offline": true\n}'
     }
   };
   var activeSmartKey = 'doi';
@@ -785,7 +1008,7 @@
     }
   };
 
-  /* ---------- 5. Global i18n, Ribbon & Nav ---------- */
+  /* ---------- 7. Global i18n, Ribbon & Nav ---------- */
   window.setLang = function (lang) {
     if (!dict[lang]) lang = 'en';
     document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
@@ -804,6 +1027,7 @@
         else el.textContent = dict[lang][k];
       }
     }
+
     var searchEl = document.getElementById('hero-search');
     if (searchEl) searchEl.placeholder = dict[lang]['hero-search-ph'];
 
@@ -816,21 +1040,27 @@
       langBtns[j].classList.toggle('on', active);
       langBtns[j].setAttribute('aria-pressed', active ? 'true' : 'false');
     }
+
+    var cap = document.getElementById('hero-cinema-cap');
+    if (cap) {
+      var capKey = 'ccap-' + activeCinemaKey;
+      cap.textContent = dict[lang][capKey] || '';
+    }
+
     renderHeroCards();
     renderHeroPin();
     updateSpatialHint();
-    updateOcrOutput();
     window.triggerSmartScenario(activeSmartKey);
   };
 
   var ribbon = document.querySelector('.rel-ribbon');
   if (ribbon) {
-    try { if (localStorage.getItem('lp_rb220') === '1') ribbon.classList.add('rb-hidden'); } catch (e) {}
+    try { if (localStorage.getItem('lp_rb221') === '1') ribbon.classList.add('rb-hidden'); } catch (e) {}
     var closeBtn = ribbon.querySelector('.rr-x');
     if (closeBtn) {
       closeBtn.addEventListener('click', function () {
         ribbon.classList.add('rb-hidden');
-        try { localStorage.setItem('lp_rb220', '1'); } catch (e) {}
+        try { localStorage.setItem('lp_rb221', '1'); } catch (e) {}
       });
     }
   }
@@ -853,6 +1083,8 @@
 
   var heroSearch = document.getElementById('hero-search');
   if (heroSearch) heroSearch.addEventListener('input', renderHeroCards);
+
+  initCleanShotPlayers();
 
   var savedLang = null;
   try { savedLang = localStorage.getItem('lp_lang_v2'); } catch (e) {}

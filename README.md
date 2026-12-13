@@ -6,14 +6,26 @@
 
 **Local-First Windows Clipboard & Multi-Spatial Desktop Cards Workspace**
 
-[![Version](https://img.shields.io/badge/version-v2.2.0-3B82F6.svg)](https://github.com/Muyky/LikePaste/releases)
+[![Version](https://img.shields.io/badge/version-v2.2.1-3B82F6.svg)](https://github.com/Muyky/LikePaste/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6.svg)](#)
 [![License](https://img.shields.io/badge/license-MIT-10B981.svg)](LICENSE)
 [![Offline](https://img.shields.io/badge/privacy-100%25%20Local%20Offline-8B5CF6.svg)](#)
 
-[Website](https://muyky.github.io/LikePaste/) | [English](#english) | [中文](#中文文档)
+[Website](https://muyky.github.io/LikePaste/) | [Visual Showcase](#visual-showcase) | [English](#english) | [中文](#中文文档)
 
 </div>
+
+---
+
+## Visual Showcase / 实机演示
+
+Click any CleanShot-styled preview below to watch the real Windows 11 capture or try the interactive simulator on the [LikePaste Website](https://muyky.github.io/LikePaste/)：
+
+| 6 Panel Layouts (`Ctrl+L`) · 6 种面板布局 | Multi-Spatial Forms (`Card ⇄ Capsule ⇄ Strip`) · 多空间形态 |
+| :---: | :---: |
+| [![6 Panel Layouts](docs/assets/media/demo-layouts-poster.jpg)](https://muyky.github.io/LikePaste/#sim-layouts) | [![Multi-Spatial Forms](docs/assets/media/demo-spatial-poster.jpg)](https://muyky.github.io/LikePaste/#sim-spatial) |
+| **Screenshot Quick Access & Desktop Pin · 截图贴图** | **Zero-Focus Smart Action Pill · 网页链接识别** |
+| [![Screenshot Quick Access & Pin](docs/assets/media/demo-pin-image-poster.jpg)](https://muyky.github.io/LikePaste/#demo-pin) | [![Smart Action Pill](docs/assets/media/demo-smart-link-poster.jpg)](https://muyky.github.io/LikePaste/#sim-labs) |
 
 ---
 
@@ -34,7 +46,7 @@
 
 ### Installation
 
-Download `LikePaste_2.2.0_x64-setup.exe` (NSIS installer) or `likepaste.exe` (portable executable) from [GitHub Releases](https://github.com/Muyky/LikePaste/releases).
+Download `LikePaste_2.2.1_x64-setup.exe` (NSIS installer) or `likepaste.exe` (portable executable) from [GitHub Releases](https://github.com/Muyky/LikePaste/releases).
 
 ### Common Shortcuts
 
@@ -86,7 +98,7 @@ Released under the [MIT License](LICENSE). Third-party dependency notices are do
 ### 安装与使用
 
 1. 前往 [GitHub Releases](https://github.com/Muyky/LikePaste/releases) 下载最新安装包或绿色版：
-   - 安装包：`LikePaste_2.2.0_x64-setup.exe`
+   - 安装包：`LikePaste_2.2.1_x64-setup.exe`
    - 绿色单文件：`likepaste.exe`
 2. 首次启动会自动弹出主面板与 3 步引导，之后可随时按 `Alt+V` 呼出。
 
