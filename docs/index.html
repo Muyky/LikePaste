@@ -14,7 +14,7 @@
   <meta property="og:url" content="https://muyky.github.io/LikePaste/" />
   <meta property="og:image" content="https://muyky.github.io/LikePaste/assets/img/icon.png" />
   <link rel="icon" type="image/png" href="assets/img/icon.png" />
-  <link rel="stylesheet" href="assets/css/site.css?v=2.2.1-5" />
+  <link rel="stylesheet" href="assets/css/site.css?v=2.2.1-6" />
 </head>
 <body>
   <!-- Release Ribbon -->
@@ -466,6 +466,81 @@
       </div>
     </section>
 
+    <!-- Section 4b: Multi-Format Space QuickLook & Offline Bilingual OCR -->
+    <section class="block" id="quicklook-ocr">
+      <div class="wrap">
+        <div class="kicker" data-i="k-qlo">Core Highlight 04 · QuickLook &amp; Offline OCR</div>
+        <h2 data-i="h2-qlo">Press Space for Multi-Format Preview &amp; Offline Live Text</h2>
+        <p class="lead narrow" data-i="p-qlo">Hit Space on any card for an anchored 800% image zoom, syntax-highlighted code, rendered Markdown, or color inspector—plus zero-download Windows.Media.Ocr word selection.</p>
+
+        <div class="dual-split">
+          <!-- Left: Multi-Format Space QuickLook -->
+          <div class="split-card">
+            <div class="split-card-head">
+              <span class="split-tag" data-i="ql-head">Space · Multi-Format QuickLook</span>
+              <span class="office-badge" id="ql-meta-badge">PNG · 100%</span>
+            </div>
+            <div class="lab-body">
+              <div class="tool-group">
+                <button type="button" class="pill-btn on" data-ql-fmt="img" onclick="setQlFormat('img')" data-i="ql-t-img">Image (800% Zoom)</button>
+                <button type="button" class="pill-btn" data-ql-fmt="code" onclick="setQlFormat('code')" data-i="ql-t-code">Code</button>
+                <button type="button" class="pill-btn" data-ql-fmt="md" onclick="setQlFormat('md')" data-i="ql-t-md">Markdown</button>
+                <button type="button" class="pill-btn" data-ql-fmt="color" onclick="setQlFormat('color')" data-i="ql-t-color">Color</button>
+              </div>
+              <div id="ql-stage" class="ql-stage"></div>
+              <div class="lab-actions" id="ql-zoom-bar">
+                <div class="tool-group">
+                  <button type="button" class="pill-btn on" data-ql-zoom="100" onclick="setQlZoom(100)">100%</button>
+                  <button type="button" class="pill-btn" data-ql-zoom="200" onclick="setQlZoom(200)">200%</button>
+                  <button type="button" class="pill-btn" data-ql-zoom="400" onclick="setQlZoom(400)">400%</button>
+                  <button type="button" class="pill-btn" data-ql-zoom="800" onclick="setQlZoom(800)">800%</button>
+                </div>
+                <span class="office-badge" data-i="ql-dbl">Double-click to toggle zoom</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Offline Bilingual OCR & Live Text -->
+          <div class="split-card">
+            <div class="split-card-head">
+              <span class="split-tag" data-i="ocr-head">Offline Bilingual OCR &amp; Live Text</span>
+              <span class="office-badge">Windows.Media.Ocr</span>
+            </div>
+            <div class="lab-body">
+              <div class="ocr-compact">
+                <div class="ocr-shot">
+                  <div class="ocr-shot-head">
+                    <span>Screenshot_2026_12.png</span>
+                    <span data-i="ocr-hint">Click words to select</span>
+                  </div>
+                  <div class="ocr-line">
+                    <button type="button" class="ocr-word selected" data-idx="0" data-line="1" onclick="toggleOcrWord(this)">LikePaste</button>
+                    <button type="button" class="ocr-word selected" data-idx="1" data-line="1" onclick="toggleOcrWord(this)">v2.2.1</button>
+                    <button type="button" class="ocr-word selected" data-idx="2" data-line="1" data-i="ocr-w-2" onclick="toggleOcrWord(this)">Bilingual</button>
+                    <button type="button" class="ocr-word selected" data-idx="3" data-line="1" onclick="toggleOcrWord(this)">OCR</button>
+                  </div>
+                  <div class="ocr-line">
+                    <button type="button" class="ocr-word selected" data-idx="4" data-line="2" data-i="ocr-w-4" onclick="toggleOcrWord(this)">100% Local</button>
+                    <button type="button" class="ocr-word selected" data-idx="5" data-line="2" onclick="toggleOcrWord(this)">QuickLook</button>
+                    <button type="button" class="ocr-word selected" data-idx="6" data-line="2" onclick="toggleOcrWord(this)">Live Text</button>
+                    <button type="button" class="ocr-word selected" data-idx="7" data-line="2" data-i="ocr-w-7" onclick="toggleOcrWord(this)">Zero-Upload</button>
+                  </div>
+                </div>
+                <div class="lab-actions">
+                  <div class="tool-group">
+                    <button type="button" id="ocr-btn-layout" class="pill-btn on" onclick="setOcrMerge(false)" data-i="ocr-mode-layout">Preserve Layout</button>
+                    <button type="button" id="ocr-btn-merge" class="pill-btn" onclick="setOcrMerge(true)" data-i="ocr-mode-merge">Smart Merge Lines</button>
+                  </div>
+                  <button type="button" id="ocr-copy-btn" class="pill-btn on" onclick="copyOcrOutput()" data-i="ocr-copy-btn">Copy Extracted</button>
+                </div>
+                <div id="ocr-output" class="ocr-output"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Section 5: 2x2 Interactive Labs for Non-Video Capabilities -->
     <section class="block" id="interactive-labs">
       <div class="wrap">
@@ -675,6 +750,6 @@
     </div>
   </footer>
 
-  <script src="assets/js/site.js?v=2.2.1-5"></script>
+  <script src="assets/js/site.js?v=2.2.1-6"></script>
 </body>
 </html>

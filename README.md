@@ -4,68 +4,78 @@
 
 # LikePaste
 
-**Local-First Windows Clipboard & Multi-Spatial Desktop Cards Workspace**
+**A lightweight (~9 MB), 100% local clipboard manager for Windows.**
 
 [![Version](https://img.shields.io/badge/version-v2.2.1-3B82F6.svg)](https://github.com/Muyky/LikePaste/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6.svg)](#)
 [![License](https://img.shields.io/badge/license-MIT-10B981.svg)](LICENSE)
 [![Offline](https://img.shields.io/badge/privacy-100%25%20Local%20Offline-8B5CF6.svg)](#)
 
-[Website](https://muyky.github.io/LikePaste/) | [Visual Showcase](#visual-showcase) | [English](#english) | [中文](#中文文档)
+[Website](https://muyky.github.io/LikePaste/) | [Visual Showcase](#visual-showcase) | [English](#english) | [中文说明](#中文说明)
 
 </div>
 
 ---
 
-## Visual Showcase / 实机演示
+## Visual Showcase
 
-Click any CleanShot-styled preview below to watch the real Windows 11 capture or try the interactive simulator on the [LikePaste Website](https://muyky.github.io/LikePaste/)：
+Click any preview below to watch the Windows 11 demo or try the interactive sandboxes on [the project website](https://muyky.github.io/LikePaste/):
 
-| 6 Panel Layouts (`Ctrl+L`) · 6 种面板布局 | Multi-Spatial Forms (`Card ⇄ Capsule ⇄ Strip`) · 多空间形态 |
+| 6 Panel Layouts (`Ctrl+L`) | Desktop Notes, Capsules & Edge Strips |
 | :---: | :---: |
-| [![6 Panel Layouts](docs/assets/media/demo-layouts-poster.jpg)](https://muyky.github.io/LikePaste/#sim-layouts) | [![Multi-Spatial Forms](docs/assets/media/demo-spatial-poster.jpg)](https://muyky.github.io/LikePaste/#sim-spatial) |
-| **Screenshot Quick Access & Desktop Pin · 截图贴图** | **Zero-Focus Smart Action Pill · 网页链接识别** |
-| [![Screenshot Quick Access & Pin](docs/assets/media/demo-pin-image-poster.jpg)](https://muyky.github.io/LikePaste/#demo-pin) | [![Smart Action Pill](docs/assets/media/demo-smart-link-poster.jpg)](https://muyky.github.io/LikePaste/#sim-labs) |
+| [![6 Panel Layouts](docs/assets/media/demo-layouts-poster.jpg)](https://muyky.github.io/LikePaste/#sim-layouts) | [![Desktop Notes, Capsules & Edge Strips](docs/assets/media/demo-spatial-poster.jpg)](https://muyky.github.io/LikePaste/#sim-spatial) |
+| **Screenshot Quick-Pin Overlay** | **Smart Link & Action Pill** |
+| [![Screenshot Quick-Pin Overlay](docs/assets/media/demo-pin-image-poster.jpg)](https://muyky.github.io/LikePaste/#demo-pin) | [![Smart Link & Action Pill](docs/assets/media/demo-smart-link-poster.jpg)](https://muyky.github.io/LikePaste/#sim-labs) |
 
 ---
 
 ## English
 
-**LikePaste** is a lightweight, local-first clipboard manager and multi-spatial desktop card workspace for Windows built with **Tauri v2 + Rust + React 19**. Browse history in a high-contrast card stream, then pin any card straight onto your desktop as a sticky note, collapse it into a floating capsule, or tuck it into an auto-peeking edge strip—all stored 100% offline on your machine.
+Built with **Rust + Tauri v2 + React 19**, LikePaste keeps your clipboard history visual, fast, and strictly on your own machine. No accounts, no cloud sync, no background telemetry.
 
-### Key Highlights
+### What it actually does
 
-- **Card-First Interface (6 Adaptive Layouts)**: Bottom/Top horizontal shelves, Left/Right full-height drawers, Center Spotlight dual-pane, and Cursor Popover (`Ctrl+L` to cycle). Color cards by source app accent or content type, and adjust card width live with `Ctrl+Wheel` (with lock support) across multi-monitor & Per-Monitor DPI setups.
-- **Multi-Spatial Desktop Forms & Fluid Conversion**: Pin any card type (Image, Markdown, Text, Code, Link, Color, Files) to the desktop as a sticky note (6 soft tones, 4-corner resize), fold it into a floating capsule, or tuck it to the left/right screen edge as an unobtrusive **Edge Strip** that peeks on hover and auto-hides during fullscreen video/games. Everything persists across restarts.
-- **Offline Bilingual OCR & Live Text**: Powered by native `Windows.Media.Ocr` for background image text indexing and word-level Live Text selection inside the `Space` QuickLook viewer (with up to 800% anchored zoom).
-- **WYSIWYG Markdown & Math**: TipTap v2 editor with KaTeX math rendering, `highlight.js` syntax highlighting, standalone New Card window (`Ctrl+N`), and one-click LaTeX → Word native MathML conversion.
-- **Smart Action Pill & Paste Stack**: Quiet no-focus floating actions for URLs, DOI/arXiv/PMID, timestamps, JSON, colors, paths, and math; sequential FIFO Paste Stack (`Alt+Shift+V`) and persistent Scratchpad Inbox.
-- **Office Raw Format Snapshot**: Optional binary format preservation for Word, Excel, and PowerPoint with per-app paste strategies.
-- **3-Step Onboarding & `Ctrl+/` Cheatsheet**: Guided first-launch setup plus an instant one-page shortcut & gesture cheatsheet synced with your custom hotkeys.
-- **100% Local-First Privacy**: Stored locally in SQLite WAL and `%APPDATA%\com.likepaste.app\settings.json` (atomic writes + resilient merging). Zero telemetry, zero background network traffic (update checks run only on manual click).
+1. **A card stream that fits your screen, not the other way around**
+   Press `Alt+V` to bring up your copied text, images, code, links, colors, and files as color-coded cards. Switch between **6 layouts** (`Ctrl+L`)—Bottom/Top bar, Left/Right drawer, Spotlight, or Cursor Popover—and resize cards on the fly with `Ctrl+Wheel`.
 
-### Installation
+2. **Pin any card onto your desktop**
+   Need to keep a screenshot, checklist, or snippet visible while working in another window? Drag it out (`Ctrl+Drag`) or click Pin to turn it into a floating **Sticky Note**. When you need your screen back, fold it into a tiny **Capsule** or tuck it onto the screen edge as an **18px Edge Strip** that peeks out when you hover—and hides automatically when you're in a fullscreen game or video.
 
-Download `LikePaste_2.2.1_x64-setup.exe` (NSIS installer) or `likepaste.exe` (portable executable) from [GitHub Releases](https://github.com/Muyky/LikePaste/releases).
+3. **Quiet helpers for screenshots and links**
+   Take a screenshot or copy multiple images, and a small quick-access bar lets you pin them side-by-side without overlapping. Copy a URL, DOI, timestamp, or minified JSON, and a subtle pill offers to open, clean, or format it without stealing focus from what you're typing.
 
-### Common Shortcuts
+4. **Multi-format `Space` QuickLook & offline OCR**
+   Hit `Space` on any card to open a clean preview window—zoom images up to **800%** to inspect pixel details, view syntax-highlighted code, rendered Markdown/KaTeX, or color swatches. Windows' built-in `Windows.Media.Ocr` indexes text inside images 100% offline so you can search screenshots by text or select words directly inside QuickLook (Live Text).
 
-| Shortcut / Gesture | Action |
+### Also built in
+
+- **Markdown & math notes**: Edit rich Markdown cards with syntax highlighting and KaTeX math, or convert LaTeX into native editable Word equations in one click.
+- **Paste Stack (`Alt+Shift+V`)**: Copy 3–5 fields in a row, then paste them one by one into a form in FIFO order.
+- **Office format cleanup**: Keep native Word/Excel formatting when pasting into Office, or auto-strip it to plain text in code editors.
+- **Safe & local**: Everything lives in SQLite and `%APPDATA%\com.likepaste.app\settings.json`. Single deletes are instant (no annoying confirmation dialogs), and `Ctrl+Z` brings deleted cards right back.
+
+### Quick Start
+
+1. Download **`LikePaste_2.2.1_x64-setup.exe`** (installer) or **`likepaste.exe`** (portable) from [GitHub Releases](https://github.com/Muyky/LikePaste/releases).
+2. Run it—a quick 3-step welcome guide walks you through the basics.
+3. Press `Alt+V` anytime to open the panel, or `Ctrl+/` to view the full shortcut cheatsheet.
+
+### Everyday Shortcuts
+
+| Shortcut / Gesture | What it does |
 | --- | --- |
-| `Alt + V` | Show / hide LikePaste main panel (customizable) |
-| `Ctrl + /` | Open one-page shortcuts & gestures cheatsheet |
-| `Enter` / Double-Click | Paste to previous active window (`Shift + Enter` for plain text) |
-| `Alt + 1~9` | Instant paste #1–#9 card |
-| `Alt + Shift + V` | Paste next item from Paste Stack |
-| `Space` | Open QuickLook preview (800% zoom & Live Text selection) |
-| `Ctrl + F` / Type directly | Search history (including aliases & OCR image text) |
-| `Ctrl + N` | Open standalone New Card window |
-| `Ctrl + L` | Cycle 6 display layout modes |
-| `Ctrl + Wheel` | Resize horizontal card width |
+| `Alt + V` | Show or hide LikePaste (customizable) |
+| `Enter` / Double-Click | Paste into the previous window (`Shift + Enter` for plain text) |
+| `Alt + 1~9` | Paste card #1–#9 immediately |
+| `Alt + Shift + V` | Paste the next item in Paste Stack |
+| `Space` | Open QuickLook preview (up to 800% zoom & Live Text) |
+| `Ctrl + L` | Cycle through the 6 layouts |
+| `Ctrl + Z` | Undo last delete |
+| `Ctrl + /` | Open the one-page shortcut cheatsheet |
 
 ### Build from Source (Windows PowerShell 5.1)
 
-Prerequisites: Node.js 20+, pnpm, Rust toolchain, WebView2.
+Requires Node.js 20+, pnpm, Rust, and WebView2 (pre-installed on Windows 10/11).
 
 ```powershell
 pnpm.cmd install
@@ -76,50 +86,58 @@ pnpm.cmd tauri build
 
 ### License
 
-Released under the [MIT License](LICENSE). Third-party dependency notices are documented in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
+[MIT License](LICENSE). Third-party notices are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
 
 ---
 
-## 中文文档
+## 中文说明
 
-**LikePaste** 是一款基于 **Tauri v2 + Rust + React 19** 构建的轻量级、本地优先的 Windows 剪贴板增强与多空间桌面卡片工作台。平时以高辨识卡片流静默收纳；需要对照时一键钉到桌面、折叠为悬浮胶囊，或收起为贴边微条（悬停即看）——所有历史、图片与 OCR 索引均 100% 离线存储在本地。
+**LikePaste** 是一个只有 **~9 MB**、基于 **Rust + Tauri v2** 开发的 Windows 本地剪贴板工具。没有账号体系、不联网同步、不占多余内存——所有复制过的文字、图片、代码、链接和文件都只保存在你自己的电脑里。
 
-### 核心特性
+### 它能帮你解决什么问题？
 
-- **高辨识卡片界面（6 种灵动布局）**：支持底部横向流、顶部横向流、左/右侧边抽屉、居中双栏 Spotlight 与鼠标就近浮窗（`Ctrl+L` 一键轮换）；支持按来源应用主色或内容类型配色、`Ctrl+滚轮` 实时调宽与多显示器 Per-Monitor DPI 自适应。
-- **多空间桌面形态与自由转换**：任意卡片（图片 / Markdown / 文本 / 代码 / 链接 / 颜色 / 文件）均可一键钉到桌面成为便签（6 色底纸、四角调大小）、折叠为悬浮胶囊，或拖近屏幕左/右边缘收起为 **贴边微条（悬停即看）**，全屏游戏/视频时自动隐藏，重启后自动恢复。
-- **Windows 离线双语 OCR & Live Text**：调用系统原生 `Windows.Media.Ocr` 引擎后台静默建索引，支持按图中文字搜索；`Space` 空格预览支持最高 800% 缩放与词级 Live Text 直接划选复制。
-- **所见即所得 Markdown 与公式编辑**：内置 TipTap v2 单画布编辑器、KaTeX 数学公式与 `highlight.js` 代码高亮，支持独立窗口新建卡片（`Ctrl+N`）与 LaTeX → Word 原生 MathML 转换。
-- **智能内容动作浮窗 & 连续粘贴队列**：复制链接、DOI / arXiv / PMID、时间戳、JSON、色值、本地路径或算式时弹出不抢焦点的动作胶囊；`Alt+Shift+V` 支持 FIFO 连续顺序粘贴，另有独立临时收集箱笔记（Scratchpad）。
-- **Office 无损快照与格式清洗**：支持捕获 Word / Excel / PowerPoint 底层二进制快照，并可按目标应用配置智能合并格式、保留原样或纯文本粘贴。
-- **首次启动 3 步引导 & 一页式快捷键速查**：新用户首次打开自动展示 3 步极简引导；随时按 `Ctrl+/` 打开动态同步自定义热键的一页式快捷键与手势速查卡。
-- **100% 本地隐私与无损升级**：SQLite WAL + `%APPDATA%\com.likepaste.app\settings.json` 原子双写持久化，覆盖升级不丢配置；支持进程屏蔽、敏感凭据自动脱敏自毁、本地日志轮转及一键完整 JSON 备份恢复；仅在用户手动点击「检查更新」时访问 GitHub Releases API。
+1. **找历史记录不用翻列表，一眼就能看清**
+   按 `Alt+V` 呼出卡片流，按来源软件或内容类型自动配色。你可以用 `Ctrl+L` 随时切换 **6 种布局**（底部/顶部横栏、左右侧边抽屉、居中双栏 Spotlight、鼠标就近浮窗），还能用 `Ctrl+滚轮` 直接调卡片宽度。
 
-### 安装与使用
+2. **需要对照看的东西，直接钉到桌面上**
+   写代码或写文档时经常要对照截图、命令行或待办清单？按住 `Ctrl` 把卡片拖出来（或点一下钉桌面），它就会变成一张悬浮**桌面便签**。嫌占地方时，可以一键折叠成小**胶囊**，或者拖到屏幕左右边缘收成一条 **18px 贴边微条**——鼠标划过去才滑出来看，打游戏或看全屏视频时会自动躲起来。
 
-1. 前往 [GitHub Releases](https://github.com/Muyky/LikePaste/releases) 下载最新安装包或绿色版：
-   - 安装包：`LikePaste_2.2.1_x64-setup.exe`
-   - 绿色单文件：`likepaste.exe`
-2. 首次启动会自动弹出主面板与 3 步引导，之后可随时按 `Alt+V` 呼出。
+3. **截图和复制链接时，顺手帮你省一步**
+   截图或一次复制多张图片后，角落会弹出小浮窗，点一下就能把图片**不重叠地并排贴在旁边**；复制网页链接、DOI、时间戳或压缩 JSON 时，会静默弹出一个不抢焦点的动作胶囊，一键直达浏览器、去追踪参数或格式化。
+
+4. **按 `Space` 多格式空格预览 & 离线搜图文字（OCR）**
+   选中任意卡片按一下 `Space`，就能弹出大图/大窗预览：图片支持最高 **800%** 无损放大看细节，代码自动高亮，Markdown/公式与色值一目了然。配合系统自带的 `Windows.Media.Ocr` 引擎（免下载模型、100% 离线），不仅能直接搜索图片里的文字，还能在预览窗里直接划选复制图中文字（Live Text）。
+
+### 还有哪些顺手的小功能？
+
+- **Markdown 与公式笔记**：内置编辑器支持代码高亮和 KaTeX 数学公式，写完的公式能一键转成 Word 原生可编辑公式。
+- **顺序粘贴（`Alt+Shift+V`）**：填表时先连续复制姓名、邮箱、电话，再按顺序一条条往表单里贴。
+- **Office 格式自适配**：从 Word / Excel 复制的内容，贴回 Office 时保留原格式，贴进代码编辑器自动变纯文本。
+- **误删秒撤回**：删单条卡片不用反复弹窗确认，删错了按 `Ctrl+Z` 立刻恢复；API Key 等敏感内容会自动打码并支持定时自毁。
+
+### 快速上手
+
+1. 前往 [GitHub Releases](https://github.com/Muyky/LikePaste/releases) 下载：
+   - 安装版：`LikePaste_2.2.1_x64-setup.exe`（覆盖安装会保留全部历史与设置）
+   - 绿色版：`likepaste.exe`（单文件免安装，放到哪都能直接跑）
+2. 打开后会有一个简单的 3 步引导，随时按 `Alt+V` 呼出主界面，按 `Ctrl+/` 查看完整快捷键速查卡。
 
 ### 常用快捷键
 
-| 快捷键 / 手势 | 功能说明 |
+| 快捷键 / 手势 | 作用 |
 | --- | --- |
-| `Alt + V` | 全局呼出 / 隐藏 LikePaste 主面板（可自定义） |
-| `Ctrl + /` | 打开一页式快捷键与手势速查卡 |
-| `Enter` / 双击 | 立即粘贴到上一个活动窗口（`Shift + Enter` 纯文本粘贴） |
-| `Alt + 1~9` | 秒贴当前列表第 1~9 张卡片 |
-| `Alt + Shift + V` | 连续粘贴队列（Paste Stack）下一条 |
-| `Space` | 打开独立 QuickLook 大窗预览（支持缩放与 Live Text 选字） |
-| `Ctrl + F` / 直接打字 | 搜索历史记录（含自定义别名与图内 OCR 文字） |
-| `Ctrl + N` | 打开独立「新建卡片」窗口 |
-| `Ctrl + L` | 轮换 6 种界面布局模式 |
-| `Ctrl + 滚轮` | 调节横向卡片宽度（支持在顶栏锁定） |
+| `Alt + V` | 呼出 / 隐藏主面板（可在设置里改） |
+| `Enter` / 双击 | 粘贴到刚才的窗口（`Shift + Enter` 纯文本粘贴） |
+| `Alt + 1~9` | 直接粘贴第 1~9 张卡片 |
+| `Alt + Shift + V` | 按顺序粘贴队列里的下一条 |
+| `Space` | 大图预览（支持最高 800% 缩放和划选图中文字） |
+| `Ctrl + L` | 切换 6 种界面布局 |
+| `Ctrl + Z` | 撤回刚才删除的卡片 |
+| `Ctrl + /` | 打开一页式快捷键速查卡 |
 
 ### 从源码构建（Windows PowerShell 5.1）
 
-环境要求：Node.js 20+、pnpm、Rust 工具链、WebView2（Windows 10/11 自带）。
+需要 Node.js 20+、pnpm、Rust 工具链和 WebView2（Windows 10/11 自带）。
 
 ```powershell
 pnpm.cmd install
@@ -128,6 +146,6 @@ $env:PATH = "$env:USERPROFILE\.cargo\bin;" + $env:PATH
 pnpm.cmd tauri build
 ```
 
-### 开源许可
+### 开源协议
 
-基于 [MIT License](LICENSE) 开源，第三方依赖许可详见 [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)。
+基于 [MIT License](LICENSE) 开源，第三方依赖说明见 [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)。

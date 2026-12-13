@@ -126,6 +126,25 @@
       'sm-url': '追踪参数链接',
       'sm-json': '压缩 JSON',
 
+      'k-qlo': '核心亮点 04 · 空格预览与离线 OCR',
+      'h2-qlo': '按 Space 空格多格式大窗预览 × 离线双语 OCR 选字',
+      'p-qlo': '在任意卡片上按 Space 即可开启大窗预览：图片支持最高 800% 锚点缩放，代码、Markdown 与色值自动高亮排版；内置 Windows.Media.Ocr 离线双语识别，图中文字直接划选、搜图直达。',
+      'ql-head': 'Space · 多格式空格预览',
+      'ql-t-img': '图片 (800% 缩放)',
+      'ql-t-code': '代码高亮',
+      'ql-t-md': 'Markdown',
+      'ql-t-color': '色值卡片',
+      'ql-dbl': '双击画面切换缩放',
+      'ocr-head': '离线双语 OCR & Live Text 选字',
+      'ocr-hint': '点击词块划选文字',
+      'ocr-w-2': '离线双语',
+      'ocr-w-4': '100% 本地',
+      'ocr-w-7': '零上传',
+      'ocr-mode-layout': '还原图片排版',
+      'ocr-mode-merge': '智能合并断行',
+      'ocr-copy-btn': '复制提取文本',
+      'ocr-copied': '✓ 已复制',
+
       'k-ilabs': '功能交互实验室',
       'h2-ilabs': '在浏览器里直接体验其余核心引擎',
       'p-ilabs': '除了上方 4 段实机演示视频外，你可以在这里直接上手体验顺序粘贴栈、KaTeX → Word 原生公式、Office 格式清洗与 Ctrl+Z 无损撤回。',
@@ -320,6 +339,25 @@
       'sm-ts': 'Unix Timestamp',
       'sm-url': 'Tracking URL',
       'sm-json': 'Minified JSON',
+
+      'k-qlo': 'Core Highlight 04 · QuickLook & Offline OCR',
+      'h2-qlo': 'Press Space for Multi-Format Preview & Offline Live Text',
+      'p-qlo': 'Hit Space on any card for an anchored 800% image zoom, syntax-highlighted code, rendered Markdown, or color inspector—plus zero-download Windows.Media.Ocr word selection.',
+      'ql-head': 'Space · Multi-Format QuickLook',
+      'ql-t-img': 'Image (800% Zoom)',
+      'ql-t-code': 'Code',
+      'ql-t-md': 'Markdown',
+      'ql-t-color': 'Color',
+      'ql-dbl': 'Double-click to toggle zoom',
+      'ocr-head': 'Offline Bilingual OCR & Live Text',
+      'ocr-hint': 'Click words to select',
+      'ocr-w-2': 'Bilingual',
+      'ocr-w-4': '100% Local',
+      'ocr-w-7': 'Zero-Upload',
+      'ocr-mode-layout': 'Preserve Layout',
+      'ocr-mode-merge': 'Smart Merge Lines',
+      'ocr-copy-btn': 'Copy Extracted',
+      'ocr-copied': '✓ Copied',
 
       'k-ilabs': 'Interactive Feature Labs',
       'h2-ilabs': 'Try Every Core Engine Live in Your Browser',
@@ -1034,7 +1072,160 @@
     }
   };
 
-  /* ---------- 6b. 4 Interactive Feature Labs (Non-Video Engines) ---------- */
+  /* ---------- 6b. Core Highlight 04: QuickLook & Offline OCR ---------- */
+  var qlFormat = 'img';
+  var qlZoom = 100;
+
+  function renderQlStage() {
+    var stage = document.getElementById('ql-stage');
+    var badge = document.getElementById('ql-meta-badge');
+    var zBar = document.getElementById('ql-zoom-bar');
+    if (!stage) return;
+    var en = getLang() === 'en';
+    stage.textContent = '';
+
+    if (zBar) zBar.style.display = qlFormat === 'img' ? 'flex' : 'none';
+
+    if (qlFormat === 'img') {
+      if (badge) badge.textContent = 'PNG · ' + qlZoom + '%';
+      var box = document.createElement('div');
+      box.className = 'ql-img-box';
+      box.ondblclick = function () { window.setQlZoom(qlZoom === 100 ? 400 : 100); };
+
+      var art = document.createElement('div');
+      art.className = 'ql-img-art';
+      var scale = qlZoom === 100 ? 1 : qlZoom === 200 ? 1.35 : qlZoom === 400 ? 1.8 : 2.35;
+      art.style.transform = 'scale(' + scale + ')';
+      var t = document.createElement('strong');
+      t.textContent = en ? 'Anchored Pixel Zoom' : '锚点无损缩放细节';
+      var s = document.createElement('span');
+      s.textContent = '1920 × 1080 · ' + qlZoom + '%';
+      art.appendChild(t);
+      art.appendChild(s);
+
+      var zTag = document.createElement('span');
+      zTag.className = 'ql-zoom-tag';
+      zTag.textContent = qlZoom + '%';
+
+      box.appendChild(art);
+      box.appendChild(zTag);
+      stage.appendChild(box);
+    } else if (qlFormat === 'code') {
+      if (badge) badge.textContent = 'Rust · 6 lines';
+      var pre = document.createElement('pre');
+      pre.className = 'ql-code-box';
+      pre.innerHTML =
+        '<span class="cm">// 100% local SQLite + WinRT OCR</span>\n' +
+        '<span class="kw">pub async fn</span> <span class="fn">run_local_ocr</span>(img: &amp;Path) -> Result&lt;String&gt; {\n' +
+        '    <span class="kw">let</span> engine = OcrEngine::try_create_from_user_profile()?;\n' +
+        '    <span class="kw">let</span> text = engine.<span class="fn">recognize_async</span>(img).await?;\n' +
+        '    <span class="fn">Ok</span>(text) <span class="cm">// zero network calls</span>\n' +
+        '}';
+      stage.appendChild(pre);
+    } else if (qlFormat === 'md') {
+      if (badge) badge.textContent = 'Markdown + KaTeX';
+      var md = document.createElement('div');
+      md.className = 'ql-md-box';
+      var h4 = document.createElement('h4');
+      h4.textContent = en ? 'TipTap Markdown QuickLook' : 'TipTap Markdown 空格大窗预览';
+      var p = document.createElement('p');
+      p.textContent = en
+        ? 'Renders headings, checklists, code blocks, and KaTeX equations cleanly in one canvas.'
+        : '原生渲染标题、任务清单、代码块与 KaTeX 数学公式，支持直接编辑或一键复制。';
+      var m = document.createElement('div');
+      m.className = 'ql-md-math';
+      m.textContent = '∇ × E = −∂B/∂t   ·   E = mc²';
+      md.appendChild(h4);
+      md.appendChild(p);
+      md.appendChild(m);
+      stage.appendChild(md);
+    } else {
+      if (badge) badge.textContent = 'Color · #3B82F6';
+      var cb = document.createElement('div');
+      cb.className = 'ql-color-box';
+      var sw = document.createElement('div');
+      sw.className = 'ql-swatch-lg';
+      var cm = document.createElement('div');
+      cm.className = 'ql-color-meta';
+      cm.innerHTML = '<div><strong>HEX:</strong> #3B82F6</div><div><strong>RGB:</strong> rgb(59, 130, 246)</div><div><strong>HSL:</strong> hsl(217, 91%, 60%)</div>';
+      cb.appendChild(sw);
+      cb.appendChild(cm);
+      stage.appendChild(cb);
+    }
+  }
+
+  window.setQlFormat = function (fmt) {
+    qlFormat = fmt;
+    var btns = document.querySelectorAll('[data-ql-fmt]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('on', btns[i].getAttribute('data-ql-fmt') === fmt);
+    }
+    renderQlStage();
+  };
+
+  window.setQlZoom = function (pct) {
+    qlZoom = pct;
+    var btns = document.querySelectorAll('[data-ql-zoom]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('on', Number(btns[i].getAttribute('data-ql-zoom')) === pct);
+    }
+    renderQlStage();
+  };
+
+  var ocrMerge = false;
+  var ocrSelected = { 0: true, 1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true };
+
+  function updateOcrOutput() {
+    var out = document.getElementById('ocr-output');
+    if (!out) return;
+    var words = document.querySelectorAll('.ocr-word');
+    var line1 = [];
+    var line2 = [];
+    for (var i = 0; i < words.length; i++) {
+      var idx = words[i].getAttribute('data-idx');
+      var line = words[i].getAttribute('data-line');
+      if (ocrSelected[idx]) {
+        if (line === '1') line1.push(words[i].textContent);
+        else line2.push(words[i].textContent);
+      }
+    }
+    var t1 = line1.join(' ');
+    var t2 = line2.join(' ');
+    if (!t1 && !t2) {
+      out.textContent = getLang() === 'en' ? '(Click words above to extract)' : '（点击上方词块提取文字）';
+      return;
+    }
+    out.textContent = ocrMerge ? [t1, t2].filter(Boolean).join(' ') : [t1, t2].filter(Boolean).join('\n');
+  }
+
+  window.setOcrMerge = function (merge) {
+    ocrMerge = merge;
+    var bLayout = document.getElementById('ocr-btn-layout');
+    var bMerge = document.getElementById('ocr-btn-merge');
+    if (bLayout) bLayout.classList.toggle('on', !merge);
+    if (bMerge) bMerge.classList.toggle('on', merge);
+    updateOcrOutput();
+  };
+
+  window.toggleOcrWord = function (btn) {
+    var idx = btn.getAttribute('data-idx');
+    ocrSelected[idx] = !ocrSelected[idx];
+    btn.classList.toggle('selected', Boolean(ocrSelected[idx]));
+    updateOcrOutput();
+  };
+
+  window.copyOcrOutput = function () {
+    var out = document.getElementById('ocr-output');
+    var btn = document.getElementById('ocr-copy-btn');
+    if (!out || !btn) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(out.textContent).catch(function () {});
+    }
+    btn.textContent = dict[getLang()]['ocr-copied'];
+    setTimeout(function () { btn.textContent = dict[getLang()]['ocr-copy-btn']; }, 1400);
+  };
+
+  /* ---------- 6c. 4 Interactive Feature Labs (Non-Video Engines) ---------- */
   // Lab 1: Paste Stack
   var stackItems = [
     { keyEn: 'Name', keyZh: '姓名', val: 'Muyky' },
@@ -1356,6 +1547,8 @@
     renderHeroPin();
     updateSpatialHint();
     window.triggerSmartScenario(activeSmartKey);
+    renderQlStage();
+    updateOcrOutput();
     renderStackLab();
     renderMdLab();
     renderOfficeLab();
