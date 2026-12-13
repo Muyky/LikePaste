@@ -46,7 +46,8 @@ jobs:
         run: cargo test --lib
 
       - name: Build Tauri NSIS installer & executable
-        run: pnpm tauri build
+        shell: bash
+        run: pnpm tauri build --config '{"build":{"beforeBuildCommand":""}}'
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
