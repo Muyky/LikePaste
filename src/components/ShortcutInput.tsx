@@ -5,12 +5,19 @@ interface ShortcutInputProps {
   value: string;
   placeholder?: string;
   allowEmpty?: boolean;
+  allowSingleKey?: boolean;
   onChange: (next: string) => void;
 }
 
-function normalizeKey(e: React.KeyboardEvent): string | null {
+function normalizeKey(e: React.KeyboardEvent, allowSingleKey = false): string | 'REJECT_BARE' | null {
   const k = e.key;
   if (['Control', 'Shift', 'Alt', 'Meta'].includes(k)) return null;
+
+  const hasModifier = e.ctrlKey || e.altKey || e.shiftKey || e.metaKey;
+  const isFunctionKey = /^F([1-9]|1[0-2])$/.test(k);
+  if (!hasModifier && !isFunctionKey && !(allowSingleKey && k === ' ')) {
+    return 'REJECT_BARE';
+  }
 
   let keyName = k;
   if (k === ' ') keyName = 'Space';
@@ -52,33 +59,49 @@ export const ShortcutInput: React.FC<ShortcutInputProps> = ({
   value,
   placeholder = '点击后按下组合键',
   allowEmpty = false,
+  allowSingleKey = false,
   onChange,
 }) => {
   const [recording, setRecording] = useState(false);
+  const [hintError, setHintError] = useState<string | null>(null);
 
   return (
     <div className="relative flex items-center">
       <button
         type="button"
-        onClick={() => setRecording(true)}
-        onBlur={() => setRecording(false)}
+        onClick={() => {
+          setHintError(null);
+          setRecording(true);
+        }}
+        onBlur={() => {
+          setRecording(false);
+          setHintError(null);
+        }}
         onKeyDown={(e) => {
           if (!recording) return;
           e.preventDefault();
           e.stopPropagation();
           if (e.key === 'Escape') {
             setRecording(false);
+            setHintError(null);
             return;
           }
-          const formatted = normalizeKey(e);
+          const formatted = normalizeKey(e, allowSingleKey);
+          if (formatted === 'REJECT_BARE') {
+            setHintError('需包含 Ctrl / Alt / Shift');
+            return;
+          }
           if (formatted) {
+            setHintError(null);
             onChange(formatted);
             setRecording(false);
           }
         }}
         className={[
           'flex h-8 min-w-[148px] items-center justify-between gap-2 rounded-lg border px-2.5 font-mono text-[11.5px] transition-all outline-none',
-          recording
+          hintError
+            ? 'border-red-500 bg-red-500/10 text-red-600 ring-2 ring-red-500/20 dark:text-red-300'
+            : recording
             ? 'border-blue-500 bg-blue-500/10 text-blue-600 ring-2 ring-blue-500/25 dark:text-blue-300'
             : 'border-slate-900/12 bg-white text-slate-700 hover:border-slate-900/25 dark:border-white/12 dark:bg-zinc-800 dark:text-slate-200 dark:hover:border-white/25',
         ].join(' ')}
@@ -86,7 +109,7 @@ export const ShortcutInput: React.FC<ShortcutInputProps> = ({
         <span className="flex items-center gap-1.5 truncate">
           <Keyboard className="h-3.5 w-3.5 shrink-0 opacity-60" />
           <span className="truncate">
-            {recording ? '请按下快捷键...' : value || placeholder}
+            {hintError ? hintError : recording ? '请按下快捷键...' : value || placeholder}
           </span>
         </span>
       </button>

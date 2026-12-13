@@ -592,6 +592,7 @@ impl Database {
         Self::get_item_by_id_locked(&conn, id)?.ok_or_else(|| "Item not found".to_string())
     }
 
+    #[allow(dead_code)]
     pub fn export_backup(&self) -> Result<BackupData, String> {
         let settings = self.get_settings();
         let pinboards = self.list_pinboards()?;
@@ -651,6 +652,7 @@ impl Database {
         })
     }
 
+    #[allow(dead_code)]
     pub fn import_backup(&self, backup: BackupData) -> Result<(usize, usize), String> {
         let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
@@ -753,9 +755,10 @@ impl Database {
         Ok((boards_added, items_added))
     }
 
-    pub fn delete_item(&self, id: i64) -> Result<(), String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        let img_path: Option<String> = conn
+    pub fn delete_item(&self, id: i64) -> Result<Vec<i64>, String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let img_path: Option<String> = tx
             .query_row(
                 "SELECT text_content FROM items WHERE id = ?1 AND content_type = 'image'",
                 params![id],
@@ -764,16 +767,31 @@ impl Database {
             .optional()
             .unwrap_or(None);
 
-        conn.execute("DELETE FROM items WHERE id = ?1", params![id])
+        let mut deleted_card_ids = Vec::new();
+        {
+            let mut stmt = tx
+                .prepare("SELECT id FROM pinned_cards WHERE item_id = ?1")
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map(params![id], |r| r.get::<_, i64>(0))
+                .map_err(|e| e.to_string())?;
+            for cid in rows.flatten() {
+                deleted_card_ids.push(cid);
+            }
+        }
+        tx.execute("DELETE FROM pinned_cards WHERE item_id = ?1", params![id])
             .map_err(|e| e.to_string())?;
-        let _ = conn.execute("DELETE FROM item_ocr_layouts WHERE item_id = ?1", params![id]);
+        tx.execute("DELETE FROM items WHERE id = ?1", params![id])
+            .map_err(|e| e.to_string())?;
+        let _ = tx.execute("DELETE FROM item_ocr_layouts WHERE item_id = ?1", params![id]);
+        tx.commit().map_err(|e| e.to_string())?;
         drop(conn);
         crate::clipboard::reset_payload_signature();
 
         if let Some(p) = img_path {
             self.remove_managed_image(&p);
         }
-        Ok(())
+        Ok(deleted_card_ids)
     }
 
     /// True only when `p` resolves to an existing file directly inside our images dir.
@@ -1247,13 +1265,14 @@ impl Database {
         Self::get_item_by_id_locked(&conn, id)?.ok_or_else(|| "Item not found".to_string())
     }
 
-    pub fn delete_items_batch(&self, ids: Vec<i64>) -> Result<usize, String> {
+    pub fn delete_items_batch(&self, ids: Vec<i64>) -> Result<(usize, Vec<i64>), String> {
         if ids.is_empty() {
-            return Ok(0);
+            return Ok((0, Vec::new()));
         }
         let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
         let mut img_paths = Vec::new();
+        let mut deleted_card_ids = Vec::new();
         let mut deleted = 0usize;
         for id in ids {
             let img: Option<String> = tx
@@ -1263,6 +1282,19 @@ impl Database {
                     |r| r.get::<_, String>(0),
                 )
                 .optional()
+                .map_err(|e| e.to_string())?;
+            {
+                let mut stmt = tx
+                    .prepare("SELECT id FROM pinned_cards WHERE item_id = ?1")
+                    .map_err(|e| e.to_string())?;
+                let rows = stmt
+                    .query_map(params![id], |r| r.get::<_, i64>(0))
+                    .map_err(|e| e.to_string())?;
+                for cid in rows.flatten() {
+                    deleted_card_ids.push(cid);
+                }
+            }
+            tx.execute("DELETE FROM pinned_cards WHERE item_id = ?1", params![id])
                 .map_err(|e| e.to_string())?;
             // Any failure aborts the whole transaction (tx drop = rollback) before files are touched.
             deleted += tx
@@ -1279,7 +1311,7 @@ impl Database {
         for p in img_paths {
             self.remove_managed_image(&p);
         }
-        Ok(deleted)
+        Ok((deleted, deleted_card_ids))
     }
 
     pub fn assign_items_to_pinboard_batch(
@@ -2752,6 +2784,32 @@ mod tests {
         assert_eq!(collapsed_again.form, "capsule");
         assert_eq!(collapsed_again.capsule_w, 336);
         assert_eq!(collapsed_again.capsule_h, 44);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_item_cascades_pinned_cards() {
+        let dir = std::env::temp_dir().join(format!(
+            "likepaste_test_cascade_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Database::open(&dir.join("test.db"), dir.join("images")).unwrap();
+
+        let item = db
+            .create_manual_item(ContentType::Text, None, "Pinned Note".into(), None)
+            .unwrap();
+        let card = db
+            .create_pinned_card(Some(item.id), "text", 50, 50, 300, 200, 220, "card", None, "default")
+            .unwrap();
+
+        let removed_cards = db.delete_item(item.id).unwrap();
+        assert_eq!(removed_cards, vec![card.id]);
+        assert!(db.get_pinned_card(card.id).unwrap().is_none());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

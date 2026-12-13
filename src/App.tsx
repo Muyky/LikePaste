@@ -248,6 +248,7 @@ export function App() {
   const [animNonce, setAnimNonce] = useState(0);
 
   // Drag & Drop state
+  const [confirmBatchDelete, setConfirmBatchDelete] = useState(false);
   const [draggingItemId, setDraggingItemId] = useState<number | null>(null);
   const draggingItemIdRef = useRef<number | null>(null);
   const [draggingBoardId, setDraggingBoardId] = useState<number | null>(null);
@@ -1544,7 +1545,7 @@ export function App() {
         return;
       }
 
-      if (items[selectedIndex] && matchesShortcut(e, settings.plainTextShortcut)) {
+      if (!inInput && items[selectedIndex] && matchesShortcut(e, settings.plainTextShortcut)) {
         e.preventDefault();
         void handlePaste(items[selectedIndex], true);
         return;
@@ -2863,11 +2864,24 @@ export function App() {
           )}
           <button
             type="button"
-            onClick={() => void handleBatchDelete()}
-            className="flex items-center gap-1 rounded-xl px-2.5 py-1 font-medium text-red-500 hover:bg-red-500/12"
+            onClick={() => {
+              if (!confirmBatchDelete) {
+                setConfirmBatchDelete(true);
+                window.setTimeout(() => setConfirmBatchDelete(false), 3000);
+                return;
+              }
+              setConfirmBatchDelete(false);
+              void handleBatchDelete();
+            }}
+            className={[
+              'flex items-center gap-1 rounded-xl px-2.5 py-1 font-medium transition-colors',
+              confirmBatchDelete
+                ? 'bg-red-500 text-white shadow-xs hover:bg-red-600'
+                : 'text-red-500 hover:bg-red-500/12',
+            ].join(' ')}
           >
             <Trash2 className="h-3.5 w-3.5" />
-            删除
+            {confirmBatchDelete ? '确认删除' : '删除'}
           </button>
           <button
             type="button"

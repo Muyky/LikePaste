@@ -1,6 +1,7 @@
 import React from 'react';
 import katex from 'katex';
 import { openExternalUrl } from '../lib/api';
+import { highlightCodeHtml } from '../lib/highlight';
 
 function hasExcessiveBraceDepth(expr: string, maxDepth = 40): boolean {
   let depth = 0;
@@ -206,13 +207,19 @@ function renderInline(text: string): React.ReactNode[] {
 interface MarkdownViewProps {
   content: string;
   className?: string;
+  onToggleTask?: (taskIndex: number) => void;
 }
 
-export const MarkdownView: React.FC<MarkdownViewProps> = ({ content, className = '' }) => {
+const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
+  content,
+  className = '',
+  onToggleTask,
+}) => {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
   const blocks: React.ReactNode[] = [];
   let i = 0;
   let key = 0;
+  let taskCounter = 0;
 
   while (i < lines.length) {
     const line = lines[i];
@@ -333,7 +340,10 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({ content, className =
             </div>
           )}
           <pre className="font-code-modern overflow-x-auto p-3 text-[12px] text-slate-800 select-text dark:text-slate-100">
-            {codeLines.join('\n')}
+            <code
+              className="hljs"
+              dangerouslySetInnerHTML={{ __html: highlightCodeHtml(codeLines.join('\n'), lang) }}
+            />
           </pre>
         </div>
       );
@@ -466,18 +476,38 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({ content, className =
             const taskMatch = /^\[([ xX])\]\s+(.*)$/.exec(li);
             if (taskMatch) {
               const checked = taskMatch[1].toLowerCase() === 'x';
+              const currentTaskIdx = taskCounter++;
               return (
                 <li key={idx} className="flex items-start gap-2">
-                  <span
-                    className={[
-                      'mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] font-bold',
-                      checked
-                        ? 'border-blue-500 bg-blue-500 text-white'
-                        : 'border-slate-400/60 bg-transparent text-transparent dark:border-white/25',
-                    ].join(' ')}
-                  >
-                    ✓
-                  </span>
+                  {onToggleTask ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleTask(currentTaskIdx);
+                      }}
+                      title={checked ? '取消完成' : '标记为已完成'}
+                      className={[
+                        'mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] font-bold transition-colors',
+                        checked
+                          ? 'border-blue-500 bg-blue-500 text-white hover:bg-blue-600'
+                          : 'border-slate-400/60 bg-transparent text-transparent hover:border-blue-500 dark:border-white/25',
+                      ].join(' ')}
+                    >
+                      ✓
+                    </button>
+                  ) : (
+                    <span
+                      className={[
+                        'mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] font-bold',
+                        checked
+                          ? 'border-blue-500 bg-blue-500 text-white'
+                          : 'border-slate-400/60 bg-transparent text-transparent dark:border-white/25',
+                      ].join(' ')}
+                    >
+                      ✓
+                    </span>
+                  )}
                   <span className={checked ? 'line-through opacity-65' : undefined}>
                     {renderInline(taskMatch[2])}
                   </span>
@@ -493,13 +523,19 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({ content, className =
 
     // Ordered list
     if (/^\s*\d+\.\s+/.test(line)) {
+      const startMatch = /^\s*(\d+)\.\s+/.exec(line);
+      const startNum = startMatch ? Number(startMatch[1]) : 1;
       const listItems: string[] = [];
       while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
         listItems.push(lines[i].replace(/^\s*\d+\.\s+/, ''));
         i++;
       }
       blocks.push(
-        <ol key={key++} className="my-1.5 list-decimal space-y-1 pl-5 text-[13px] leading-relaxed">
+        <ol
+          key={key++}
+          start={startNum !== 1 ? startNum : undefined}
+          className="my-1.5 list-decimal space-y-1 pl-5 text-[13px] leading-relaxed"
+        >
           {listItems.map((li, idx) => (
             <li key={idx}>{renderInline(li)}</li>
           ))}
@@ -542,3 +578,5 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({ content, className =
 
   return <div data-user-content="1" className={`font-md-editor select-text break-words ${className}`}>{blocks}</div>;
 };
+
+export const MarkdownView = React.memo(MarkdownViewInner);

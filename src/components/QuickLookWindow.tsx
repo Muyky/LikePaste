@@ -172,7 +172,7 @@ export const QuickLookWindow: React.FC = () => {
   const [quickToast, setQuickToast] = useState<string | null>(null);
   const quickToastTimerRef = useRef<number | null>(null);
   const [draftText, setDraftText] = useState('');
-  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const saveTimerRef = useRef<number | null>(null);
   const savedBadgeTimerRef = useRef<number | null>(null);
   const itemRef = useRef<ClipboardItem | null>(null);
@@ -203,7 +203,7 @@ export const QuickLookWindow: React.FC = () => {
       savedBadgeTimerRef.current = window.setTimeout(() => setSaveState('idle'), 1600);
       return updated;
     } catch {
-      setSaveState('idle');
+      setSaveState('error');
       return targetItem;
     }
   }, []);
@@ -709,17 +709,19 @@ export const QuickLookWindow: React.FC = () => {
               {quickToast}
             </span>
           )}
-          {isEditableText && !mdMode && saveState !== 'idle' && (
+          {isEditableText && saveState !== 'idle' && (
             <span
               className={[
                 'inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium transition-colors',
                 saveState === 'saved'
                   ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                  : saveState === 'error'
+                  ? 'bg-red-500/12 text-red-600 dark:text-red-400'
                   : 'bg-blue-500/12 text-blue-600 dark:text-blue-400',
               ].join(' ')}
             >
               {saveState === 'saved' && <Check className="h-2.5 w-2.5" />}
-              {saveState === 'saving' ? '保存中' : '已保存'}
+              {saveState === 'saving' ? '保存中' : saveState === 'error' ? '保存失败' : '已保存'}
             </span>
           )}
         </div>
@@ -1080,6 +1082,7 @@ export const QuickLookWindow: React.FC = () => {
           </div>
         ) : mdMode && markdownPreviewEnabled ? (
           <WysiwygMarkdownEditor
+            key={item.id}
             value={draftText}
             onChange={handleDraftChange}
             onBlurFlush={() => {

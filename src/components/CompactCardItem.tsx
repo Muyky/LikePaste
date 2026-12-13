@@ -211,7 +211,7 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
             )}
             {item.isFavorite && <Star className="h-3 w-3 shrink-0 fill-amber-400 text-amber-400" />}
             {item.isSensitive && <Lock className="h-3 w-3 shrink-0 text-amber-500" />}
-            <span className="truncate text-[12px] font-semibold text-slate-800 dark:text-slate-100">
+            <span data-user-content="1" className="truncate text-[12px] font-semibold text-slate-800 dark:text-slate-100">
               {item.alias || summaryText || title}
             </span>
             {inStackIndex >= 0 && (
@@ -405,7 +405,7 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
               className="h-10 w-14 shrink-0 rounded-lg border border-black/10 shadow-inner dark:border-white/15"
             />
             <div className="min-w-0">
-              <div className="font-mono text-sm font-bold text-slate-800 dark:text-slate-100">
+              <div data-user-content="1" className="font-mono text-sm font-bold text-slate-800 dark:text-slate-100">
                 {item.textContent.trim().toUpperCase()}
               </div>
               <div className="text-[10.5px] text-slate-400">双击粘贴色值</div>
@@ -427,7 +427,7 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
               />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="truncate text-[11.5px] font-medium text-slate-700 dark:text-slate-200">
+              <div data-user-content="1" className="truncate text-[11.5px] font-medium text-slate-700 dark:text-slate-200">
                 {item.previewTitle || 'PNG 图片'}
               </div>
               <div className="text-[10.5px] text-slate-400">双击粘贴 · Space 大图</div>
@@ -436,21 +436,21 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
         ) : item.contentType === 'files' ? (
           <div className="flex min-w-0 flex-1 items-center gap-2 text-[11.5px] text-slate-700 dark:text-slate-200">
             <FolderOpen className="h-4 w-4 shrink-0 text-amber-500" />
-            <span className="line-clamp-2 break-all">{summaryText}</span>
+            <span data-user-content="1" className="line-clamp-2 break-all">{summaryText}</span>
           </div>
         ) : item.contentType === 'link' ? (
           <div className="flex min-w-0 flex-1 items-start gap-2">
             <Globe className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-500" />
-            <p className="line-clamp-2 break-all text-[11.5px] leading-snug text-blue-600 dark:text-blue-300">
+            <p data-user-content="1" className="line-clamp-2 break-all text-[11.5px] leading-snug text-blue-600 dark:text-blue-300">
               {item.textContent}
             </p>
           </div>
         ) : item.contentType === 'code' ? (
-          <pre className="line-clamp-2 w-full overflow-hidden whitespace-pre-wrap break-all rounded-lg bg-slate-900/[0.04] px-2 py-1 font-mono text-[11px] leading-snug text-slate-800 dark:bg-black/30 dark:text-slate-200">
+          <pre data-user-content="1" className="line-clamp-2 w-full overflow-hidden whitespace-pre-wrap break-all rounded-lg bg-slate-900/[0.04] px-2 py-1 font-mono text-[11px] leading-snug text-slate-800 dark:bg-black/30 dark:text-slate-200">
             {item.textContent}
           </pre>
         ) : (
-          <p className="line-clamp-2 w-full whitespace-pre-wrap break-words text-[12px] leading-snug text-slate-700 dark:text-slate-200">
+          <p data-user-content="1" className="line-clamp-2 w-full whitespace-pre-wrap break-words text-[12px] leading-snug text-slate-700 dark:text-slate-200">
             {item.textContent}
           </p>
         )}

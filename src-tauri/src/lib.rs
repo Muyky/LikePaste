@@ -19,7 +19,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::db::Database;
 use crate::models::{
-    AppSettings, BackupData, ClipboardItem, ClipboardStats, ContentType, ImageQuickAccessPayload,
+    AppSettings, ClipboardItem, ClipboardStats, ContentType, ImageQuickAccessPayload,
     Pinboard, RunningAppInfo, ScratchpadState, StackState, StorageInfo,
 };
 use crate::smart_detect::{SmartActionButton, SmartActionPayload};
@@ -910,22 +910,21 @@ fn reveal_in_explorer(file_path: String) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-fn export_backup_json(state: State<AppState>) -> Result<String, String> {
-    let data = state.db.export_backup()?;
-    serde_json::to_string_pretty(&data).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn import_backup_json(app: AppHandle, state: State<AppState>, json_str: String) -> Result<(usize, usize), String> {
-    let data: BackupData = serde_json::from_str(&json_str).map_err(|e| format!("备份文件格式无效: {e}"))?;
-    let res = state.db.import_backup(data)?;
-    let next_settings = state.db.get_settings();
-    state.keep_open.store(next_settings.keep_open, Ordering::SeqCst);
-    let _ = sync_global_shortcuts(&app, &next_settings);
-    let _ = app.emit("settings-updated", next_settings);
-    let _ = app.emit("clipboard-cleared", ());
-    Ok(res)
+fn close_pinned_card_windows(app: &AppHandle, card_ids: &[i64]) {
+    if card_ids.is_empty() {
+        return;
+    }
+    if let Ok(mut anchors) = CAPSULE_PREVIEW_ANCHORS.lock() {
+        for cid in card_ids {
+            anchors.remove(cid);
+        }
+    }
+    for cid in card_ids {
+        let label = format!("pin_card_{cid}");
+        if let Some(win) = app.get_webview_window(&label) {
+            let _ = win.close();
+        }
+    }
 }
 
 #[tauri::command]
@@ -955,8 +954,10 @@ fn test_copy_toast(app: AppHandle, position: String) {
 }
 
 #[tauri::command]
-fn delete_item(state: State<AppState>, id: i64) -> Result<(), String> {
-    state.db.delete_item(id)
+fn delete_item(app: AppHandle, state: State<AppState>, id: i64) -> Result<(), String> {
+    let card_ids = state.db.delete_item(id)?;
+    close_pinned_card_windows(&app, &card_ids);
+    Ok(())
 }
 
 #[tauri::command]
@@ -1493,6 +1494,7 @@ async fn import_backup_from_json(
     .map_err(|e| format!("导入备份任务异常: {e}"))??;
     let settings = state.db.get_settings();
     state.keep_open.store(settings.keep_open, Ordering::SeqCst);
+    let _ = sync_global_shortcuts(&app, &settings);
     let _ = app.emit("settings-updated", settings);
     let _ = app.emit("clipboard-cleared", ());
     Ok(res)
@@ -2552,6 +2554,9 @@ fn update_pinned_card(
 #[tauri::command]
 fn close_pinned_card(app: AppHandle, state: State<AppState>, card_id: i64) -> Result<(), String> {
     let _ = state.db.delete_pinned_card(card_id);
+    if let Ok(mut anchors) = CAPSULE_PREVIEW_ANCHORS.lock() {
+        anchors.remove(&card_id);
+    }
     let label = format!("pin_card_{card_id}");
     if let Some(win) = app.get_webview_window(&label) {
         let _ = win.close();
@@ -3308,7 +3313,8 @@ fn delete_items_batch(
     if let Ok(mut guard) = state.stack_items.lock() {
         guard.retain(|it| !ids.contains(&it.id));
     }
-    let n = state.db.delete_items_batch(ids)?;
+    let (n, card_ids) = state.db.delete_items_batch(ids)?;
+    close_pinned_card_windows(&app, &card_ids);
     emit_stack_updated(&app);
     let _ = app.emit("clipboard-cleared", ());
     Ok(n)
@@ -3452,6 +3458,8 @@ fn execute_smart_action(kind: String, value: String) -> Result<(), String> {
                 ext.as_str(),
                 "exe" | "bat" | "cmd" | "ps1" | "vbs" | "vbe" | "js" | "jse" | "wsf" | "wsh"
                     | "msi" | "msp" | "scr" | "com" | "pif" | "lnk" | "hta" | "cpl" | "reg"
+                    | "url" | "scf" | "appref-ms" | "iso" | "img" | "vhd" | "vhdx" | "jar"
+                    | "chm" | "msc" | "inf"
             ) {
                 return Err("出于安全考虑，禁止直接运行可执行文件".to_string());
             }
@@ -3671,6 +3679,24 @@ pub fn run() {
                     .map(|d| d.join("images").join(file_name));
 
                 if let Some(p) = img_path_opt {
+                    let meta_ok = std::fs::metadata(&p)
+                        .map(|m| m.len() <= 32 * 1024 * 1024)
+                        .unwrap_or(false);
+                    let dims_opt = if meta_ok {
+                        image::image_dimensions(&p).ok()
+                    } else {
+                        None
+                    };
+                    let pixels_ok = dims_opt
+                        .map(|(iw, ih)| (iw as u64).saturating_mul(ih as u64) <= 64_000_000)
+                        .unwrap_or(meta_ok);
+                    if !meta_ok || !pixels_ok {
+                        return tauri::http::Response::builder()
+                            .status(413)
+                            .body(Vec::new())
+                            .unwrap();
+                    }
+
                     if let Some(limit) = max_dim {
                         let cache_key = format!("{}@{}", file_name, limit);
                         if let Ok(cache) = PREVIEW_CACHE.lock() {
@@ -3688,8 +3714,7 @@ pub fn run() {
                         }
 
                         // Only downscale when image exceeds limit (keeps small/medium screenshots untouched 1:1)
-                        let dims = image::image_dimensions(&p).ok();
-                        if let Some((iw, ih)) = dims {
+                        if let Some((iw, ih)) = dims_opt {
                             if iw.max(ih) > limit {
                                 if let Ok(dyn_img) = image::open(&p) {
                                     let scaled = dyn_img.resize(
@@ -4093,8 +4118,6 @@ pub fn run() {
             update_item_content,
             open_external_url,
             reveal_in_explorer,
-            export_backup_json,
-            import_backup_json,
             test_copy_toast,
             delete_item,
             clear_unpinned,

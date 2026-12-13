@@ -95,6 +95,7 @@ export const SettingsWindow: React.FC = () => {
   const [backupImportMode, setBackupImportMode] = useState<'merge' | 'replace'>('merge');
   const [backupBusy, setBackupBusy] = useState(false);
   const [lastBackupPath, setLastBackupPath] = useState<string | null>(null);
+  const [confirmClearUnpinned, setConfirmClearUnpinned] = useState(false);
   const [newRule, setNewRule] = useState<Omit<SmartRule, 'id'>>({
     name: '',
     enabled: true,
@@ -1674,6 +1675,7 @@ export const SettingsWindow: React.FC = () => {
                 <ShortcutInput
                   value={draft[row.key]}
                   allowEmpty={row.allowEmpty}
+                  allowSingleKey={row.key === 'quickLookShortcut'}
                   placeholder={row.allowEmpty ? '未设置' : '点击录制'}
                   onChange={(val) => setDraft((prev) => ({ ...prev, [row.key]: val }))}
                 />
@@ -2212,13 +2214,24 @@ export const SettingsWindow: React.FC = () => {
               <button
                 type="button"
                 onClick={async () => {
+                  if (!confirmClearUnpinned) {
+                    setConfirmClearUnpinned(true);
+                    window.setTimeout(() => setConfirmClearUnpinned(false), 3500);
+                    return;
+                  }
+                  setConfirmClearUnpinned(false);
                   await clearUnpinned();
                   setStatusMsg({ type: 'ok', text: '已清空未收藏的历史记录' });
                 }}
-                className="flex shrink-0 items-center gap-1.5 rounded-xl bg-red-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-600"
+                className={[
+                  'flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-white transition-colors',
+                  confirmClearUnpinned
+                    ? 'bg-red-600 ring-2 ring-red-400/50 hover:bg-red-700'
+                    : 'bg-red-500 hover:bg-red-600',
+                ].join(' ')}
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                立即清空
+                {confirmClearUnpinned ? '再次点击确认清空' : '立即清空'}
               </button>
             </div>
           </div>

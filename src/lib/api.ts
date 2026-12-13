@@ -180,30 +180,6 @@ export async function revealInExplorer(filePath: string): Promise<void> {
   }
 }
 
-export async function exportBackupJson(): Promise<string> {
-  if (isTauriRuntime()) {
-    return invoke<string>('export_backup_json');
-  }
-  return JSON.stringify(
-    {
-      version: '1.4.0',
-      exportedAt: Date.now(),
-      settings: mockSettings,
-      pinboards: mockPinboards,
-      pinnedItems: mockItems.filter((i) => i.pinboardIds.length > 0),
-    },
-    null,
-    2
-  );
-}
-
-export async function importBackupJson(jsonStr: string): Promise<[number, number]> {
-  if (isTauriRuntime()) {
-    return invoke<[number, number]>('import_backup_json', { jsonStr });
-  }
-  return [0, 0];
-}
-
 export async function testCopyToast(position: string): Promise<void> {
   if (isTauriRuntime()) {
     return invoke('test_copy_toast', { position });

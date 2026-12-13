@@ -292,9 +292,11 @@ export const PinImageWindow: React.FC = () => {
         .then((updated) => {
           if (updated) setCard(updated);
         })
-        .catch(() => {});
+        .catch(() => {
+          flashHint('保存失败');
+        });
     },
-    [cardId]
+    [cardId, flashHint]
   );
 
   const closeWindow = useCallback(() => {
@@ -729,7 +731,7 @@ export const PinImageWindow: React.FC = () => {
       setItem(updated);
       flashHint('已保存');
     } catch {
-      // ignore
+      flashHint('保存失败');
     }
   };
 
@@ -1004,6 +1006,22 @@ export const PinImageWindow: React.FC = () => {
           {alwaysOnTop ? t('pin.normalLayer') : t('pin.topmost')}
         </button>
 
+        {opacity < 0.99 && (
+          <button
+            type="button"
+            onClick={() => {
+              setCtxMenu(null);
+              setOpacity(1);
+              persistCardPatch({ opacity: 1 });
+              flashHint('100%');
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/12"
+          >
+            <RotateCcw className="h-3.5 w-3.5 text-emerald-400" />
+            恢复 100% 透明度
+          </button>
+        )}
+
         <div className="my-1 h-px bg-white/10" />
         <button
           type="button"
@@ -1019,8 +1037,16 @@ export const PinImageWindow: React.FC = () => {
 
   if (!item) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center rounded-xl bg-zinc-900/85 text-xs text-white/75 backdrop-blur-xl">
-        ...
+      <div className="relative flex h-screen w-screen items-center justify-center rounded-xl bg-zinc-900/85 text-xs text-white/75 backdrop-blur-xl">
+        <span>...</span>
+        <button
+          type="button"
+          title={t('pin.close')}
+          onClick={closeWindow}
+          className="absolute top-1.5 right-1.5 rounded-full p-1 text-white/60 hover:bg-red-500/80 hover:text-white"
+        >
+          <X className="h-3 w-3" />
+        </button>
       </div>
     );
   }
