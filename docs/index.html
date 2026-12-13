@@ -14,7 +14,7 @@
   <meta property="og:url" content="https://muyky.github.io/LikePaste/" />
   <meta property="og:image" content="https://muyky.github.io/LikePaste/assets/img/icon.png" />
   <link rel="icon" type="image/png" href="assets/img/icon.png" />
-  <link rel="stylesheet" href="assets/css/site.css?v=2.2.1-6" />
+  <link rel="stylesheet" href="assets/css/site.css?v=2.2.1-8" />
 </head>
 <body>
   <!-- Release Ribbon -->
@@ -97,19 +97,10 @@
 
             <div id="hero-view-cinema" class="hero-view active">
               <div class="hero-cinema">
-                <div class="hero-cinema-bar">
-                  <div class="win-dots"><span></span><span></span><span></span></div>
-                  <div class="cinema-tabs" role="tablist" aria-label="Feature Demos">
-                    <button type="button" class="cinema-tab on" data-cinema="layouts" onclick="setHeroCinema('layouts')" data-i="ctab-layouts">6 Layouts</button>
-                    <button type="button" class="cinema-tab" data-cinema="spatial" onclick="setHeroCinema('spatial')" data-i="ctab-spatial">Spatial Forms</button>
-                    <button type="button" class="cinema-tab" data-cinema="pin" onclick="setHeroCinema('pin')" data-i="ctab-pin">Screenshot Pin</button>
-                    <button type="button" class="cinema-tab" data-cinema="smart" onclick="setHeroCinema('smart')" data-i="ctab-smart">Smart Link</button>
-                  </div>
-                </div>
-                <div class="cs-player" id="hero-cs-player" data-title-en="LikePaste · Real Capture Demo" data-title-zh="LikePaste · 实机演示">
+                <div class="cs-player" id="hero-cs-player" data-title-en="LikePaste · 4-Chapter Real Capture Reel" data-title-zh="LikePaste · 四节连播实机演示">
                   <div class="cs-media-wrap">
-                    <span class="cs-badge"><span class="cs-dot"></span><span data-i="cs-live">Real Capture · Windows 11</span></span>
-                    <video id="hero-cs-video" class="cs-video" muted loop playsinline preload="metadata" poster="assets/media/demo-layouts-poster.jpg">
+                    <span class="cs-badge"><span class="cs-dot"></span><span id="hero-chapter-badge">01 / 04 · 6 Layouts</span></span>
+                    <video id="hero-cs-video" class="cs-video" muted playsinline preload="metadata" poster="assets/media/demo-layouts-poster.jpg">
                       <source src="assets/media/demo-layouts.mp4?v=2" type="video/mp4" />
                     </video>
                     <div class="cs-hud">
@@ -120,6 +111,24 @@
                       <button type="button" class="cs-btn cs-btn-expand" aria-label="Expand">⤢</button>
                     </div>
                   </div>
+                </div>
+                <div class="hero-reel-chapters" role="tablist" aria-label="Demo Chapters">
+                  <button type="button" class="reel-seg active" data-reel-key="layouts" onclick="setHeroCinema('layouts')">
+                    <span class="reel-track"><span class="reel-fill"></span></span>
+                    <span class="reel-label"><span class="reel-num">01</span><span data-i="ctab-layouts">6 Layouts</span></span>
+                  </button>
+                  <button type="button" class="reel-seg" data-reel-key="spatial" onclick="setHeroCinema('spatial')">
+                    <span class="reel-track"><span class="reel-fill"></span></span>
+                    <span class="reel-label"><span class="reel-num">02</span><span data-i="ctab-spatial">Spatial Forms</span></span>
+                  </button>
+                  <button type="button" class="reel-seg" data-reel-key="pin" onclick="setHeroCinema('pin')">
+                    <span class="reel-track"><span class="reel-fill"></span></span>
+                    <span class="reel-label"><span class="reel-num">03</span><span data-i="ctab-pin">Screenshot Pin</span></span>
+                  </button>
+                  <button type="button" class="reel-seg" data-reel-key="smart" onclick="setHeroCinema('smart')">
+                    <span class="reel-track"><span class="reel-fill"></span></span>
+                    <span class="reel-label"><span class="reel-num">04</span><span data-i="ctab-smart">Smart Link</span></span>
+                  </button>
                 </div>
               </div>
               <div class="sim-cap" id="hero-cinema-cap" data-i="ccap-layouts">Real Windows 11 capture: cycle Bottom, Top, Left/Right Drawers, Spotlight &amp; Cursor Popover with Ctrl+L</div>
@@ -750,6 +759,6 @@
     </div>
   </footer>
 
-  <script src="assets/js/site.js?v=2.2.1-7"></script>
+  <script src="assets/js/site.js?v=2.2.1-8"></script>
 </body>
 </html>

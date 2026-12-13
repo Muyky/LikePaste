@@ -915,7 +915,9 @@ footer { margin-top: 76px; border-top: 1px solid var(--line); padding: 32px 0 40
   height: 100%;
   display: block;
   object-fit: cover;
+  transition: opacity .16s ease;
 }
+.cs-video.is-switching { opacity: .2; }
 .cs-badge {
   position: absolute;
   top: 12px;
@@ -1544,6 +1546,63 @@ footer { margin-top: 76px; border-top: 1px solid var(--line); padding: 32px 0 40
 }
 .ocr-compact .ocr-shot { max-width: none; padding: 12px 14px; }
 .ocr-compact .ocr-output { min-height: 74px; }
+
+/* Hero 4-Chapter Continuous Reel Progress Strip */
+.hero-reel-chapters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px 12px 12px;
+  background: rgb(12 17 26 / .94);
+  border-top: 1px solid var(--line);
+}
+.reel-seg {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.reel-track {
+  display: block;
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / .14);
+  overflow: hidden;
+}
+.reel-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--brand));
+  transition: width .08s linear;
+}
+.reel-seg.done .reel-fill { width: 100%; opacity: .55; }
+.reel-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+  transition: color .15s;
+}
+.reel-seg:hover .reel-label,
+.reel-seg.active .reel-label { color: #fff; }
+.reel-num {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--accent);
+}
+@media (max-width: 680px) {
+  .hero-reel-chapters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 /* Side-by-Side Split Layout (Real Capture + Interactive Sandbox) */
 .dual-split {
