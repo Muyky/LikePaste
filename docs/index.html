@@ -14,7 +14,7 @@
   <meta property="og:url" content="https://muyky.github.io/LikePaste/" />
   <meta property="og:image" content="https://muyky.github.io/LikePaste/assets/img/icon.png" />
   <link rel="icon" type="image/png" href="assets/img/icon.png" />
-  <link rel="stylesheet" href="assets/css/site.css?v=2.2.1-3" />
+  <link rel="stylesheet" href="assets/css/site.css?v=2.2.1-5" />
 </head>
 <body>
   <!-- Release Ribbon -->
@@ -71,7 +71,7 @@
             <div class="badges">
               <span class="badge brand" data-i="badge-1">Card UI × Spatial Forms</span>
               <span class="badge" data-i="badge-2">Windows 10 / 11</span>
-              <span class="badge" data-i="badge-3">100% Local Offline</span>
+              <span class="badge" data-i="badge-3">Ultra-Light · 100% Local</span>
             </div>
             <h1><span data-i="h1a">Every clip is a card—free to morph across your </span><em data-i="h1b">desktop space</em><span data-i="h1c">.</span></h1>
             <p class="lead" data-i="lead">Browse history in a high-contrast card stream, then pin any card straight onto your desktop as a sticky note, collapse it into a floating capsule, or tuck it into an auto-peeking edge strip.</p>
@@ -82,7 +82,7 @@
             </div>
             <p class="works">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
-              <span data-i="works">Installer &amp; portable .exe · Safe in-place upgrades preserving all settings &amp; cards</span>
+              <span data-i="works">Ultra-light Rust + Tauri v2 (~9 MB) · 100% local SQLite, zero telemetry &amp; lossless upgrades</span>
             </p>
           </div>
 
@@ -463,23 +463,90 @@
           </div>
         </div>
 
-        <div class="grid-4">
-          <article class="card">
-            <h3 data-i="m1-t">TipTap Markdown &amp; KaTeX</h3>
-            <p data-i="m1-p">WYSIWYG editor with checklists, syntax highlighting, and 1-click LaTeX → Word native MathML.</p>
-          </article>
-          <article class="card">
-            <h3 data-i="m2-t">Paste Stack &amp; Scratchpad</h3>
-            <p data-i="m2-p">Alt+Shift+V pastes queued items sequentially; Scratchpad Inbox collects copies into Markdown notes.</p>
-          </article>
-          <article class="card">
-            <h3 data-i="m3-t">Office Raw Format Replay</h3>
-            <p data-i="m3-p">Preserves native Word/Excel/PowerPoint binary formats with per-app merge or plain-text rules.</p>
-          </article>
-          <article class="card">
-            <h3 data-i="m4-t">100% Local Privacy &amp; Ctrl+Z Undo</h3>
-            <p data-i="m4-p">SQLite WAL + atomic settings.json, secret masking/TTL, and instant Ctrl+Z lossless delete recovery.</p>
-          </article>
+      </div>
+    </section>
+
+    <!-- Section 5: 2x2 Interactive Labs for Non-Video Capabilities -->
+    <section class="block" id="interactive-labs">
+      <div class="wrap">
+        <div class="kicker" data-i="k-ilabs">Interactive Feature Labs</div>
+        <h2 data-i="h2-ilabs">Try Every Core Engine Live in Your Browser</h2>
+        <p class="lead narrow" data-i="p-ilabs">Beyond the 4 recorded demos above, test Paste Stack sequential filling, KaTeX → Word MathML conversion, Office format cleaning, and Ctrl+Z lossless undo right here.</p>
+
+        <div class="lab-grid">
+          <!-- Lab 1: Paste Stack -->
+          <div class="split-card">
+            <div class="split-card-head">
+              <span class="split-tag" data-i="lab1-head">01 · Sequential Paste Stack (Alt+Shift+V)</span>
+              <span class="office-badge" id="stack-status">3 queued</span>
+            </div>
+            <div class="lab-body">
+              <p class="lab-desc" data-i="lab1-desc">Copy multiple fields first, then press Alt+Shift+V repeatedly to paste them into a form in exact FIFO order.</p>
+              <div class="stack-split">
+                <div class="stack-queue" id="stack-queue"></div>
+                <div class="stack-form" id="stack-form"></div>
+              </div>
+              <div class="lab-actions">
+                <button type="button" class="pill-btn on" onclick="stackPasteNext()" data-i="lab1-paste">⚡ Alt+Shift+V Paste Next</button>
+                <button type="button" class="pill-btn" onclick="stackReset()" data-i="lab1-reset">Reset Queue</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Lab 2: Markdown & KaTeX -> MathML -->
+          <div class="split-card">
+            <div class="split-card-head">
+              <span class="split-tag" data-i="lab2-head">02 · TipTap Markdown &amp; KaTeX → Word MathML</span>
+            </div>
+            <div class="lab-body">
+              <p class="lab-desc" data-i="lab2-desc">Interactive WYSIWYG checklists and LaTeX math that converts into native editable Word MathML in one click.</p>
+              <div class="tool-group">
+                <button type="button" class="pill-btn on" data-md-preset="integral" onclick="setMdPreset('integral')" data-i="md-p1">Gaussian Integral</button>
+                <button type="button" class="pill-btn" data-md-preset="quadratic" onclick="setMdPreset('quadratic')" data-i="md-p2">Quadratic Formula</button>
+              </div>
+              <div class="md-preview">
+                <div id="md-math" class="math-display"></div>
+                <div id="md-checks" class="md-checks"></div>
+              </div>
+              <div class="lab-actions">
+                <button type="button" class="pill-btn on" id="md-copy-btn" onclick="copyWordMathML()" data-i="lab2-copy">Convert &amp; Copy Word MathML</button>
+              </div>
+              <pre id="md-mathml-out" class="mathml-out"></pre>
+            </div>
+          </div>
+
+          <!-- Lab 3: Office Format Strategy -->
+          <div class="split-card">
+            <div class="split-card-head">
+              <span class="split-tag" data-i="lab3-head">03 · Office Raw Format &amp; Per-App Cleaning</span>
+              <span class="office-badge" id="office-strategy-badge">Strategy: Keep Source</span>
+            </div>
+            <div class="lab-body">
+              <p class="lab-desc" data-i="lab3-desc">Switch paste formatting rules per target app: preserve native Word/Excel binary styles, smart-merge font/size, or strip to plain text.</p>
+              <div class="tool-group">
+                <button type="button" class="pill-btn on" data-off-mode="source" onclick="setOfficeMode('source')" data-i="off-m1">Word (Keep Source)</button>
+                <button type="button" class="pill-btn" data-off-mode="merge" onclick="setOfficeMode('merge')" data-i="off-m2">Notion (Smart Merge)</button>
+                <button type="button" class="pill-btn" data-off-mode="plain" onclick="setOfficeMode('plain')" data-i="off-m3">VS Code (Plain Text)</button>
+              </div>
+              <div id="office-out" class="office-out fmt-source"></div>
+            </div>
+          </div>
+
+          <!-- Lab 4: Local Privacy & Ctrl+Z Undo -->
+          <div class="split-card">
+            <div class="split-card-head">
+              <span class="split-tag" data-i="lab4-head">04 · 100% Local Privacy &amp; Ctrl+Z Undo</span>
+              <span class="office-badge" id="priv-count">3 items</span>
+            </div>
+            <div class="lab-body">
+              <p class="lab-desc" data-i="lab4-desc">All data stays strictly in local SQLite—zero cloud sync. API keys auto-mask with TTL, and Ctrl+Z restores deleted cards losslessly.</p>
+              <div id="priv-list" class="priv-list"></div>
+              <div class="undo-bar">
+                <span id="priv-undo-msg">No deleted items in undo stack</span>
+                <button type="button" class="pill-btn on" id="priv-undo-btn" onclick="undoPrivDelete()" data-i="lab4-undo">↩ Ctrl+Z Undo Delete</button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -530,7 +597,7 @@
       <div class="wrap">
         <div class="kicker" data-i="k-dl">Get LikePaste v2.2.1</div>
         <h2 data-i="h2-dl">Ready in under a minute</h2>
-        <p class="lead narrow" data-i="p-dl">Includes a 3-step welcome guide on first launch. Available as NSIS setup or portable .exe.</p>
+        <p class="lead narrow" data-i="p-dl">Native Rust core with tiny RAM footprint and instant launch. Includes a 3-step guide as NSIS setup or portable .exe.</p>
         <div class="download-grid">
           <div class="dl-card featured">
             <div>
@@ -547,7 +614,7 @@
             <div>
               <span class="dl-tag" data-i="dl2-tag">Portable · Single Binary</span>
               <h3 data-i="dl2-t">Portable Executable</h3>
-              <p data-i="dl2-p">No installation needed—run likepaste.exe directly anywhere.</p>
+              <p data-i="dl2-p">Lightweight single binary with zero install—100% local storage, run likepaste.exe directly anywhere.</p>
               <div class="dl-file">likepaste.exe</div>
             </div>
             <div>
@@ -608,6 +675,6 @@
     </div>
   </footer>
 
-  <script src="assets/js/site.js?v=2.2.1-3"></script>
+  <script src="assets/js/site.js?v=2.2.1-5"></script>
 </body>
 </html>

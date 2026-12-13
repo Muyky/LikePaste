@@ -14,7 +14,7 @@
       'nav-dl-btn': '下载 v2.2.1',
       'badge-1': '卡片界面 × 多空间形态',
       'badge-2': 'Windows 10 / 11',
-      'badge-3': '100% 本地离线',
+      'badge-3': '极致轻量 · 100% 本地离线',
       'h1a': '每一条剪贴，都是可自由变形的',
       'h1b': '桌面卡片',
       'h1c': '。',
@@ -22,7 +22,7 @@
       'hook': '<b>卡片流 · 桌面便签 · 悬浮胶囊 · 贴边微条</b> · 全部实时联动持久化。',
       'cta-dl': '下载 v2.2.1 安装包',
       'cta-gh': '浏览 GitHub 仓库',
-      'works': '支持安装包与绿色单文件 · 覆盖更新不丢失任何偏好与卡片',
+      'works': 'Rust + Tauri v2 极致轻量（~9 MB）· 100% 本地 SQLite 离线存储，零上传零遥测，覆盖升级不丢配置',
 
       'hero-mode-cinema': '● 实机演示',
       'hero-mode-sim': '⚡ 交互模拟',
@@ -125,14 +125,27 @@
       'sm-ts': 'Unix 时间戳',
       'sm-url': '追踪参数链接',
       'sm-json': '压缩 JSON',
-      'm1-t': 'TipTap Markdown & KaTeX',
-      'm1-p': '所见即所得单画布编辑，支持任务清单、代码高亮与一键转为 Word 原生可编辑 MathML 公式。',
-      'm2-t': '顺序粘贴栈 & 临时收集箱',
-      'm2-p': 'Alt+Shift+V 按队列顺序粘贴批量填表；Scratchpad 自动收集连续复制为 Markdown 笔记。',
-      'm3-t': 'Office 原生格式快照',
-      'm3-p': 'Word / Excel / PPT 连续复制保留底层二进制格式，按目标软件切换智能合并或纯文本。',
-      'm4-t': '100% 本地隐私 & Ctrl+Z 撤回',
-      'm4-p': 'SQLite WAL + settings.json 原子双写，敏感凭据脱敏自毁，误删支持 Ctrl+Z 瞬间无损恢复。',
+
+      'k-ilabs': '功能交互实验室',
+      'h2-ilabs': '在浏览器里直接体验其余核心引擎',
+      'p-ilabs': '除了上方 4 段实机演示视频外，你可以在这里直接上手体验顺序粘贴栈、KaTeX → Word 原生公式、Office 格式清洗与 Ctrl+Z 无损撤回。',
+      'lab1-head': '01 · 顺序粘贴栈 (Alt+Shift+V)',
+      'lab1-desc': '先连续复制多个字段，再反复按 Alt+Shift+V 按先进先出（FIFO）顺序逐格填入表单。',
+      'lab1-paste': '⚡ Alt+Shift+V 粘贴下一条',
+      'lab1-reset': '重置队列',
+      'lab2-head': '02 · TipTap Markdown & KaTeX → Word MathML',
+      'lab2-desc': '所见即所得任务清单与 LaTeX 公式渲染，一键转换为 Word 可直接编辑的原生 MathML。',
+      'md-p1': '高斯积分',
+      'md-p2': '求根公式',
+      'lab2-copy': '转换并复制 Word MathML',
+      'lab3-head': '03 · Office 原生快照 & 分应用格式清洗',
+      'lab3-desc': '针对不同目标应用自动切换粘贴策略：Word 保留原样、Notion 智能合并或代码编辑器纯文本。',
+      'off-m1': 'Word（保留原样）',
+      'off-m2': 'Notion（智能合并）',
+      'off-m3': 'VS Code（纯文本）',
+      'lab4-head': '04 · 100% 本地隐私脱敏 & Ctrl+Z 无损撤回',
+      'lab4-desc': '全部历史仅存于本地 SQLite，零云端同步。API Key 自动脱敏并支持 TTL 自毁，单条删除无需弹窗，按 Ctrl+Z 瞬间恢复。',
+      'lab4-undo': '↩ Ctrl+Z 撤回删除',
 
       'k-sc': '全键盘流',
       'h2-sc': '按 Ctrl+/ 随时呼出一页速查卡',
@@ -158,14 +171,14 @@
 
       'k-dl': '获取 LikePaste v2.2.1',
       'h2-dl': '一分钟上手，开箱即用',
-      'p-dl': '首次启动自动弹出 3 步极简引导，支持安装包与绿色单文件。',
+      'p-dl': '基于 Rust 原生内核，低内存占用、秒开响应；首次启动附 3 步极简引导，支持安装包与绿色单文件。',
       'dl1-tag': '推荐 · 安装版',
       'dl1-t': 'Windows 安装包 (x64)',
       'dl1-p': '标准 NSIS 安装包，支持原地覆盖升级，完整保留全部历史与 settings.json。',
       'dl1-btn': '下载 Setup 安装包',
       'dl2-tag': '便携 · 绿色版',
       'dl2-t': '单文件绿色版 (.exe)',
-      'dl2-p': '无需安装流程，解压即运行，适合便携工作环境与快速体验。',
+      'dl2-p': '轻量单文件、无需安装，所有数据仅存于本地，解压即运行，适合便携环境与快速体验。',
       'dl2-btn': '前往 Releases 下载',
       'k-faq': '常见疑问',
       'h2-faq': '开始前你可能想了解',
@@ -196,7 +209,7 @@
       'nav-dl-btn': 'Get v2.2.1',
       'badge-1': 'Card UI × Spatial Forms',
       'badge-2': 'Windows 10 / 11',
-      'badge-3': '100% Local Offline',
+      'badge-3': 'Ultra-Light · 100% Local',
       'h1a': 'Every clip is a card—free to morph across your ',
       'h1b': 'desktop space',
       'h1c': '.',
@@ -204,7 +217,7 @@
       'hook': '<b>Card Shelf · Desktop Note · Floating Capsule · Edge Strip</b> · Fluidly convertible.',
       'cta-dl': 'Download v2.2.1',
       'cta-gh': 'View on GitHub',
-      'works': 'Installer & portable .exe · Safe in-place upgrades preserving all settings & cards',
+      'works': 'Ultra-light Rust + Tauri v2 (~9 MB) · 100% local SQLite, zero telemetry & lossless upgrades',
 
       'hero-mode-cinema': '● Real Capture',
       'hero-mode-sim': '⚡ Interactive Sim',
@@ -307,14 +320,27 @@
       'sm-ts': 'Unix Timestamp',
       'sm-url': 'Tracking URL',
       'sm-json': 'Minified JSON',
-      'm1-t': 'TipTap Markdown & KaTeX',
-      'm1-p': 'WYSIWYG editor with checklists, syntax highlighting, and 1-click LaTeX → Word native MathML.',
-      'm2-t': 'Paste Stack & Scratchpad',
-      'm2-p': 'Alt+Shift+V pastes queued items sequentially; Scratchpad Inbox collects copies into Markdown notes.',
-      'm3-t': 'Office Raw Format Replay',
-      'm3-p': 'Preserves native Word/Excel/PowerPoint binary formats with per-app merge or plain-text rules.',
-      'm4-t': '100% Local Privacy & Ctrl+Z Undo',
-      'm4-p': 'SQLite WAL + atomic settings.json, secret masking/TTL, and instant Ctrl+Z lossless delete recovery.',
+
+      'k-ilabs': 'Interactive Feature Labs',
+      'h2-ilabs': 'Try Every Core Engine Live in Your Browser',
+      'p-ilabs': 'Beyond the 4 recorded demos above, test Paste Stack sequential filling, KaTeX → Word MathML conversion, Office format cleaning, and Ctrl+Z lossless undo right here.',
+      'lab1-head': '01 · Sequential Paste Stack (Alt+Shift+V)',
+      'lab1-desc': 'Copy multiple fields first, then press Alt+Shift+V repeatedly to paste them into a form in exact FIFO order.',
+      'lab1-paste': '⚡ Alt+Shift+V Paste Next',
+      'lab1-reset': 'Reset Queue',
+      'lab2-head': '02 · TipTap Markdown & KaTeX → Word MathML',
+      'lab2-desc': 'Interactive WYSIWYG checklists and LaTeX math that converts into native editable Word MathML in one click.',
+      'md-p1': 'Gaussian Integral',
+      'md-p2': 'Quadratic Formula',
+      'lab2-copy': 'Convert & Copy Word MathML',
+      'lab3-head': '03 · Office Raw Format & Per-App Cleaning',
+      'lab3-desc': 'Switch paste formatting rules per target app: preserve native Word/Excel binary styles, smart-merge font/size, or strip to plain text.',
+      'off-m1': 'Word (Keep Source)',
+      'off-m2': 'Notion (Smart Merge)',
+      'off-m3': 'VS Code (Plain Text)',
+      'lab4-head': '04 · 100% Local Privacy & Ctrl+Z Undo',
+      'lab4-desc': 'All data stays strictly in local SQLite—zero cloud sync. API keys auto-mask with TTL, and Ctrl+Z restores deleted cards losslessly.',
+      'lab4-undo': '↩ Ctrl+Z Undo Delete',
 
       'k-sc': 'Keyboard-First',
       'h2-sc': 'Press Ctrl+/ for the one-page cheatsheet',
@@ -340,14 +366,14 @@
 
       'k-dl': 'Get LikePaste v2.2.1',
       'h2-dl': 'Ready in under a minute',
-      'p-dl': 'Includes a 3-step welcome guide on first launch. Available as NSIS setup or portable .exe.',
+      'p-dl': 'Native Rust core with tiny RAM footprint and instant launch. Includes a 3-step guide as NSIS setup or portable .exe.',
       'dl1-tag': 'Recommended · Installer',
       'dl1-t': 'Windows Setup (x64)',
       'dl1-p': 'Standard NSIS installer. Upgrading in place preserves all history and settings.json.',
       'dl1-btn': 'Download Setup .exe',
       'dl2-tag': 'Portable · Single Binary',
       'dl2-t': 'Portable Executable',
-      'dl2-p': 'No installation needed—run likepaste.exe directly anywhere.',
+      'dl2-p': 'Lightweight single binary with zero install—100% local storage, run likepaste.exe directly anywhere.',
       'dl2-btn': 'Open GitHub Releases',
       'k-faq': 'FAQ',
       'h2-faq': 'Good to know before you start',
@@ -1008,6 +1034,285 @@
     }
   };
 
+  /* ---------- 6b. 4 Interactive Feature Labs (Non-Video Engines) ---------- */
+  // Lab 1: Paste Stack
+  var stackItems = [
+    { keyEn: 'Name', keyZh: '姓名', val: 'Muyky' },
+    { keyEn: 'Email', keyZh: '邮箱', val: 'dev@likepaste.app' },
+    { keyEn: 'Version', keyZh: '版本', val: 'v2.2.1' }
+  ];
+  var stackCursor = 0;
+
+  function renderStackLab() {
+    var qEl = document.getElementById('stack-queue');
+    var fEl = document.getElementById('stack-form');
+    var stEl = document.getElementById('stack-status');
+    if (!qEl || !fEl) return;
+    var en = getLang() === 'en';
+    var rem = stackItems.length - stackCursor;
+    if (stEl) stEl.textContent = en ? rem + ' queued' : '队列剩余 ' + rem + ' 项';
+
+    qEl.textContent = '';
+    var qTitle = document.createElement('div');
+    qTitle.className = 'stack-col-title';
+    qTitle.textContent = en ? 'FIFO Queue' : '粘贴队列';
+    qEl.appendChild(qTitle);
+
+    stackItems.forEach(function (it, idx) {
+      var row = document.createElement('div');
+      var cls = 'stack-item';
+      if (idx < stackCursor) cls += ' done';
+      else if (idx === stackCursor) cls += ' next';
+      row.className = cls;
+      var sVal = document.createElement('span');
+      sVal.textContent = (idx + 1) + '. ' + it.val;
+      var sTag = document.createElement('span');
+      sTag.textContent = idx === stackCursor ? (en ? 'NEXT' : '待贴') : '';
+      row.appendChild(sVal);
+      row.appendChild(sTag);
+      qEl.appendChild(row);
+    });
+
+    fEl.textContent = '';
+    var fTitle = document.createElement('div');
+    fTitle.className = 'stack-col-title';
+    fTitle.textContent = en ? 'Target Form' : '目标表单';
+    fEl.appendChild(fTitle);
+
+    stackItems.forEach(function (it, idx) {
+      var box = document.createElement('div');
+      var filled = idx < stackCursor;
+      box.className = 'stack-field' + (filled ? ' filled' : '');
+      var lbl = document.createElement('strong');
+      lbl.textContent = en ? it.keyEn : it.keyZh;
+      var val = document.createElement('span');
+      val.textContent = filled ? it.val : (en ? '(empty)' : '（待填入）');
+      box.appendChild(lbl);
+      box.appendChild(val);
+      fEl.appendChild(box);
+    });
+  }
+
+  window.stackPasteNext = function () {
+    if (stackCursor < stackItems.length) {
+      stackCursor++;
+      renderStackLab();
+    }
+  };
+  window.stackReset = function () {
+    stackCursor = 0;
+    renderStackLab();
+  };
+
+  // Lab 2: Markdown & KaTeX -> MathML
+  var mdPresets = {
+    integral: {
+      display: '∫₋∞⁺∞ e⁻ˣ² dx = √π',
+      mathml: '<math xmlns="http://www.w3.org/1998/Math/MathML"><msubsup><mo>∫</mo><mrow><mo>-</mo><mo>∞</mo></mrow><mo>∞</mo></msubsup><msup><mi>e</mi><mrow><mo>-</mo><msup><mi>x</mi><mn>2</mn></msup></mrow></msup><mi>d</mi><mi>x</mi><mo>=</mo><msqrt><mi>π</mi></msqrt></math>'
+    },
+    quadratic: {
+      display: 'x = (−b ± √(b² − 4ac)) / 2a',
+      mathml: '<math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi><mo>=</mo><mfrac><mrow><mo>-</mo><mi>b</mi><mo>±</mo><msqrt><msup><mi>b</mi><mn>2</mn></msup><mo>-</mo><mn>4</mn><mi>a</mi><mi>c</mi></msqrt></mrow><mrow><mn>2</mn><mi>a</mi></mrow></mfrac></math>'
+    }
+  };
+  var activeMdPreset = 'integral';
+  var mdChecksState = [true, false];
+
+  function renderMdLab() {
+    var mathEl = document.getElementById('md-math');
+    var chkEl = document.getElementById('md-checks');
+    if (mathEl) mathEl.textContent = mdPresets[activeMdPreset].display;
+    if (!chkEl) return;
+    var en = getLang() === 'en';
+    var labels = en
+      ? ['[x] TipTap WYSIWYG Canvas', '[ ] Export native Word MathML']
+      : ['[x] TipTap 所见即所得画布', '[ ] 一键导出 Word 原生 MathML'];
+    chkEl.textContent = '';
+    labels.forEach(function (txt, i) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      var checked = mdChecksState[i];
+      btn.className = 'md-check' + (checked ? ' checked' : '');
+      btn.textContent = (checked ? '☑ ' : '☐ ') + txt.replace(/^\[.\]\s*/, '');
+      btn.onclick = function () { window.toggleMdCheck(i); };
+      chkEl.appendChild(btn);
+    });
+  }
+
+  window.setMdPreset = function (key) {
+    if (!mdPresets[key]) return;
+    activeMdPreset = key;
+    var btns = document.querySelectorAll('[data-md-preset]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('on', btns[i].getAttribute('data-md-preset') === key);
+    }
+    var out = document.getElementById('md-mathml-out');
+    if (out) out.classList.remove('show');
+    renderMdLab();
+  };
+
+  window.toggleMdCheck = function (idx) {
+    mdChecksState[idx] = !mdChecksState[idx];
+    renderMdLab();
+  };
+
+  window.copyWordMathML = function () {
+    var out = document.getElementById('md-mathml-out');
+    var btn = document.getElementById('md-copy-btn');
+    var mml = mdPresets[activeMdPreset].mathml;
+    if (out) {
+      out.textContent = mml;
+      out.classList.add('show');
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(mml).catch(function () {});
+    }
+    if (btn) {
+      var en = getLang() === 'en';
+      btn.textContent = en ? '✓ Copied Word MathML' : '✓ 已复制 Word MathML';
+      setTimeout(function () {
+        btn.textContent = dict[getLang()]['lab2-copy'];
+      }, 1500);
+    }
+  };
+
+  // Lab 3: Office Format Strategy
+  var activeOfficeMode = 'source';
+
+  function renderOfficeLab() {
+    var out = document.getElementById('office-out');
+    var badge = document.getElementById('office-strategy-badge');
+    if (!out) return;
+    var en = getLang() === 'en';
+    out.className = 'office-out fmt-' + activeOfficeMode;
+    out.textContent = '';
+
+    if (activeOfficeMode === 'source') {
+      if (badge) badge.textContent = en ? 'Strategy: Keep Source' : '策略：保留原格式';
+      var h4 = document.createElement('h4');
+      h4.textContent = en ? 'Q4 Architecture Review (Times New Roman 14pt)' : 'Q4 架构评审纪要（宋体 14pt 加粗下划线）';
+      var p = document.createElement('p');
+      p.textContent = en ? 'Preserves native Word/Excel binary XML & table borders.' : '完整保留 Word/Excel 原生二进制格式、字体字号与表格边框。';
+      out.appendChild(h4);
+      out.appendChild(p);
+    } else if (activeOfficeMode === 'merge') {
+      if (badge) badge.textContent = en ? 'Strategy: Smart Merge' : '策略：智能合并格式';
+      var h4m = document.createElement('h4');
+      h4m.textContent = en ? 'Q4 Architecture Review' : 'Q4 架构评审纪要';
+      var pm = document.createElement('p');
+      pm.textContent = en ? 'Keeps bold/links structure while adapting font & theme to Notion.' : '保留加粗/链接层级，自动适配目标软件（Notion）的字体与暗色主题。';
+      out.appendChild(h4m);
+      out.appendChild(pm);
+    } else {
+      if (badge) badge.textContent = en ? 'Strategy: Plain Text' : '策略：强制纯文本';
+      out.textContent = en
+        ? 'Q4 Architecture Review\nStripped all RTF/HTML tags for clean code paste.'
+        : 'Q4 架构评审纪要\n已剥离全部 RTF/HTML 富文本标签，纯净粘贴到代码编辑器。';
+    }
+  }
+
+  window.setOfficeMode = function (mode) {
+    activeOfficeMode = mode;
+    var btns = document.querySelectorAll('[data-off-mode]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('on', btns[i].getAttribute('data-off-mode') === mode);
+    }
+    renderOfficeLab();
+  };
+
+  // Lab 4: Privacy Secret Masking & Ctrl+Z Undo
+  var privInitial = [
+    { id: 1, titleEn: 'OpenAI API Key', titleZh: 'OpenAI 密钥', secret: true, val: 'sk-proj-9a8b7c6d5e4f3a2b1c0d', ttl: 'TTL 30s' },
+    { id: 2, titleEn: 'Release Tag Command', titleZh: '发布标签命令', secret: false, val: 'git tag -a v2.2.1 -m "release"' },
+    { id: 3, titleEn: 'Docs Preview URL', titleZh: '文档预览链接', secret: false, val: 'https://muyky.github.io/LikePaste/' }
+  ];
+  var privItems = privInitial.slice();
+  var privUndoStack = [];
+  var secretMasked = true;
+
+  function renderPrivacyLab() {
+    var list = document.getElementById('priv-list');
+    var cnt = document.getElementById('priv-count');
+    var msg = document.getElementById('priv-undo-msg');
+    var uBtn = document.getElementById('priv-undo-btn');
+    if (!list) return;
+    var en = getLang() === 'en';
+    if (cnt) cnt.textContent = en ? privItems.length + ' items' : privItems.length + ' 条卡片';
+
+    list.textContent = '';
+    privItems.forEach(function (it) {
+      var row = document.createElement('div');
+      row.className = 'priv-item';
+
+      var meta = document.createElement('div');
+      meta.className = 'priv-meta';
+      var t = document.createElement('div');
+      t.className = 'priv-title';
+      t.textContent = en ? it.titleEn : it.titleZh;
+      if (it.ttl) {
+        var b = document.createElement('span');
+        b.className = 'priv-ttl';
+        b.textContent = it.ttl;
+        t.appendChild(b);
+      }
+      var v = document.createElement('div');
+      v.className = 'priv-val';
+      v.textContent = it.secret && secretMasked ? 'sk-proj-••••••••••••••••••••' : it.val;
+      meta.appendChild(t);
+      meta.appendChild(v);
+
+      var acts = document.createElement('div');
+      acts.style.display = 'flex';
+      acts.style.gap = '6px';
+      if (it.secret) {
+        var eye = document.createElement('button');
+        eye.type = 'button';
+        eye.className = 'pill-btn';
+        eye.textContent = secretMasked ? (en ? 'Reveal' : '显示') : (en ? 'Mask' : '遮罩');
+        eye.onclick = function () { window.toggleSecretMask(); };
+        acts.appendChild(eye);
+      }
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'pill-btn';
+      del.textContent = '🗑';
+      del.title = en ? 'Single delete (no confirmation)' : '单条直接删除';
+      del.onclick = function () { window.deletePrivCard(it.id); };
+      acts.appendChild(del);
+
+      row.appendChild(meta);
+      row.appendChild(acts);
+      list.appendChild(row);
+    });
+
+    if (msg) {
+      msg.textContent = privUndoStack.length
+        ? (en ? privUndoStack.length + ' deleted — ready to restore' : '已删除 ' + privUndoStack.length + ' 条 — 可随时撤回')
+        : (en ? 'No deleted items in undo stack' : '撤回栈为空（点击右侧 🗑 体验直接删除）');
+    }
+    if (uBtn) uBtn.disabled = privUndoStack.length === 0;
+  }
+
+  window.toggleSecretMask = function () {
+    secretMasked = !secretMasked;
+    renderPrivacyLab();
+  };
+  window.deletePrivCard = function (id) {
+    var idx = -1;
+    for (var i = 0; i < privItems.length; i++) {
+      if (privItems[i].id === id) { idx = i; break; }
+    }
+    if (idx < 0) return;
+    privUndoStack.push({ idx: idx, item: privItems.splice(idx, 1)[0] });
+    renderPrivacyLab();
+  };
+  window.undoPrivDelete = function () {
+    if (!privUndoStack.length) return;
+    var rec = privUndoStack.pop();
+    privItems.splice(Math.min(rec.idx, privItems.length), 0, rec.item);
+    renderPrivacyLab();
+  };
+
   /* ---------- 7. Global i18n, Ribbon & Nav ---------- */
   window.setLang = function (lang) {
     if (!dict[lang]) lang = 'en';
@@ -1051,6 +1356,10 @@
     renderHeroPin();
     updateSpatialHint();
     window.triggerSmartScenario(activeSmartKey);
+    renderStackLab();
+    renderMdLab();
+    renderOfficeLab();
+    renderPrivacyLab();
   };
 
   var ribbon = document.querySelector('.rel-ribbon');
