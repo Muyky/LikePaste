@@ -50,6 +50,15 @@
       'pal-app': '按来源应用配色',
       'pal-type': '按内容类型配色',
       'w-label': '卡片宽度',
+      'st-c1-t': '代码',
+      'st-c1-d': '14 项单元测试全部通过',
+      'st-c2-t': '色值',
+      'st-c2-d': '宝石蓝主色',
+      'st-c3-t': '链接',
+      'st-c3-d': 'v2.2.0 发布页',
+      'st-c4-t': '笔记',
+      'st-c4-h': '待办清单',
+      'st-c4-d': '[x] 完善 v2.2.0 文档',
 
       'k-2': '核心亮点 02 · 多空间形态与 1 ⇄ 2 转换',
       'h2-2': '一卡四态：面板卡片 ⇄ 桌面便签 ⇄ 胶囊 ⇄ 贴边微条',
@@ -75,12 +84,19 @@
       'sp-hint-capsule': '已折叠为紧凑悬浮胶囊！双击或拖近屏幕边缘可吸附为贴边微条',
       'sp-hint-strip': '已收起为贴边微条！鼠标轻扫边缘（手机点击）即可滑出预览，不遮挡工作区',
       'sp-fs-msg': '🎬 检测到全屏应用运行中 — 已自动临时隐藏所有桌面便签与边条',
+      'pin-title': '📌 发布检查清单',
+      'pin-topmost': '置顶',
+      'pin-i1': '[x] 单元测试通过 (14/14)',
+      'pin-i2': '[x] 安装包构建完成',
+      'pin-i3': '[ ] 发布 LikePaste v2.2.0',
 
       'k-3': '幕后能力引擎',
       'h2-3': '为每一张卡片注入离线智能与高效工具',
       'p-3': '在卡片界面与多空间形态之外，LikePaste 内置离线双语 OCR、Smart Action 动作胶囊与全套本地隐私保护。',
       'lab-ocr': '离线双语 OCR & Live Text 选字',
       'lab-smart': 'Smart Action 零打扰动作浮窗',
+      'ocr-w-2': '离线双语',
+      'ocr-w-7': '零上传',
       'ocr-mode-layout': '还原图片排版',
       'ocr-mode-merge': '智能合并断行',
       'ocr-copy-btn': '复制提取文本',
@@ -104,6 +120,22 @@
       'sc1-t': '全局与粘贴',
       'sc2-t': '导航与编辑',
       'sc3-t': '鼠标与空间手势',
+      'sc-r1': '呼出 / 隐藏主面板',
+      'sc-r2': '立即粘贴到原窗口',
+      'sc-r3': '强制纯文本粘贴',
+      'sc-r4': '秒贴第 1~9 张卡片',
+      'sc-r5': '顺序粘贴栈下一条',
+      'sc-r6': '打开快捷键速查卡',
+      'sc-r7': 'QuickLook 大窗预览',
+      'sc-r8': '新建 Markdown / 代码卡片',
+      'sc-r9': '轮换 6 种界面布局',
+      'sc-r10': '改别名 / 星标 / 入队',
+      'sc-r11': '实时调节卡片宽度',
+      'sc-r12': '多选卡片并批量合并',
+      'sc-r13': '拖出生成桌面浮空便签',
+      'sc-r14': '贴边收起为悬停微条',
+      'sc-r15': '100% / 800% 缩放看图',
+
       'k-dl': '获取 LikePaste v2.2.0',
       'h2-dl': '一分钟上手，开箱即用',
       'p-dl': '首次启动自动弹出 3 步极简引导，支持安装包与绿色单文件。',
@@ -125,7 +157,10 @@
       'a3': '不会。settings.json 作为第一真相源采用原子写入与容错合并，升级或降级均不会重置你的偏好设置。',
       'q4': '支持哪些 Windows 系统版本？',
       'a4': '支持 Windows 10 (1903+) 与 Windows 11 64 位系统，离线 OCR 直接调用系统内置 Windows.Media.Ocr，无需额外模型包。',
-      'foot-note': '100% 本地离线 · MIT 开源协议 · Built with Tauri v2 & Rust'
+      'foot-note': '100% 本地离线 · MIT 开源协议 · 基于 Tauri v2 与 Rust 构建',
+      'foot-rel': '版本发布',
+      'foot-chg': '更新日志',
+      'foot-lic': 'MIT 开源协议'
     },
     en: {
       'rr-tag': 'v2.2.0 OUT NOW',
@@ -177,6 +212,15 @@
       'pal-app': 'App Accent Colors',
       'pal-type': 'Content Type Colors',
       'w-label': 'Card Width',
+      'st-c1-t': 'Code',
+      'st-c1-d': '14 unit tests passed',
+      'st-c2-t': 'Color',
+      'st-c2-d': 'Sapphire Primary',
+      'st-c3-t': 'Link',
+      'st-c3-d': 'v2.2.0 Releases',
+      'st-c4-t': 'Markdown',
+      'st-c4-h': 'Checklist',
+      'st-c4-d': '[x] Ship v2.2.0 Docs',
 
       'k-2': 'Core Highlight 02 · Spatial Forms & 1 ⇄ 2 Conversion',
       'h2-2': 'One Card, Four States: Shelf ⇄ Sticky Note ⇄ Capsule ⇄ Edge Strip',
@@ -202,12 +246,19 @@
       'sp-hint-capsule': 'Folded into a floating capsule! Dock it to the screen edge as a minimal strip',
       'sp-hint-strip': 'Tucked into an auto-peeking edge strip! Hover (or tap) the edge to peek anytime',
       'sp-fs-msg': '🎬 Fullscreen app detected — desktop cards & edge strips temporarily hidden',
+      'pin-title': '📌 Release Checklist',
+      'pin-topmost': 'Topmost',
+      'pin-i1': '[x] cargo test --lib (14/14)',
+      'pin-i2': '[x] pnpm.cmd tauri build',
+      'pin-i3': '[ ] Publish LikePaste v2.2.0',
 
       'k-3': 'Supporting Engines',
       'h2-3': 'Offline intelligence built into every card',
       'p-3': 'Beyond Card UI and spatial forms, LikePaste includes offline bilingual OCR, Smart Action Pill, and local-first privacy.',
       'lab-ocr': 'Offline Bilingual OCR & Live Text',
       'lab-smart': 'Zero-Focus Smart Action Pill',
+      'ocr-w-2': 'Bilingual',
+      'ocr-w-7': 'Zero-Upload',
       'ocr-mode-layout': 'Preserve Layout',
       'ocr-mode-merge': 'Smart Merge Lines',
       'ocr-copy-btn': 'Copy Extracted',
@@ -231,6 +282,22 @@
       'sc1-t': 'Global & Paste',
       'sc2-t': 'Navigation & Edit',
       'sc3-t': 'Mouse & Spatial Gestures',
+      'sc-r1': 'Show / Hide Panel',
+      'sc-r2': 'Paste to Previous App',
+      'sc-r3': 'Paste Plain Text',
+      'sc-r4': 'Instant Paste #1–#9',
+      'sc-r5': 'Paste Stack Next',
+      'sc-r6': 'Shortcut Cheatsheet',
+      'sc-r7': 'QuickLook Preview',
+      'sc-r8': 'New Markdown / Code Card',
+      'sc-r9': 'Cycle 6 Layouts',
+      'sc-r10': 'Alias / Star / Stack',
+      'sc-r11': 'Resize Card Width',
+      'sc-r12': 'Multi-Select & Merge',
+      'sc-r13': 'Pin Floating Card',
+      'sc-r14': 'Dock Auto-Peek Edge Strip',
+      'sc-r15': '100% / 800% Zoom',
+
       'k-dl': 'Get LikePaste v2.2.0',
       'h2-dl': 'Ready in under a minute',
       'p-dl': 'Includes a 3-step welcome guide on first launch. Available as NSIS setup or portable .exe.',
@@ -252,7 +319,10 @@
       'a3': 'No. settings.json is the primary source of truth with atomic writes and resilient merging across upgrades.',
       'q4': 'Which Windows versions are supported?',
       'a4': 'Windows 10 (1903+) and Windows 11 (64-bit). Offline OCR uses built-in Windows.Media.Ocr with zero extra downloads.',
-      'foot-note': '100% Local Offline · MIT License · Built with Tauri v2 & Rust'
+      'foot-note': '100% Local Offline · MIT License · Built with Tauri v2 & Rust',
+      'foot-rel': 'Releases',
+      'foot-chg': 'Changelog',
+      'foot-lic': 'MIT License'
     }
   };
 
@@ -262,13 +332,38 @@
 
   /* ---------- 1. Hero Unified Simulator (Shelf <-> Desktop Pin) ---------- */
   var baseCards = [
-    { id: 1, app: 'VS Code', tag: 'Rust', kind: 'code', title: 'pub fn show_shelf(app: &AppHandle)', sub: 'platform::capture_foreground_hwnd();', ocr: '' },
-    { id: 2, app: 'Snipping', tag: '1920×1080', kind: 'ocr', title: 'Release_Notes_v2.2.png', sub: 'Offline OCR Indexed', ocr: 'OCR: LikePaste v2.2.0' },
-    { id: 3, app: 'TipTap', tag: 'Markdown', kind: 'md', title: 'Weekly Sync & LaTeX', sub: 'E = mc^2 · [x] Ship v2.2.0', ocr: '' }
+    {
+      id: 1, app: 'VS Code', tagZh: 'Rust', tagEn: 'Rust', kind: 'code',
+      title: 'pub fn show_shelf(app: &AppHandle)',
+      subZh: '捕获前景窗口句柄并呼出面板', subEn: 'Capture foreground HWND & show shelf',
+      ocrZh: '', ocrEn: ''
+    },
+    {
+      id: 2, app: 'Snipping', tagZh: '1920×1080', tagEn: '1920×1080', kind: 'ocr',
+      title: 'Release_Notes_v2.2.png',
+      subZh: '离线 OCR 已建索引', subEn: 'Offline OCR Indexed',
+      ocrZh: 'OCR: LikePaste v2.2.0 发布', ocrEn: 'OCR: LikePaste v2.2.0 Release'
+    },
+    {
+      id: 3, app: 'TipTap', tagZh: 'Markdown', tagEn: 'Markdown', kind: 'md',
+      title: 'Weekly Sync & LaTeX',
+      subZh: 'E = mc^2 · [x] 发布 v2.2.0', subEn: 'E = mc^2 · [x] Ship v2.2.0',
+      ocrZh: '', ocrEn: ''
+    }
   ];
   var extraCopies = [
-    { id: 4, app: 'Chrome', tag: 'DOI', kind: 'link', title: 'doi.org/10.1038/s41586-024-07487-w', sub: 'Smart Action Ready', ocr: '' },
-    { id: 5, app: 'Terminal', tag: 'Cargo', kind: 'code', title: 'cargo test --lib -> 14 passed', sub: '0 failed · settings_resilient_parse', ocr: '' }
+    {
+      id: 4, app: 'Chrome', tagZh: 'DOI', tagEn: 'DOI', kind: 'link',
+      title: 'doi.org/10.1038/s41586-024-07487-w',
+      subZh: '智能动作浮窗已就绪', subEn: 'Smart Action Ready',
+      ocrZh: '', ocrEn: ''
+    },
+    {
+      id: 5, app: 'Terminal', tagZh: 'Cargo', tagEn: 'Cargo', kind: 'code',
+      title: 'cargo test --lib -> 14 passed',
+      subZh: '14 项测试全部通过', subEn: '0 failed · settings_resilient_parse',
+      ocrZh: '', ocrEn: ''
+    }
   ];
   var copyCursor = 0;
   var heroCards = baseCards.slice();
@@ -312,7 +407,7 @@
     top.className = 'hero-pin-top';
 
     var title = document.createElement('span');
-    title.textContent = '📌 ' + heroPinned.app + ' · ' + heroPinned.tag;
+    title.textContent = '📌 ' + heroPinned.app + ' · ' + (en ? heroPinned.tagEn : heroPinned.tagZh);
 
     var actions = document.createElement('div');
     actions.className = 'hero-pin-actions';
@@ -354,13 +449,15 @@
     var countEl = document.getElementById('hero-count');
     var input = document.getElementById('hero-search');
     if (!container) return;
+    var en = getLang() === 'en';
     var q = (input ? input.value : '').trim().toLowerCase();
     var filtered = heroCards.filter(function (c) {
       if (!q) return true;
-      return (c.app + ' ' + c.tag + ' ' + c.title + ' ' + c.sub + ' ' + c.ocr).toLowerCase().indexOf(q) >= 0;
+      var hay = [c.app, c.tagZh, c.tagEn, c.title, c.subZh, c.subEn, c.ocrZh, c.ocrEn].join(' ').toLowerCase();
+      return hay.indexOf(q) >= 0;
     });
     if (countEl) {
-      countEl.textContent = getLang() === 'en' ? filtered.length + ' cards' : filtered.length + ' 张卡片';
+      countEl.textContent = en ? filtered.length + ' cards' : filtered.length + ' 张卡片';
     }
     container.textContent = '';
     if (filtered.length === 0) {
@@ -370,7 +467,7 @@
       empty.style.textAlign = 'center';
       empty.style.color = '#94a3b8';
       empty.style.fontSize = '12px';
-      empty.textContent = getLang() === 'en' ? 'No matching cards' : '未找到匹配卡片';
+      empty.textContent = en ? 'No matching cards' : '未找到匹配卡片';
       container.appendChild(empty);
       return;
     }
@@ -386,7 +483,7 @@
       var pinBtn = document.createElement('button');
       pinBtn.type = 'button';
       pinBtn.className = 'pin-trigger';
-      pinBtn.textContent = getLang() === 'en' ? '📌 Pin' : '📌 钉桌面';
+      pinBtn.textContent = en ? '📌 Pin' : '📌 钉桌面';
       pinBtn.onclick = function () { window.pinHeroCard(c.id); };
       head.appendChild(s1);
       head.appendChild(pinBtn);
@@ -399,14 +496,15 @@
       sub.style.marginTop = '3px';
       sub.style.fontSize = '10px';
       sub.style.color = '#94a3b8';
-      sub.textContent = c.sub;
+      sub.textContent = en ? c.subEn : c.subZh;
       body.appendChild(code);
       body.appendChild(sub);
 
-      if (c.ocr) {
+      var ocrTxt = en ? c.ocrEn : c.ocrZh;
+      if (ocrTxt) {
         var chip = document.createElement('span');
         chip.className = 'ocr-chip';
-        chip.textContent = c.ocr;
+        chip.textContent = ocrTxt;
         body.appendChild(chip);
       }
       card.appendChild(head);
@@ -455,7 +553,8 @@
     heroCards.unshift(item);
     if (heroCards.length > 5) heroCards.pop();
     renderHeroCards();
-    showHeroToast((getLang() === 'en' ? 'Captured from ' : '已捕获来自 ') + item.app + ' · ' + item.tag);
+    var tag = getLang() === 'en' ? item.tagEn : item.tagZh;
+    showHeroToast((getLang() === 'en' ? 'Captured from ' : '已捕获来自 ') + item.app + ' · ' + tag);
   };
 
   /* ---------- 2. Section 1: 6-Layout & Card UI Studio ---------- */
@@ -488,7 +587,6 @@
 
   /* ---------- 3. Section 2: 1 <-> 2 Conversion & Spatial Stage ---------- */
   var flowStage = 'card';
-  var spatialEdge = 'right';
   var spatialFs = false;
 
   function updateSpatialHint() {
@@ -512,7 +610,6 @@
   };
 
   window.setSpatialEdge = function (edge) {
-    spatialEdge = edge;
     var entity = document.getElementById('pin-entity');
     if (entity) {
       entity.classList.remove('edge-left', 'edge-right');
@@ -625,28 +722,32 @@
       badgeZh: '学术文献 · DOI', badgeEn: 'Academic · DOI',
       titleZh: '识别到标准 DOI 文献编号', titleEn: 'DOI Identifier Detected',
       actZh: '生成标准 DOI 链接', actEn: 'Resolve DOI URL',
-      result: '✓ https://doi.org/10.1038/s41586-024-07487-w'
+      resZh: '✓ https://doi.org/10.1038/s41586-024-07487-w',
+      resEn: '✓ https://doi.org/10.1038/s41586-024-07487-w'
     },
     ts: {
       raw: '1765627200',
       badgeZh: '开发调试 · 时间戳', badgeEn: 'Dev · Unix Timestamp',
       titleZh: '10 位 Unix 秒级时间戳', titleEn: '10-Digit Unix Timestamp',
       actZh: '转为标准时间', actEn: 'Convert to Local Time',
-      result: '✓ 2025-12-13 20:00:00 (Local)'
+      resZh: '✓ 2025-12-13 20:00:00 (本地时间)',
+      resEn: '✓ 2025-12-13 20:00:00 (Local)'
     },
     url: {
       raw: 'https://github.com/Muyky/LikePaste?utm_source=x&spm_id_from=333.999',
       badgeZh: '链接净化 · 追踪参数', badgeEn: 'Link · Strip Tracking',
       titleZh: '检测到追踪参数 (utm / spm)', titleEn: 'Tracking Parameters Detected',
       actZh: '一键净化并复制', actEn: 'Clean & Copy URL',
-      result: '✓ https://github.com/Muyky/LikePaste'
+      resZh: '✓ https://github.com/Muyky/LikePaste',
+      resEn: '✓ https://github.com/Muyky/LikePaste'
     },
     json: {
       raw: '{"app":"LikePaste","version":"2.2.0","offline":true}',
       badgeZh: '开发调试 · JSON', badgeEn: 'Dev · Minified JSON',
       titleZh: '检测到单行压缩 JSON', titleEn: 'Minified JSON Detected',
       actZh: '格式化美化', actEn: 'Format JSON',
-      result: '{\n  "app": "LikePaste",\n  "version": "2.2.0",\n  "offline": true\n}'
+      resZh: '{\n  "app": "LikePaste",\n  "version": "2.2.0",\n  "offline": true\n}',
+      resEn: '{\n  "app": "LikePaste",\n  "version": "2.2.0",\n  "offline": true\n}'
     }
   };
   var activeSmartKey = 'doi';
@@ -678,7 +779,10 @@
   window.runSmartAction = function () {
     var sc = smartScenarios[activeSmartKey];
     var resEl = document.getElementById('smart-result');
-    if (sc && resEl) { resEl.textContent = sc.result; resEl.classList.add('show'); }
+    if (sc && resEl) {
+      resEl.textContent = getLang() === 'en' ? sc.resEn : sc.resZh;
+      resEl.classList.add('show');
+    }
   };
 
   /* ---------- 5. Global i18n, Ribbon & Nav ---------- */
@@ -689,7 +793,7 @@
       lang === 'en'
         ? 'LikePaste — Card-First Windows Clipboard & Multi-Spatial Desktop Workspace'
         : 'LikePaste — 卡片界面 × 多空间桌面剪贴板工作台';
-    try { localStorage.setItem('lp_lang', lang); } catch (e) {}
+    try { localStorage.setItem('lp_lang_v2', lang); } catch (e) {}
 
     var nodes = document.querySelectorAll('[data-i]');
     for (var i = 0; i < nodes.length; i++) {
@@ -751,9 +855,7 @@
   if (heroSearch) heroSearch.addEventListener('input', renderHeroCards);
 
   var savedLang = null;
-  try { savedLang = localStorage.getItem('lp_lang'); } catch (e) {}
-  if (!savedLang) {
-    savedLang = 'en';
-  }
+  try { savedLang = localStorage.getItem('lp_lang_v2'); } catch (e) {}
+  if (!savedLang) savedLang = 'en';
   window.setLang(savedLang);
 })();
