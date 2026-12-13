@@ -13,6 +13,23 @@
 
 [Website](https://muyky.github.io/LikePaste/) | [English](#english) | [中文](#中文文档)
 
+<br />
+
+<img src="docs/assets/img/demo-spatial-morph.gif" alt="LikePaste — Card Shelf to Desktop Sticky Note, Floating Capsule & Auto-Peeking Edge Strip" width="820" />
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/assets/img/demo-card-layouts.gif" alt="6 Adaptive Card Layouts" width="400" /><br />
+      <b>6 Adaptive Card Layouts (Ctrl+L)</b>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/assets/img/demo-ocr-smart.gif" alt="Offline Bilingual OCR & Smart Action Pill" width="400" /><br />
+      <b>Offline Bilingual OCR &amp; Smart Action Pill</b>
+    </td>
+  </tr>
+</table>
+
 </div>
 
 ---
