@@ -2,6 +2,19 @@
 
 All notable changes to **LikePaste** will be documented in this file.
 
+## [2.2.2] - 2026-12-13
+
+### Added
+- **Main Panel Right-Click Context Menu**: Right-clicking blank areas of the main panel opens a unified context menu for New Card, New Pinboard, 6-layout switching, Keep Open, Pause/Resume monitoring, Paste Stack, Scratchpad, Shortcut Cheatsheet, and Settings.
+- **Desktop Sticky Card & Image Pin Title Editing with Bidirectional Sync**: Rename sticky cards and pinned images inline or from the pin context menu, with real-time title/alias synchronization across desktop pins, floating capsules, and the main panel.
+- **Optional Synchronized Countdown for Multi-Image Quick Access**: Added a Settings toggle (`Sync multi-image overlay countdown`) while defaulting to independent per-card countdown timers.
+
+### Improved
+- **Atomic Layout Switching (Zero Ghosting)**: Switching across the 6 panel layouts now keeps the window DWM-cloaked until React commits the new layout DOM and reveals after paint, eliminating transitional ghost frames and gray flicker.
+- **Multi-DPI & Multi-Monitor Geometry Adaptation**: Unified monitor-at-point work-area clamping and 2-pass cross-DPI (`WM_DPICHANGED`) bounds verification across side drawers, Spotlight, and Cursor Popover when moving between displays with different resolutions or scaling factors (e.g., 100% ↔ 150%/200%).
+- **In-Place Image Quick-Access Pinning & Stationary Siblings**: Pinning a card from the multi-image quick-access overlay now replaces the clicked overlay card in place, while vacated slots hold their geometry so sibling overlay cards stay stationary.
+- **Unified Portable Release Asset Name & Bilingual Coverage**: Standardized the portable Windows binary release asset name to `LikePaste_portable.exe` and added complete English translations for all new UI elements.
+
 ## [2.2.1] - 2026-12-13
 
 ### Added

@@ -445,82 +445,76 @@ fn apply_frameless_polish(window: &tauri::WebviewWindow, round_corners: bool, al
 
 fn compute_main_geometry(work: &win32_helper::MonitorRect, settings: &AppSettings) -> (i32, i32, i32, i32, bool) {
     let scale = work.scale_factor.max(0.75);
-    match settings.layout_mode.as_str() {
+    let work_w = work.width.max(320);
+    let work_h = work.height.max(240);
+    let (raw_x, raw_y, w, h, round_corners) = match settings.layout_mode.as_str() {
         "top" => {
             let logical_h = (settings.shelf_height.clamp(240, 560)) as f64;
             let width_pct = (settings.shelf_width_percent.clamp(55, 100)) as f64 / 100.0;
-            let max_h = ((work.height as f64 * 0.72) as i32).max(200);
-            let shelf_h = ((logical_h * scale).round() as i32)
-                .max((220.0 * scale).round() as i32)
-                .min(max_h);
-            let shelf_w = ((work.width as f64 * width_pct).round() as i32)
-                .max((520.0 * scale).round() as i32)
-                .min(work.width);
-            let x = work.x + (work.width - shelf_w) / 2;
+            let max_h = ((work_h as f64 * 0.72).round() as i32).clamp(180, work_h);
+            let min_h = ((220.0 * scale).round() as i32).min(max_h);
+            let shelf_h = ((logical_h * scale).round() as i32).clamp(min_h, max_h);
+            let min_w = ((520.0 * scale).round() as i32).min(work_w);
+            let shelf_w = ((work_w as f64 * width_pct).round() as i32).clamp(min_w, work_w);
+            let x = work.x + (work_w - shelf_w) / 2;
             let y = work.y;
             (x, y, shelf_w, shelf_h, false)
         }
         "side-right" => {
             let logical_w = (settings.side_drawer_width.clamp(320, 520)) as f64;
-            let max_w = ((work.width as f64 * 0.55) as i32).max(280);
-            let drawer_w = ((logical_w * scale).round() as i32)
-                .max((300.0 * scale).round() as i32)
-                .min(max_w);
-            let x = work.x + work.width - drawer_w;
+            let max_w = ((work_w as f64 * 0.55).round() as i32).clamp(240.min(work_w), work_w);
+            let min_w = ((300.0 * scale).round() as i32).min(max_w);
+            let drawer_w = ((logical_w * scale).round() as i32).clamp(min_w, max_w);
+            let x = work.x + work_w - drawer_w;
             let y = work.y;
-            (x, y, drawer_w, work.height, false)
+            (x, y, drawer_w, work_h, false)
         }
         "side-left" => {
             let logical_w = (settings.side_drawer_width.clamp(320, 520)) as f64;
-            let max_w = ((work.width as f64 * 0.55) as i32).max(280);
-            let drawer_w = ((logical_w * scale).round() as i32)
-                .max((300.0 * scale).round() as i32)
-                .min(max_w);
-            (work.x, work.y, drawer_w, work.height, false)
+            let max_w = ((work_w as f64 * 0.55).round() as i32).clamp(240.min(work_w), work_w);
+            let min_w = ((300.0 * scale).round() as i32).min(max_w);
+            let drawer_w = ((logical_w * scale).round() as i32).clamp(min_w, max_w);
+            (work.x, work.y, drawer_w, work_h, false)
         }
         "center-spotlight" => {
-            let margin = (24.0 * scale).round() as i32;
-            let max_w = (work.width - margin * 2).max(360);
-            let max_h = (work.height - margin * 2).max(300);
-            let w = ((SPOTLIGHT_LOGICAL_WIDTH * scale).round() as i32)
-                .max((520.0 * scale).round() as i32)
-                .min(max_w);
-            let h = ((SPOTLIGHT_LOGICAL_HEIGHT * scale).round() as i32)
-                .max((360.0 * scale).round() as i32)
-                .min(max_h);
-            let x = work.x + (work.width - w) / 2;
-            let y = work.y + (work.height - h) / 2;
+            let margin = ((24.0 * scale).round() as i32).min(work_w / 10).min(work_h / 10);
+            let max_w = (work_w - margin * 2).max(320.min(work_w));
+            let max_h = (work_h - margin * 2).max(240.min(work_h));
+            let min_w = ((520.0 * scale).round() as i32).min(max_w);
+            let min_h = ((360.0 * scale).round() as i32).min(max_h);
+            let w = ((SPOTLIGHT_LOGICAL_WIDTH * scale).round() as i32).clamp(min_w, max_w);
+            let h = ((SPOTLIGHT_LOGICAL_HEIGHT * scale).round() as i32).clamp(min_h, max_h);
+            let x = work.x + (work_w - w) / 2;
+            let y = work.y + (work_h - h) / 2;
             (x, y, w, h, true)
         }
         "cursor-popover" => {
-            let margin = (12.0 * scale).round() as i32;
-            let max_w = (work.width - margin * 2).max(260);
-            let max_h = (work.height - margin * 2).max(260);
+            let margin = ((12.0 * scale).round() as i32).min(work_w / 12).min(work_h / 12);
+            let max_w = (work_w - margin * 2).max(260.min(work_w));
+            let max_h = (work_h - margin * 2).max(260.min(work_h));
             let logical_w = (settings.popover_width.clamp(280, 620)) as f64;
             let logical_h = (settings.popover_height.clamp(300, 780)) as f64;
-            let w = ((logical_w * scale).round() as i32)
-                .max((280.0 * scale).round() as i32)
-                .min(max_w);
-            let h = ((logical_h * scale).round() as i32)
-                .max((300.0 * scale).round() as i32)
-                .min(max_h);
+            let min_w = ((280.0 * scale).round() as i32).min(max_w);
+            let min_h = ((300.0 * scale).round() as i32).min(max_h);
+            let w = ((logical_w * scale).round() as i32).clamp(min_w, max_w);
+            let h = ((logical_h * scale).round() as i32).clamp(min_h, max_h);
             let offset = (12.0 * scale).round() as i32;
             let (x, y) = if let Some((cx, cy)) = platform::get_cursor_position() {
-                let raw_x = if cx + offset + w > work.x + work.width - margin {
+                let raw_x = if cx + offset + w > work.x + work_w - margin {
                     cx - w - offset
                 } else {
                     cx + offset
                 };
-                let raw_y = if cy + offset + h > work.y + work.height - margin {
+                let raw_y = if cy + offset + h > work.y + work_h - margin {
                     cy - h - offset
                 } else {
                     cy + offset
                 };
-                let clamped_x = raw_x.clamp(work.x + margin, (work.x + work.width - w - margin).max(work.x + margin));
-                let clamped_y = raw_y.clamp(work.y + margin, (work.y + work.height - h - margin).max(work.y + margin));
+                let clamped_x = raw_x.clamp(work.x + margin, (work.x + work_w - w - margin).max(work.x + margin));
+                let clamped_y = raw_y.clamp(work.y + margin, (work.y + work_h - h - margin).max(work.y + margin));
                 (clamped_x, clamped_y)
             } else {
-                (work.x + (work.width - w) / 2, work.y + (work.height - h) / 2)
+                (work.x + (work_w - w) / 2, work.y + (work_h - h) / 2)
             };
             (x, y, w, h, true)
         }
@@ -528,18 +522,19 @@ fn compute_main_geometry(work: &win32_helper::MonitorRect, settings: &AppSetting
             // "bottom" (default)
             let logical_h = (settings.shelf_height.clamp(240, 560)) as f64;
             let width_pct = (settings.shelf_width_percent.clamp(55, 100)) as f64 / 100.0;
-            let max_h = ((work.height as f64 * 0.72) as i32).max(200);
-            let shelf_h = ((logical_h * scale).round() as i32)
-                .max((220.0 * scale).round() as i32)
-                .min(max_h);
-            let shelf_w = ((work.width as f64 * width_pct).round() as i32)
-                .max((520.0 * scale).round() as i32)
-                .min(work.width);
-            let x = work.x + (work.width - shelf_w) / 2;
-            let y = work.y + work.height - shelf_h;
+            let max_h = ((work_h as f64 * 0.72).round() as i32).clamp(180, work_h);
+            let min_h = ((220.0 * scale).round() as i32).min(max_h);
+            let shelf_h = ((logical_h * scale).round() as i32).clamp(min_h, max_h);
+            let min_w = ((520.0 * scale).round() as i32).min(work_w);
+            let shelf_w = ((work_w as f64 * width_pct).round() as i32).clamp(min_w, work_w);
+            let x = work.x + (work_w - shelf_w) / 2;
+            let y = work.y + work_h - shelf_h;
             (x, y, shelf_w, shelf_h, false)
         }
-    }
+    };
+    let clamped_x = raw_x.clamp(work.x, (work.x + work_w - w).max(work.x));
+    let clamped_y = raw_y.clamp(work.y, (work.y + work_h - h).max(work.y));
+    (clamped_x, clamped_y, w, h, round_corners)
 }
 
 fn apply_shelf_geometry(app: &AppHandle, settings: &AppSettings) {
@@ -551,8 +546,22 @@ fn apply_shelf_geometry(app: &AppHandle, settings: &AppSettings) {
                 if let Ok(hwnd) = window.hwnd() {
                     let hwnd_raw = hwnd.0 as isize;
                     platform::remove_window_border_artifacts(hwnd_raw, round_corners);
-                    // Atomic single-pass SetWindowPos avoids multi-frame jump/resize flicker
-                    platform::set_window_bounds_atomic(hwnd_raw, x, y, w, h);
+                    // Atomic single-pass SetWindowPos; re-apply once if cross-DPI WM_DPICHANGED shifted bounds
+                    for _ in 0..2 {
+                        platform::set_window_bounds_atomic(hwnd_raw, x, y, w, h);
+                        let matched = match (window.outer_position(), window.outer_size()) {
+                            (Ok(pos), Ok(sz)) => {
+                                (pos.x - x).abs() <= 2
+                                    && (pos.y - y).abs() <= 2
+                                    && (sz.width as i32 - w).abs() <= 2
+                                    && (sz.height as i32 - h).abs() <= 2
+                            }
+                            _ => true,
+                        };
+                        if matched {
+                            break;
+                        }
+                    }
                     return;
                 }
             }
@@ -990,6 +999,9 @@ fn update_item_content(
     text_content: Option<String>,
 ) -> Result<ClipboardItem, String> {
     let updated = state.db.update_item_content(id, alias, text_content)?;
+    let _ = state
+        .db
+        .sync_pinned_cards_title_for_item(updated.id, updated.alias.as_deref());
     if let Ok(mut guard) = state.quicklook_item.lock() {
         if guard.as_ref().map(|it| it.id) == Some(updated.id) {
             *guard = Some(updated.clone());
@@ -1222,7 +1234,20 @@ fn save_settings(
                 || prev.side_drawer_width != settings.side_drawer_width;
             let popover_size_changed = prev.popover_width != settings.popover_width
                 || prev.popover_height != settings.popover_height;
-            if layout_changed || (size_changed && settings.layout_mode != "cursor-popover") {
+            if layout_changed {
+                #[cfg(target_os = "windows")]
+                let hwnd_opt = main.hwnd().ok().map(|h| h.0 as isize);
+                #[cfg(target_os = "windows")]
+                if let Some(hwnd_raw) = hwnd_opt {
+                    // Cloak while resizing & letting React commit the new layout DOM (atomic anti-flash)
+                    platform::set_window_cloaked(hwnd_raw, true);
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(160));
+                        platform::set_window_cloaked(hwnd_raw, false);
+                    });
+                }
+                apply_shelf_geometry(&app, &settings);
+            } else if size_changed && settings.layout_mode != "cursor-popover" {
                 apply_shelf_geometry(&app, &settings);
             } else if popover_size_changed && settings.layout_mode == "cursor-popover" {
                 apply_popover_size_in_place(&app, settings.popover_width, settings.popover_height);
@@ -1288,17 +1313,43 @@ fn resize_side_width(
 
 fn apply_popover_size_in_place(app: &AppHandle, logical_w: u32, logical_h: u32) {
     if let Some(window) = app.get_webview_window("main") {
-        let scale = window.scale_factor().unwrap_or(1.0).max(0.75);
-        let w = ((logical_w.clamp(280, 620) as f64) * scale).round() as i32;
-        let h = ((logical_h.clamp(300, 780) as f64) * scale).round() as i32;
         let pos = window.outer_position().unwrap_or(PhysicalPosition::new(100, 100));
+        let cur_sz = window.outer_size().unwrap_or(PhysicalSize::new(360, 420));
+        let center_x = pos.x + (cur_sz.width as i32) / 2;
+        let center_y = pos.y + (cur_sz.height as i32) / 2;
+        let work_opt = platform::get_monitor_work_area_at_point(center_x, center_y)
+            .or_else(platform::get_cursor_monitor_work_area);
+
+        let (x, y, w, h) = if let Some(work) = work_opt {
+            let scale = work.scale_factor.max(0.75);
+            let work_w = work.width.max(320);
+            let work_h = work.height.max(240);
+            let margin = ((12.0 * scale).round() as i32).min(work_w / 12).min(work_h / 12);
+            let max_w = (work_w - margin * 2).max(260.min(work_w));
+            let max_h = (work_h - margin * 2).max(260.min(work_h));
+            let min_w = ((280.0 * scale).round() as i32).min(max_w);
+            let min_h = ((300.0 * scale).round() as i32).min(max_h);
+            let w = ((logical_w.clamp(280, 620) as f64) * scale).round() as i32;
+            let h = ((logical_h.clamp(300, 780) as f64) * scale).round() as i32;
+            let final_w = w.clamp(min_w, max_w);
+            let final_h = h.clamp(min_h, max_h);
+            let cx = pos.x.clamp(work.x + margin, (work.x + work_w - final_w - margin).max(work.x + margin));
+            let cy = pos.y.clamp(work.y + margin, (work.y + work_h - final_h - margin).max(work.y + margin));
+            (cx, cy, final_w, final_h)
+        } else {
+            let scale = window.scale_factor().unwrap_or(1.0).max(0.75);
+            let w = ((logical_w.clamp(280, 620) as f64) * scale).round() as i32;
+            let h = ((logical_h.clamp(300, 780) as f64) * scale).round() as i32;
+            (pos.x, pos.y, w, h)
+        };
         #[cfg(target_os = "windows")]
         {
             if let Ok(hwnd) = window.hwnd() {
-                platform::set_window_bounds_atomic(hwnd.0 as isize, pos.x, pos.y, w, h);
+                platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, w, h);
                 return;
             }
         }
+        let _ = window.set_position(PhysicalPosition::new(x, y));
         let _ = window.set_size(PhysicalSize::new(w as u32, h as u32));
     }
 }
@@ -2358,6 +2409,7 @@ fn open_pin_card_internal(
     start_as_capsule: bool,
     at_pos: Option<(i32, i32)>,
     floating_size: Option<(f64, f64)>,
+    anchor_x: Option<f64>,
     anchor_y: Option<f64>,
 ) -> Result<models::PinnedCard, String> {
     let count = db.count_pinned_cards()?;
@@ -2515,74 +2567,127 @@ fn open_pin_card_internal(
 
             let gap = (12.0 * scale).round() as i32;
             let on_right_half = qa_left + qa_vis_w / 2 >= work.x + work.width / 2;
-            let (col0_x, dir_x) = if on_right_half {
-                (qa_left - pw - gap, -1)
-            } else {
-                (qa_right + gap, 1)
-            };
-
             let on_bottom_half = qa_top + qa_vis_h / 2 >= work.y + work.height / 2;
+            let dir_x = if on_right_half { -1 } else { 1 };
             let dir_y = if on_bottom_half { -1 } else { 1 };
-            let default_y = if on_bottom_half {
-                (qa_bottom - ph).clamp(min_y, max_y)
-            } else {
-                qa_top.clamp(min_y, max_y)
-            };
-            let base_y = anchor_y
-                .map(|ay| (qay + (ay * scale).round() as i32).clamp(min_y, max_y))
-                .unwrap_or(default_y);
 
-            let mut found: Option<(i32, i32)> = None;
-            for col in 0..4 {
-                let raw_cx = col0_x + col * dir_x * (pw + gap);
-                if col > 0 && (raw_cx < min_x || raw_cx > max_x) {
-                    continue;
-                }
-                let cx = raw_cx.clamp(min_x, max_x);
-                let mut cy = if col == 0 { base_y } else { default_y };
+            if let (Some(ax), Some(ay)) = (anchor_x, anchor_y) {
+                // Replace-in-place: anchor the new pin directly over the source overlay card's slot
+                let slot_x = qax + (ax * scale).round() as i32;
+                let slot_y = qay + (ay * scale).round() as i32;
+                let (slot_w, slot_h) = floating_size
+                    .map(|(fw, fh)| ((fw * scale).round() as i32, (fh * scale).round() as i32))
+                    .unwrap_or((pw, ph));
+                let target_x = if on_right_half {
+                    (slot_x + slot_w - pw).clamp(min_x, max_x)
+                } else {
+                    slot_x.clamp(min_x, max_x)
+                };
+                let target_y = if on_bottom_half {
+                    (slot_y + slot_h - ph).clamp(min_y, max_y)
+                } else {
+                    slot_y.clamp(min_y, max_y)
+                };
 
+                let cx = target_x;
+                let mut cy = target_y;
+                let mut found: Option<(i32, i32)> = None;
                 for _ in 0..8 {
                     let hit_pin = existing_pin_rects
                         .iter()
                         .copied()
                         .find(|&(ex, ey, ew, eh)| rects_overlap(cx, cy, pw, ph, ex, ey, ew, eh, margin));
-                    let hit_qa = rects_overlap(cx, cy, pw, ph, qa_left, qa_top, qa_vis_w, qa_vis_h, margin);
-
-                    if hit_pin.is_none() && !hit_qa {
+                    if hit_pin.is_none() {
                         found = Some((cx, cy));
                         break;
                     }
-
+                    let next_x = (cx + dir_x * (pw + gap)).clamp(min_x, max_x);
+                    if next_x != cx
+                        && !existing_pin_rects
+                            .iter()
+                            .any(|&(ex, ey, ew, eh)| rects_overlap(next_x, cy, pw, ph, ex, ey, ew, eh, margin))
+                    {
+                        found = Some((next_x, cy));
+                        break;
+                    }
                     let next_y = if let Some((_, ey, _, eh)) = hit_pin {
-                        if dir_y < 0 {
-                            ey - ph - gap
-                        } else {
-                            ey + eh + gap
-                        }
-                    } else if dir_y < 0 {
-                        cy - (ph + gap)
+                        if dir_y < 0 { ey - ph - gap } else { ey + eh + gap }
                     } else {
-                        cy + (ph + gap)
+                        cy + dir_y * (ph + gap)
                     };
-
                     if next_y < min_y || next_y > max_y || next_y == cy {
                         break;
                     }
                     cy = next_y;
                 }
-                if found.is_some() {
-                    break;
-                }
-            }
-
-            if let Some((fx, fy)) = found {
-                (fx, fy)
+                found.unwrap_or((target_x, target_y))
             } else {
-                let cascade = ((count as i32) % 5) * (24.0 * scale).round() as i32;
-                (
-                    (col0_x.clamp(min_x, max_x) + dir_x * cascade).clamp(min_x, max_x),
-                    (base_y + dir_y * cascade).clamp(min_y, max_y),
-                )
+                let col0_x = if on_right_half {
+                    qa_left - pw - gap
+                } else {
+                    qa_right + gap
+                };
+                let default_y = if on_bottom_half {
+                    (qa_bottom - ph).clamp(min_y, max_y)
+                } else {
+                    qa_top.clamp(min_y, max_y)
+                };
+                let base_y = anchor_y
+                    .map(|ay| (qay + (ay * scale).round() as i32).clamp(min_y, max_y))
+                    .unwrap_or(default_y);
+
+                let mut found: Option<(i32, i32)> = None;
+                for col in 0..4 {
+                    let raw_cx = col0_x + col * dir_x * (pw + gap);
+                    if col > 0 && (raw_cx < min_x || raw_cx > max_x) {
+                        continue;
+                    }
+                    let cx = raw_cx.clamp(min_x, max_x);
+                    let mut cy = if col == 0 { base_y } else { default_y };
+
+                    for _ in 0..8 {
+                        let hit_pin = existing_pin_rects
+                            .iter()
+                            .copied()
+                            .find(|&(ex, ey, ew, eh)| rects_overlap(cx, cy, pw, ph, ex, ey, ew, eh, margin));
+                        let hit_qa = rects_overlap(cx, cy, pw, ph, qa_left, qa_top, qa_vis_w, qa_vis_h, margin);
+
+                        if hit_pin.is_none() && !hit_qa {
+                            found = Some((cx, cy));
+                            break;
+                        }
+
+                        let next_y = if let Some((_, ey, _, eh)) = hit_pin {
+                            if dir_y < 0 {
+                                ey - ph - gap
+                            } else {
+                                ey + eh + gap
+                            }
+                        } else if dir_y < 0 {
+                            cy - (ph + gap)
+                        } else {
+                            cy + (ph + gap)
+                        };
+
+                        if next_y < min_y || next_y > max_y || next_y == cy {
+                            break;
+                        }
+                        cy = next_y;
+                    }
+                    if found.is_some() {
+                        break;
+                    }
+                }
+
+                if let Some((fx, fy)) = found {
+                    (fx, fy)
+                } else {
+                    let cascade = ((count as i32) % 5) * (24.0 * scale).round() as i32;
+                    (
+                        (col0_x.clamp(min_x, max_x) + dir_x * cascade).clamp(min_x, max_x),
+                        (base_y + dir_y * cascade).clamp(min_y, max_y),
+                    )
+                }
             }
         } else {
             let offset = ((count as i32) % 6) * (26.0 * scale).round() as i32;
@@ -2640,7 +2745,7 @@ async fn open_pin_card(
     at_y: Option<i32>,
 ) -> Result<models::PinnedCard, String> {
     let at_pos = at_x.zip(at_y);
-    open_pin_card_internal(&app, state.db.clone(), item_id, start_collapsed.unwrap_or(false), at_pos, None, None)
+    open_pin_card_internal(&app, state.db.clone(), item_id, start_collapsed.unwrap_or(false), at_pos, None, None, None)
 }
 
 #[tauri::command]
@@ -2651,6 +2756,7 @@ async fn open_pin_image_window(
     start_collapsed: Option<bool>,
     floating_w: Option<f64>,
     floating_h: Option<f64>,
+    anchor_x: Option<f64>,
     anchor_y: Option<f64>,
 ) -> Result<(), String> {
     let floating_size = floating_w.zip(floating_h);
@@ -2661,6 +2767,7 @@ async fn open_pin_image_window(
         start_collapsed.unwrap_or(false),
         None,
         floating_size,
+        anchor_x,
         anchor_y,
     )?;
     Ok(())
@@ -2776,7 +2883,7 @@ fn start_ctrl_pin_drag(app: AppHandle, state: State<AppState>, item_id: i64) -> 
                     let _ = app_bg.emit("ctrl-pin-drag-ended", serde_json::json!({ "status": "cancelled" }));
                     break;
                 }
-                match open_pin_card_internal(&app_bg, db_bg.clone(), item_id, false, Some((cx, cy)), None, None) {
+                match open_pin_card_internal(&app_bg, db_bg.clone(), item_id, false, Some((cx, cy)), None, None, None) {
                     Ok(card) => {
                         let _ = app_bg.emit("ctrl-pin-drag-ended", serde_json::json!({ "status": "pinned", "cardId": card.id }));
                     }
@@ -2857,11 +2964,28 @@ fn update_pinned_card(
     patch: models::PinnedCardPatch,
 ) -> Result<Option<models::PinnedCard>, String> {
     let next_topmost = patch.always_on_top;
+    let title_changed = patch.title.is_some();
     let updated = state.db.update_pinned_card(card_id, patch)?;
     if let Some(topmost) = next_topmost {
         let label = format!("pin_card_{card_id}");
         if let Some(win) = app.get_webview_window(&label) {
             let _ = win.set_always_on_top(topmost);
+        }
+    }
+    if title_changed {
+        if let Some(ref card) = updated {
+            if let Some(item_id) = card.item_id {
+                if let Ok(Some(updated_item)) =
+                    state.db.update_item_alias(item_id, card.title.clone())
+                {
+                    if let Ok(mut guard) = state.quicklook_item.lock() {
+                        if guard.as_ref().map(|it| it.id) == Some(updated_item.id) {
+                            *guard = Some(updated_item.clone());
+                        }
+                    }
+                    let _ = app.emit("clipboard-updated", &updated_item);
+                }
+            }
         }
     }
     Ok(updated)
@@ -3116,6 +3240,14 @@ async fn show_pin_context_menu(
         next_sep = false;
     }
 
+    items.push(mk(
+        "rename_title",
+        if is_en { "Rename Title" } else { "修改标题" },
+        "pencil",
+        None,
+        false,
+        next_sep,
+    ));
     items.push(mk(
         "edit",
         if is_en { "Edit" } else { "编辑" },
@@ -4887,4 +5019,39 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running LikePaste");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compute_main_geometry_fits_all_layouts_across_dpis() {
+        let monitors = [
+            win32_helper::MonitorRect { x: 0, y: 0, width: 1920, height: 1040, scale_factor: 1.0 },
+            win32_helper::MonitorRect { x: 1920, y: 0, width: 1920, height: 1040, scale_factor: 1.5 },
+            win32_helper::MonitorRect { x: -3840, y: 0, width: 3840, height: 2100, scale_factor: 2.0 },
+            win32_helper::MonitorRect { x: 0, y: 1080, width: 1080, height: 1860, scale_factor: 1.25 },
+        ];
+        let modes = [
+            "bottom",
+            "top",
+            "side-right",
+            "side-left",
+            "center-spotlight",
+            "cursor-popover",
+        ];
+
+        for mon in &monitors {
+            for mode in &modes {
+                let mut s = AppSettings::default();
+                s.layout_mode = (*mode).to_string();
+                let (x, y, w, h, _) = compute_main_geometry(mon, &s);
+                assert!(w > 0 && w <= mon.width, "width {w} out of bounds for {mode} on {mon:?}");
+                assert!(h > 0 && h <= mon.height, "height {h} out of bounds for {mode} on {mon:?}");
+                assert!(x >= mon.x && x + w <= mon.x + mon.width, "x {x}..{} out of bounds for {mode}", x + w);
+                assert!(y >= mon.y && y + h <= mon.y + mon.height, "y {y}..{} out of bounds for {mode}", y + h);
+            }
+        }
+    }
 }

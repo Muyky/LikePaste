@@ -49,19 +49,35 @@ jobs:
         shell: bash
         run: pnpm tauri build --config '{"build":{"beforeBuildCommand":""}}'
 
+      - name: Prepare portable executable
+        shell: bash
+        run: cp src-tauri/target/release/likepaste.exe src-tauri/target/release/LikePaste_portable.exe
+
+      - name: Extract release notes from CHANGELOG.md
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v ver="$VERSION" '
+            $0 ~ "^## \\[" ver "\\]" { found=1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > release_notes.md
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: LikePaste-Windows-x64
           path: |
             src-tauri/target/release/bundle/nsis/LikePaste_*_x64-setup.exe
-            src-tauri/target/release/likepaste.exe
+            src-tauri/target/release/LikePaste_portable.exe
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          body_path: release_notes.md
           generate_release_notes: true
           files: |
             src-tauri/target/release/bundle/nsis/LikePaste_*_x64-setup.exe
-            src-tauri/target/release/likepaste.exe
+            src-tauri/target/release/LikePaste_portable.exe

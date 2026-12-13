@@ -233,6 +233,7 @@ export const PinImageWindow: React.FC = () => {
       if (itemRef.current && updated.id === itemRef.current.id) {
         setItem(updated);
         setNoteDraft(updated.textContent);
+        setCard((prev) => (prev ? { ...prev, title: updated.alias || null } : prev));
         if (updated.contentType === 'image') {
           setImgVersion((v) => v + 1);
           setNaturalPx({ w: 0, h: 0 });
@@ -894,6 +895,9 @@ export const PinImageWindow: React.FC = () => {
       case 'md_render':
         setMdRender((v) => !v);
         break;
+      case 'rename_title':
+        startCapsuleRename();
+        break;
       case 'edit':
         if (isImage) void openImageStudio(item.id);
         else void undockToForm('card').then(() => setEditingNote(true));
@@ -1291,6 +1295,32 @@ export const PinImageWindow: React.FC = () => {
           ].join(' ')}
         />
 
+        {/* Floating Title Rename Pill (Image Pin Mode) */}
+        {renamingCapsule && (
+          <div
+            onMouseDown={(e) => e.stopPropagation()}
+            className="absolute top-2 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/20 bg-zinc-900/95 px-2.5 py-1 shadow-xl backdrop-blur-xl"
+          >
+            <input
+              autoFocus
+              value={capsuleNameDraft}
+              onChange={(e) => setCapsuleNameDraft(e.target.value)}
+              onBlur={() => void commitCapsuleRename()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void commitCapsuleRename();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setRenamingCapsule(false);
+                }
+              }}
+              placeholder={language.startsWith('en') ? 'Enter title...' : '输入标题...'}
+              className="w-36 bg-transparent text-[11px] font-medium text-white outline-none placeholder:text-white/40"
+            />
+          </div>
+        )}
+
         {/* Floating Hover Pill */}
         <div
           onMouseDown={(e) => startDrag(e, true)}
@@ -1455,9 +1485,53 @@ export const PinImageWindow: React.FC = () => {
               ))}
             </div>
           )}
-          <span className="truncate text-[11.5px] font-semibold">
-            {getCapsuleFallbackLabel(card, item)}
-          </span>
+          {renamingCapsule ? (
+            <input
+              autoFocus
+              value={capsuleNameDraft}
+              onMouseDown={(e) => e.stopPropagation()}
+              onChange={(e) => setCapsuleNameDraft(e.target.value)}
+              onBlur={() => void commitCapsuleRename()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void commitCapsuleRename();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setRenamingCapsule(false);
+                }
+              }}
+              placeholder={language.startsWith('en') ? 'Enter title...' : '输入标题...'}
+              className="min-w-0 flex-1 rounded bg-black/8 px-1.5 py-0.5 text-[11.5px] font-semibold outline-none dark:bg-white/12"
+            />
+          ) : (
+            <div className="flex min-w-0 items-center gap-1">
+              <span
+                title="双击修改标题"
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  startCapsuleRename();
+                }}
+                className="cursor-text truncate text-[11.5px] font-semibold"
+              >
+                {getCapsuleFallbackLabel(card, item)}
+              </span>
+              <button
+                type="button"
+                title="修改标题"
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  startCapsuleRename();
+                }}
+                className={`rounded p-0.5 opacity-0 transition-opacity hover:bg-black/8 dark:hover:bg-white/12 ${
+                  hovered ? 'opacity-65 hover:opacity-100' : 'pointer-events-none'
+                }`}
+              >
+                <Pencil className="h-2.5 w-2.5" />
+              </button>
+            </div>
+          )}
         </div>
 
         <div

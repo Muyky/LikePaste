@@ -873,6 +873,20 @@ const ZH_TO_EN_EXACT: Record<string, string> = {
   '已删除记录（Ctrl+Z 可撤回）': 'Item deleted (Ctrl+Z to undo)',
   '已撤回删除': 'Restored deleted item',
   '连续删除保护：确认删除此条记录？': 'Rapid delete guard: delete this item?',
+  '双击修改标题': 'Double-click to rename title',
+  '修改标题': 'Rename Title',
+  '输入标题...': 'Enter title...',
+  '新建看板': 'New Pinboard',
+  '界面布局': 'Panel Layout',
+  '取消常驻钉住': 'Unpin Window (Auto-Hide)',
+  '常驻钉住窗口': 'Keep Window Pinned',
+  '恢复剪贴板监听': 'Resume Clipboard Monitor',
+  '临时收集箱': 'Scratchpad Inbox',
+  '打开设置': 'Open Settings',
+  '多图浮窗同步倒计时': 'Sync Countdown Across Multi-Image Overlay',
+  '关闭时每张截图各自独立倒计时；开启后悬停任一卡片暂停全部，新图到来重置全部倒计时': 'Off: each card counts down independently. On: hovering one pauses all and new images reset all.',
+  '已开启多图浮窗同步倒计时': 'Synced overlay countdown enabled',
+  '已切换为各自独立倒计时': 'Independent per-card countdown enabled',
 };
 
 type PatternReplacement = string | ((match: string, ...groups: string[]) => string);

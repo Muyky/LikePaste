@@ -908,6 +908,47 @@ export const SettingsWindow: React.FC = () => {
                     </span>
                   </div>
 
+                  {/* Independent vs Synced Multi-Card Countdown */}
+                  <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-900/[0.03] px-2.5 py-2 dark:bg-white/[0.04]">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                        {draft.language === 'en-US' ? 'Sync Countdown Across Multi-Image Overlay' : '多图浮窗同步倒计时'}
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                        {draft.language === 'en-US'
+                          ? 'Off: each card counts down independently. On: hovering one pauses all and new images reset all.'
+                          : '关闭时每张截图各自独立倒计时；开启后悬停任一卡片暂停全部，新图到来重置全部倒计时'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={draft.imageQuickAccessSyncTimer === true}
+                      onClick={() => {
+                        const nextVal = !(draft.imageQuickAccessSyncTimer === true);
+                        void persist(
+                          { ...draft, imageQuickAccessSyncTimer: nextVal },
+                          nextVal
+                            ? (draft.language === 'en-US' ? 'Synced overlay countdown enabled' : '已开启多图浮窗同步倒计时')
+                            : (draft.language === 'en-US' ? 'Independent per-card countdown enabled' : '已切换为各自独立倒计时')
+                        );
+                      }}
+                      className={[
+                        'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors',
+                        draft.imageQuickAccessSyncTimer === true
+                          ? 'bg-blue-500'
+                          : 'bg-slate-300 dark:bg-zinc-700',
+                      ].join(' ')}
+                    >
+                      <span
+                        className={[
+                          'inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform',
+                          draft.imageQuickAccessSyncTimer === true ? 'translate-x-4.5' : 'translate-x-0.5',
+                        ].join(' ')}
+                      />
+                    </button>
+                  </div>
+
                   {/* Collapsible Advanced Image Pin & Save Options */}
                   <div className="rounded-xl border border-slate-900/8 bg-slate-900/[0.02] dark:border-white/10 dark:bg-white/[0.03]">
                     <button

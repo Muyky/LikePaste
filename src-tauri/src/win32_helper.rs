@@ -831,12 +831,9 @@ pub mod platform {
         }
     }
 
-    pub fn get_cursor_monitor_work_area() -> Option<MonitorRect> {
+    pub fn get_monitor_work_area_at_point(x: i32, y: i32) -> Option<MonitorRect> {
         unsafe {
-            let mut pt = POINT::default();
-            if GetCursorPos(&mut pt).is_err() {
-                return None;
-            }
+            let pt = POINT { x, y };
             let hmon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
             let mut info = MONITORINFO {
                 cbSize: std::mem::size_of::<MONITORINFO>() as u32,
@@ -860,6 +857,16 @@ pub mod platform {
                 });
             }
             None
+        }
+    }
+
+    pub fn get_cursor_monitor_work_area() -> Option<MonitorRect> {
+        unsafe {
+            let mut pt = POINT::default();
+            if GetCursorPos(&mut pt).is_err() {
+                return None;
+            }
+            get_monitor_work_area_at_point(pt.x, pt.y)
         }
     }
 
@@ -1560,6 +1567,7 @@ pub mod platform {
     pub fn set_window_bounds_fast(_hwnd_raw: isize, _x: i32, _y: i32, _w: i32, _h: i32) {}
     pub fn is_foreground_fullscreen() -> bool { false }
     pub fn start_native_file_drag(_file_path: &Path) -> Result<(), String> { Ok(()) }
+    pub fn get_monitor_work_area_at_point(_x: i32, _y: i32) -> Option<MonitorRect> { None }
     pub fn get_cursor_monitor_work_area() -> Option<MonitorRect> { None }
     pub fn is_clipboard_private() -> bool { false }
     pub fn read_clipboard_files() -> Option<Vec<String>> { None }

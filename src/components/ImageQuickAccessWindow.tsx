@@ -11,6 +11,7 @@ import {
   saveItemImageToDesktop,
   startNativeFileDrag,
   subscribeImageQuickAccessShow,
+  subscribeSettingsUpdated,
 } from '../lib/api';
 import type { ImageQuickAccessPayload, ThemeMode } from '../types';
 import { useTheme } from '../hooks/useTheme';
@@ -18,6 +19,7 @@ import { useTheme } from '../hooks/useTheme';
 interface StackCard extends ImageQuickAccessPayload {
   uid: string;
   closing?: boolean;
+  vacated?: boolean;
   statusMsg?: string | null;
 }
 
@@ -50,9 +52,12 @@ function computeCardDisplaySize(imgW: number, imgH: number): { w: number; h: num
 interface QuickAccessCardProps {
   card: StackCard;
   stackPaused: boolean;
+  syncResetNonce: number;
+  syncTimer: boolean;
+  registerCardEl: (uid: string, el: HTMLDivElement | null) => void;
   onDismiss: (uid: string) => void;
-  onPin: (card: StackCard, cardTop?: number) => void;
-  onCapsule: (card: StackCard, cardTop?: number) => void;
+  onPin: (card: StackCard, rect?: { left: number; top: number }) => void;
+  onCapsule: (card: StackCard, rect?: { left: number; top: number }) => void;
   onPreview: (card: StackCard) => void;
   onSave: (card: StackCard) => void;
   onDelete: (card: StackCard) => void;
@@ -61,6 +66,9 @@ interface QuickAccessCardProps {
 const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
   card,
   stackPaused,
+  syncResetNonce,
+  syncTimer,
+  registerCardEl,
   onDismiss,
   onPin,
   onCapsule,
@@ -97,6 +105,17 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
     },
     [clearTimer, onDismiss, card.uid]
   );
+
+  useEffect(() => {
+    if (!syncTimer || syncResetNonce === 0 || card.closing) return;
+    remainingRef.current = card.durationMs || 5000;
+    if (!stackPaused && !hovered) {
+      setDraining(false);
+      const raf = requestAnimationFrame(() => setDraining(true));
+      startTimer(remainingRef.current);
+      return () => cancelAnimationFrame(raf);
+    }
+  }, [syncResetNonce, syncTimer, card.durationMs, card.closing, stackPaused, hovered, startTimer]);
 
   useEffect(() => {
     if (stackPaused) {
@@ -167,7 +186,10 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
 
   return (
     <div
-      ref={cardRef}
+      ref={(el) => {
+        cardRef.current = el;
+        registerCardEl(card.uid, el);
+      }}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       style={{
@@ -263,7 +285,10 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => onPin(card, cardRef.current?.getBoundingClientRect().top)}
+            onClick={() => {
+              const r = cardRef.current?.getBoundingClientRect();
+              onPin(card, r ? { left: r.left, top: r.top } : undefined);
+            }}
             title="悬浮贴图置顶到屏幕"
             aria-label="悬浮贴图"
             className="flex h-7 w-7 items-center justify-center rounded-full text-sky-400 transition-all hover:scale-105 hover:bg-sky-500/20 hover:text-sky-300"
@@ -272,7 +297,10 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => onCapsule(card, cardRef.current?.getBoundingClientRect().top)}
+            onClick={() => {
+              const r = cardRef.current?.getBoundingClientRect();
+              onCapsule(card, r ? { left: r.left, top: r.top } : undefined);
+            }}
             title="直接转化为悬浮胶囊"
             aria-label="悬浮胶囊"
             className="flex h-7 w-7 items-center justify-center rounded-full text-violet-400 transition-all hover:scale-105 hover:bg-violet-500/20 hover:text-violet-300"
@@ -307,45 +335,69 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
 export const ImageQuickAccessWindow: React.FC = () => {
   const [cards, setCards] = useState<StackCard[]>([]);
   const [stackHovered, setStackHovered] = useState(false);
+  const [syncTimer, setSyncTimer] = useState(false);
+  const [syncResetNonce, setSyncResetNonce] = useState(0);
   const [theme, setTheme] = useState<ThemeMode>('dark');
+  const cardElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
+
+  const registerCardEl = useCallback((uid: string, el: HTMLDivElement | null) => {
+    if (el) cardElsRef.current.set(uid, el);
+    else cardElsRef.current.delete(uid);
+  }, []);
 
   useEffect(() => {
     document.documentElement.style.background = 'transparent';
     document.body.style.background = 'transparent';
     getSettings()
-      .then((s) => setTheme(s.theme))
+      .then((s) => {
+        setTheme(s.theme);
+        setSyncTimer(s.imageQuickAccessSyncTimer === true);
+      })
       .catch(() => {});
+    let unsub: (() => void) | null = null;
+    void subscribeSettingsUpdated((s) => {
+      setTheme(s.theme);
+      setSyncTimer(s.imageQuickAccessSyncTimer === true);
+    }).then((fn) => {
+      unsub = fn;
+    });
+    return () => {
+      unsub?.();
+    };
   }, []);
 
   useTheme(theme);
 
+  const activeCards = cards.filter((c) => !c.vacated);
+
   // Keep native window tightly sized to exact aspect-ratio card stack + soft shadow margin
   useEffect(() => {
-    if (cards.length === 0) {
+    if (cards.length === 0 || activeCards.length === 0) {
       setStackHovered(false);
       void hideImageQuickAccess();
     } else {
       const sizes = cards.map((c) => computeCardDisplaySize(c.width, c.height));
       const maxW = Math.max(...sizes.map((s) => s.w));
-      const headerExtra = cards.length >= 2 ? 36 : 0;
+      const headerExtra = activeCards.length >= 2 ? 36 : 0;
       const sumH =
         sizes.reduce((acc, s) => acc + s.h, 0) +
         Math.max(0, sizes.length - 1) * CARD_GAP +
         headerExtra;
       void resizeImageQuickAccessStack(cards.length, maxW + SHADOW_PAD, sumH + SHADOW_PAD);
     }
-  }, [cards]);
+  }, [cards, activeCards.length]);
 
   useEffect(() => {
     let unlisten: (() => void) | null = null;
     subscribeImageQuickAccessShow((next) => {
       const uid = `${next.itemId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       setCards((prev) => {
-        // Deduplicate same itemId if already in stack, push newest to the bottom (older cards shift upward!)
-        const filtered = prev.filter((c) => !c.closing && c.itemId !== next.itemId);
+        // Deduplicate same itemId and drop vacated slots when new images arrive
+        const filtered = prev.filter((c) => !c.closing && !c.vacated && c.itemId !== next.itemId);
         const nextList = [...filtered, { ...next, uid }];
         return nextList.slice(-3); // max 3 stacked cards
       });
+      setSyncResetNonce((n) => n + 1);
     }).then((fn) => {
       unlisten = fn;
     });
@@ -354,45 +406,53 @@ export const ImageQuickAccessWindow: React.FC = () => {
     };
   }, []);
 
-  const handleDismiss = useCallback((uid: string, immediate = false) => {
-    if (immediate) {
-      setCards((prev) => {
-        const next = prev.filter((c) => c.uid !== uid);
-        if (next.length === 0) {
-          void hideImageQuickAccess();
-        }
-        return next;
-      });
-      return;
-    }
-    setCards((prev) => prev.map((c) => (c.uid === uid ? { ...c, closing: true } : c)));
-    window.setTimeout(() => {
-      setCards((prev) => {
-        const next = prev.filter((c) => c.uid !== uid);
-        if (next.length === 0) {
-          void hideImageQuickAccess();
-        }
-        return next;
-      });
-    }, 180);
+  const vacateOrRemove = useCallback((uid: string) => {
+    setCards((prev) => {
+      const remainingActive = prev.filter((c) => !c.vacated && c.uid !== uid);
+      if (remainingActive.length === 0) {
+        void hideImageQuickAccess();
+        return [];
+      }
+      // Keep vacated slot dimensions so sibling overlay cards never jump/shift
+      return prev.map((c) => (c.uid === uid ? { ...c, vacated: true } : c));
+    });
   }, []);
 
+  const handleDismiss = useCallback(
+    (uid: string, immediate = false) => {
+      if (immediate) {
+        vacateOrRemove(uid);
+        return;
+      }
+      setCards((prev) => prev.map((c) => (c.uid === uid ? { ...c, closing: true } : c)));
+      window.setTimeout(() => {
+        vacateOrRemove(uid);
+      }, 180);
+    },
+    [vacateOrRemove]
+  );
+
   const handlePin = useCallback(
-    (card: StackCard, cardTop?: number) => {
+    (card: StackCard, rect?: { left: number; top: number }) => {
       const sz = computeCardDisplaySize(card.width, card.height);
-      // Launch pin while image_quick_access is still visible so Rust anchors beside it
-      void openPinImageWindow(card.itemId, false, sz.w, sz.h, cardTop).finally(() => {
-        handleDismiss(card.uid, true);
+      // Launch pin replacing the card's slot while keeping other overlay cards stationary
+      void openPinImageWindow(card.itemId, false, sz.w, sz.h, rect?.left, rect?.top).finally(() => {
+        vacateOrRemove(card.uid);
       });
     },
-    [handleDismiss]
+    [vacateOrRemove]
   );
 
   const handlePinAll = useCallback(async () => {
-    const snapshot = [...cards];
-    for (const c of snapshot) {
-      const sz = computeCardDisplaySize(c.width, c.height);
-      await openPinImageWindow(c.itemId, false, sz.w, sz.h);
+    const snapshot = cards
+      .filter((c) => !c.vacated)
+      .map((c) => {
+        const rect = cardElsRef.current.get(c.uid)?.getBoundingClientRect();
+        return { card: c, left: rect?.left, top: rect?.top };
+      });
+    for (const entry of snapshot) {
+      const sz = computeCardDisplaySize(entry.card.width, entry.card.height);
+      await openPinImageWindow(entry.card.itemId, false, sz.w, sz.h, entry.left, entry.top);
     }
     setCards([]);
     void hideImageQuickAccess();
@@ -404,13 +464,13 @@ export const ImageQuickAccessWindow: React.FC = () => {
   }, []);
 
   const handleCapsule = useCallback(
-    (card: StackCard, cardTop?: number) => {
+    (card: StackCard, rect?: { left: number; top: number }) => {
       const sz = computeCardDisplaySize(card.width, card.height);
-      void openPinImageWindow(card.itemId, true, sz.w, sz.h, cardTop).finally(() => {
-        handleDismiss(card.uid, true);
+      void openPinImageWindow(card.itemId, true, sz.w, sz.h, rect?.left, rect?.top).finally(() => {
+        vacateOrRemove(card.uid);
       });
     },
-    [handleDismiss]
+    [vacateOrRemove]
   );
 
   const handleDelete = useCallback(
@@ -462,7 +522,7 @@ export const ImageQuickAccessWindow: React.FC = () => {
       .catch(() => {});
   }, []);
 
-  if (cards.length === 0) return null;
+  if (cards.length === 0 || activeCards.length === 0) return null;
 
   return (
     <div
@@ -470,9 +530,9 @@ export const ImageQuickAccessWindow: React.FC = () => {
       onMouseLeave={() => setStackHovered(false)}
       className="flex h-screen w-screen flex-col items-end justify-end gap-3 bg-transparent p-4 select-none"
     >
-      {cards.length >= 2 && (
+      {activeCards.length >= 2 && (
         <div className="flex items-center gap-2 rounded-full border border-white/16 bg-zinc-900/86 px-2.5 py-1 text-[11px] font-medium text-white shadow-lg ring-1 ring-inset ring-white/10 backdrop-blur-2xl">
-          <span className="text-white/80 tabular-nums">{cards.length} 张图片</span>
+          <span className="text-white/80 tabular-nums">{`${activeCards.length} 张图片`}</span>
           <button
             type="button"
             onClick={() => void handlePinAll()}
@@ -489,19 +549,28 @@ export const ImageQuickAccessWindow: React.FC = () => {
           </button>
         </div>
       )}
-      {cards.map((card) => (
-        <QuickAccessCard
-          key={card.uid}
-          card={card}
-          stackPaused={stackHovered}
-          onDismiss={handleDismiss}
-          onPin={handlePin}
-          onCapsule={handleCapsule}
-          onPreview={handlePreview}
-          onSave={handleSave}
-          onDelete={handleDelete}
-        />
-      ))}
+      {cards.map((card) => {
+        if (card.vacated) {
+          const sz = computeCardDisplaySize(card.width, card.height);
+          return <div key={card.uid} style={{ width: sz.w, height: sz.h }} className="pointer-events-none shrink-0" />;
+        }
+        return (
+          <QuickAccessCard
+            key={card.uid}
+            card={card}
+            stackPaused={syncTimer ? stackHovered : false}
+            syncResetNonce={syncResetNonce}
+            syncTimer={syncTimer}
+            registerCardEl={registerCardEl}
+            onDismiss={handleDismiss}
+            onPin={handlePin}
+            onCapsule={handleCapsule}
+            onPreview={handlePreview}
+            onSave={handleSave}
+            onDelete={handleDelete}
+          />
+        );
+      })}
     </div>
   );
 };

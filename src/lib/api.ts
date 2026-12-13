@@ -1165,6 +1165,7 @@ export async function openPinImageWindow(
   startCollapsed = false,
   floatingW?: number,
   floatingH?: number,
+  anchorX?: number,
   anchorY?: number
 ): Promise<void> {
   if (isTauriRuntime()) {
@@ -1173,6 +1174,7 @@ export async function openPinImageWindow(
       startCollapsed,
       floatingW,
       floatingH,
+      anchorX,
       anchorY,
     });
   }

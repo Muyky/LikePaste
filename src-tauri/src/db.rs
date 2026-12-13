@@ -2964,6 +2964,42 @@ impl Database {
         Ok(Some(card))
     }
 
+    pub fn sync_pinned_cards_title_for_item(
+        &self,
+        item_id: i64,
+        alias: Option<&str>,
+    ) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let clean = alias
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let now = Utc::now().timestamp_millis();
+        conn.execute(
+            "UPDATE pinned_cards SET title = ?1, updated_at = ?2 WHERE item_id = ?3",
+            params![clean, now, item_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn update_item_alias(
+        &self,
+        item_id: i64,
+        alias: Option<String>,
+    ) -> Result<Option<ClipboardItem>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let clean = alias
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let now = Utc::now().timestamp_millis();
+        conn.execute(
+            "UPDATE items SET alias = ?1, updated_at = ?2 WHERE id = ?3",
+            params![clean, now, item_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Self::get_item_by_id_locked(&conn, item_id)
+    }
+
     pub fn delete_pinned_card(&self, id: i64) -> Result<(), String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute("DELETE FROM pinned_cards WHERE id = ?1", params![id])
@@ -3158,6 +3194,39 @@ mod tests {
         let removed_cards = db.delete_item(item.id).unwrap();
         assert_eq!(removed_cards, vec![card.id]);
         assert!(db.get_pinned_card(card.id).unwrap().is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pinned_card_title_syncs_with_item_alias() {
+        let dir = std::env::temp_dir().join(format!(
+            "likepaste_test_title_sync_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Database::open(&dir.join("test.db"), dir.join("images")).unwrap();
+
+        let item = db
+            .create_manual_item(ContentType::Text, None, "Body content".into(), None)
+            .unwrap();
+        let card = db
+            .create_pinned_card(Some(item.id), "text", 50, 50, 300, 200, 220, "card", None, "default")
+            .unwrap();
+
+        let updated_item = db
+            .update_item_alias(item.id, Some("Capsule Title".into()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(updated_item.alias.as_deref(), Some("Capsule Title"));
+
+        db.sync_pinned_cards_title_for_item(item.id, Some("Synced From Panel"))
+            .unwrap();
+        let synced_card = db.get_pinned_card(card.id).unwrap().unwrap();
+        assert_eq!(synced_card.title.as_deref(), Some("Synced From Panel"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

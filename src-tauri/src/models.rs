@@ -171,6 +171,8 @@ pub struct AppSettings {
     pub image_quick_access_position: String,
     pub image_quick_access_duration_ms: u32,
     #[serde(default)]
+    pub image_quick_access_sync_timer: bool,
+    #[serde(default)]
     pub image_save_dir: String,
     #[serde(default = "default_pin_image_size_mode")]
     pub pin_image_size_mode: String, // "adaptive" | "scale" | "match-floating"
@@ -236,6 +238,7 @@ impl Default for AppSettings {
             image_quick_access_enabled: true,
             image_quick_access_position: "bottom-right".to_string(),
             image_quick_access_duration_ms: 5000,
+            image_quick_access_sync_timer: false,
             image_save_dir: String::new(),
             pin_image_size_mode: default_pin_image_size_mode(),
             pin_image_scale_percent: default_pin_image_scale_percent(),

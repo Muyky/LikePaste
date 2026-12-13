@@ -114,6 +114,7 @@ import { DEFAULT_APP_SETTINGS } from './lib/defaultSettings';
 import { translate } from './lib/i18n';
 import { setGlobalLanguage } from './lib/i18nDomBridge';
 import { ContextMenu, type TextTransformKind } from './components/ContextMenu';
+import { PanelContextMenu } from './components/PanelContextMenu';
 import {
   applyTextTransform,
   decodeEscapeSequences,
@@ -248,6 +249,7 @@ export function App() {
   const [scratchpadAutoCollect, setScratchpadAutoCollect] = useState(false);
   const [quickLookItem, setQuickLookItem] = useState<ClipboardItem | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; item: ClipboardItem } | null>(null);
+  const [panelContextMenu, setPanelContextMenu] = useState<{ x: number; y: number } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [cardViewOverrides, setCardViewOverrides] = useState<Record<number, 'markdown' | 'source'>>({});
 
@@ -612,6 +614,7 @@ export function App() {
       setPanelVisible(false);
       setQuickLookItem(null);
       setContextMenu(null);
+      setPanelContextMenu(null);
       setBoardContextMenu(null);
       setEditingBoard(null);
       setEditingItem(null);
@@ -1541,11 +1544,20 @@ export function App() {
       const next = { ...settings, layoutMode: mode };
       setScrollLeft(0);
       setScrollTop(0);
+      setSettings(next);
+      settingsRef.current = next;
       setAnimNonce((n) => n + 1);
       await handleSaveSettings(next);
+      if (inTauri) {
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => {
+            void revealMainShelf();
+          });
+        });
+      }
       showToast(`布局已切换：${getLayoutOption(mode).label}`);
     },
-    [layoutMode, settings, handleSaveSettings, showToast]
+    [layoutMode, settings, handleSaveSettings, showToast, inTauri]
   );
 
   const handleCycleLayoutMode = useCallback(async () => {
@@ -2062,7 +2074,9 @@ export function App() {
             }}
             onContextMenu={(e) => {
               e.preventDefault();
+              e.stopPropagation();
               setContextMenu(null);
+              setPanelContextMenu(null);
               setBoardContextMenu({ x: e.clientX, y: e.clientY, board: pb });
             }}
             onDragStart={(e) => {
@@ -2580,6 +2594,8 @@ export function App() {
                   onCtrlPinDragStart={handleCtrlPinDragStart}
                   onContextMenuCard={(e) => {
                     e.preventDefault();
+                    e.stopPropagation();
+                    setPanelContextMenu(null);
                     setSelectedIndex(index);
                     setContextMenu({ x: e.clientX, y: e.clientY, item });
                   }}
@@ -2651,6 +2667,21 @@ export function App() {
   const shelfContent = (
     <div
       ref={panelRef}
+      onContextMenu={(e) => {
+        if (e.defaultPrevented) return;
+        const target = e.target as HTMLElement | null;
+        if (
+          target?.closest(
+            'input, textarea, select, [contenteditable="true"], [data-context-menu-ignore]'
+          )
+        ) {
+          return;
+        }
+        e.preventDefault();
+        setContextMenu(null);
+        setBoardContextMenu(null);
+        setPanelContextMenu({ x: e.clientX, y: e.clientY });
+      }}
       style={{
         backgroundColor: 'var(--shelf-bg)',
         borderColor: 'var(--shelf-border)',
@@ -2802,6 +2833,8 @@ export function App() {
                         onCtrlPinDragStart={handleCtrlPinDragStart}
                         onContextMenuCard={(e) => {
                           e.preventDefault();
+                          e.stopPropagation();
+                          setPanelContextMenu(null);
                           setSelectedIndex(index);
                           setContextMenu({ x: e.clientX, y: e.clientY, item });
                         }}
@@ -3457,6 +3490,31 @@ export function App() {
       )}
 
       {/* Right-click Context Menu */}
+      {panelContextMenu && (
+        <PanelContextMenu
+          x={panelContextMenu.x}
+          y={panelContextMenu.y}
+          layoutMode={layoutMode}
+          paused={settings.paused}
+          keepOpen={settings.keepOpen}
+          stackCount={stackIds.length}
+          language={settings.language}
+          onClose={() => setPanelContextMenu(null)}
+          onNewCard={() => void openNewCardWindow(activePinboardId)}
+          onNewPinboard={() => setAddingBoard(true)}
+          onSelectLayout={(mode) => void handleSelectLayoutMode(mode)}
+          onToggleKeepOpen={() => void handleToggleKeepOpen()}
+          onTogglePause={() => void handleTogglePause()}
+          onOpenStack={() => setStackOpen((v) => !v)}
+          onOpenScratchpad={() => void toggleScratchpadWindow()}
+          onOpenCheatsheet={() => setCheatsheetOpen(true)}
+          onOpenSettings={() => {
+            if (inTauri) void openSettings();
+            else setSettingsOpen(true);
+          }}
+        />
+      )}
+
       {contextMenu && (
         <ContextMenu
           x={contextMenu.x}

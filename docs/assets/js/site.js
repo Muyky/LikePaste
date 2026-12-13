@@ -1,7 +1,7 @@
 (function () {
   var dict = {
     zh: {
-      'rr-tag': 'v2.2.1 正式发布',
+      'rr-tag': 'v2.2.2 正式发布',
       'rr-text': '全库中英校验门禁、多图快捷浮窗、防遮挡邻近贴图与 Ctrl+Z 撤回删除上线',
       'rr-cta': '查看更新日志 →',
       'nav-layouts': '卡片界面',
@@ -11,7 +11,7 @@
       'nav-sc': '快捷键',
       'nav-dl': '下载',
       'nav-star': 'GitHub',
-      'nav-dl-btn': '下载 v2.2.1',
+      'nav-dl-btn': '下载 v2.2.2',
       'badge-1': '卡片界面 × 多空间形态',
       'badge-2': 'Windows 10 / 11',
       'badge-3': '极致轻量 · 100% 本地离线',
@@ -20,7 +20,7 @@
       'h1c': '。',
       'lead': '平时以高辨识卡片流静默收纳；需要对照时一键钉到桌面、折叠为悬浮胶囊，或贴边收起为悬停即看的微条——在面板卡片与桌面空间形态之间无缝流转。',
       'hook': '<b>卡片流 · 桌面便签 · 悬浮胶囊 · 贴边微条</b> · 全部实时联动持久化。',
-      'cta-dl': '下载 v2.2.1 安装包',
+      'cta-dl': '下载 v2.2.2 安装包',
       'cta-gh': '浏览 GitHub 仓库',
       'works': 'Rust + Tauri v2 极致轻量（~9 MB）· 100% 本地 SQLite 离线存储，零上传零遥测，覆盖升级不丢配置',
 
@@ -73,10 +73,10 @@
       'st-c2-t': '色值',
       'st-c2-d': '宝石蓝主色',
       'st-c3-t': '链接',
-      'st-c3-d': 'v2.2.1 发布页',
+      'st-c3-d': 'v2.2.2 发布页',
       'st-c4-t': '笔记',
       'st-c4-h': '待办清单',
-      'st-c4-d': '[x] 完善 v2.2.1 文档',
+      'st-c4-d': '[x] 完善 v2.2.2 文档',
 
       'k-2': '核心亮点 02 · 多空间形态与 1 ⇄ 2 转换',
       'h2-2': '一卡四态：面板卡片 ⇄ 桌面便签 ⇄ 胶囊 ⇄ 贴边微条',
@@ -106,7 +106,7 @@
       'pin-topmost': '置顶',
       'pin-i1': '[x] 单元测试通过 (15/15)',
       'pin-i2': '[x] 安装包构建完成',
-      'pin-i3': '[ ] 发布 LikePaste v2.2.1',
+      'pin-i3': '[ ] 发布 LikePaste v2.2.2',
 
       'k-pin': '核心亮点 03 · 截图贴图',
       'h2-pin': '截图即现快捷浮窗，随手钉在工作区旁',
@@ -188,7 +188,7 @@
       'sc-r14': '贴边收起为悬停微条',
       'sc-r15': '100% / 800% 缩放看图',
 
-      'k-dl': '获取 LikePaste v2.2.1',
+      'k-dl': '获取 LikePaste v2.2.2',
       'h2-dl': '一分钟上手，开箱即用',
       'p-dl': '基于 Rust 原生内核，低内存占用、秒开响应；首次启动附 3 步极简引导，支持安装包与绿色单文件。',
       'dl1-tag': '推荐 · 安装版',
@@ -215,7 +215,7 @@
       'foot-lic': 'MIT 开源协议'
     },
     en: {
-      'rr-tag': 'v2.2.1 OUT NOW',
+      'rr-tag': 'v2.2.2 OUT NOW',
       'rr-text': 'Full i18n gate, multi-image quick overlay, adjacent pinning & Ctrl+Z undo delete',
       'rr-cta': 'See changelog →',
       'nav-layouts': 'Card UI',
@@ -225,7 +225,7 @@
       'nav-sc': 'Shortcuts',
       'nav-dl': 'Download',
       'nav-star': 'GitHub',
-      'nav-dl-btn': 'Get v2.2.1',
+      'nav-dl-btn': 'Get v2.2.2',
       'badge-1': 'Card UI × Spatial Forms',
       'badge-2': 'Windows 10 / 11',
       'badge-3': 'Ultra-Light · 100% Local',
@@ -234,7 +234,7 @@
       'h1c': '.',
       'lead': 'Browse history in a high-contrast card stream, then pin any card straight onto your desktop as a sticky note, collapse it into a floating capsule, or tuck it into an auto-peeking edge strip.',
       'hook': '<b>Card Shelf · Desktop Note · Floating Capsule · Edge Strip</b> · Fluidly convertible.',
-      'cta-dl': 'Download v2.2.1',
+      'cta-dl': 'Download v2.2.2',
       'cta-gh': 'View on GitHub',
       'works': 'Ultra-light Rust + Tauri v2 (~9 MB) · 100% local SQLite, zero telemetry & lossless upgrades',
 
@@ -287,10 +287,10 @@
       'st-c2-t': 'Color',
       'st-c2-d': 'Sapphire Primary',
       'st-c3-t': 'Link',
-      'st-c3-d': 'v2.2.1 Releases',
+      'st-c3-d': 'v2.2.2 Releases',
       'st-c4-t': 'Markdown',
       'st-c4-h': 'Checklist',
-      'st-c4-d': '[x] Ship v2.2.1 Docs',
+      'st-c4-d': '[x] Ship v2.2.2 Docs',
 
       'k-2': 'Core Highlight 02 · Spatial Forms & 1 ⇄ 2 Conversion',
       'h2-2': 'One Card, Four States: Shelf ⇄ Sticky Note ⇄ Capsule ⇄ Edge Strip',
@@ -320,7 +320,7 @@
       'pin-topmost': 'Topmost',
       'pin-i1': '[x] cargo test --lib (15/15)',
       'pin-i2': '[x] pnpm.cmd tauri build',
-      'pin-i3': '[ ] Publish LikePaste v2.2.1',
+      'pin-i3': '[ ] Publish LikePaste v2.2.2',
 
       'k-pin': 'Core Highlight 03 · Screenshot Pin',
       'h2-pin': 'Snap, Preview, and Pin Right Beside Your Work',
@@ -402,7 +402,7 @@
       'sc-r14': 'Dock Auto-Peek Edge Strip',
       'sc-r15': '100% / 800% Zoom',
 
-      'k-dl': 'Get LikePaste v2.2.1',
+      'k-dl': 'Get LikePaste v2.2.2',
       'h2-dl': 'Ready in under a minute',
       'p-dl': 'Native Rust core with tiny RAM footprint and instant launch. Includes a 3-step guide as NSIS setup or portable .exe.',
       'dl1-tag': 'Recommended · Installer',
@@ -411,7 +411,7 @@
       'dl1-btn': 'Download Setup .exe',
       'dl2-tag': 'Portable · Single Binary',
       'dl2-t': 'Portable Executable',
-      'dl2-p': 'Lightweight single binary with zero install—100% local storage, run likepaste.exe directly anywhere.',
+      'dl2-p': 'Lightweight single binary with zero install—100% local storage, run LikePaste_portable.exe directly anywhere.',
       'dl2-btn': 'Open GitHub Releases',
       'k-faq': 'FAQ',
       'h2-faq': 'Good to know before you start',
@@ -473,14 +473,14 @@
     },
     {
       id: 2, app: 'Snipping', tagZh: '1920×1080', tagEn: '1920×1080', kind: 'ocr',
-      title: 'Release_Notes_v2.2.1.png',
+      title: 'Release_Notes_v2.2.2.png',
       subZh: '离线 OCR 已建索引', subEn: 'Offline OCR Indexed',
-      ocrZh: 'OCR: LikePaste v2.2.1 发布', ocrEn: 'OCR: LikePaste v2.2.1 Release'
+      ocrZh: 'OCR: LikePaste v2.2.2 发布', ocrEn: 'OCR: LikePaste v2.2.2 Release'
     },
     {
       id: 3, app: 'TipTap', tagZh: 'Markdown', tagEn: 'Markdown', kind: 'md',
       title: 'Weekly Sync & LaTeX',
-      subZh: 'E = mc^2 · [x] 发布 v2.2.1', subEn: 'E = mc^2 · [x] Ship v2.2.1',
+      subZh: 'E = mc^2 · [x] 发布 v2.2.2', subEn: 'E = mc^2 · [x] Ship v2.2.2',
       ocrZh: '', ocrEn: ''
     }
   ];
@@ -1104,12 +1104,12 @@
       resEn: '✓ https://github.com/Muyky/LikePaste'
     },
     json: {
-      raw: '{"app":"LikePaste","version":"2.2.1","offline":true}',
+      raw: '{"app":"LikePaste","version":"2.2.2","offline":true}',
       badgeZh: '开发调试 · JSON', badgeEn: 'Dev · Minified JSON',
       titleZh: '检测到单行压缩 JSON', titleEn: 'Minified JSON Detected',
       actZh: '格式化美化', actEn: 'Format JSON',
-      resZh: '{\n  "app": "LikePaste",\n  "version": "2.2.1",\n  "offline": true\n}',
-      resEn: '{\n  "app": "LikePaste",\n  "version": "2.2.1",\n  "offline": true\n}'
+      resZh: '{\n  "app": "LikePaste",\n  "version": "2.2.2",\n  "offline": true\n}',
+      resEn: '{\n  "app": "LikePaste",\n  "version": "2.2.2",\n  "offline": true\n}'
     }
   };
   var activeSmartKey = 'doi';
@@ -1305,7 +1305,7 @@
   var stackItems = [
     { keyEn: 'Name', keyZh: '姓名', val: 'Muyky' },
     { keyEn: 'Email', keyZh: '邮箱', val: 'dev@likepaste.app' },
-    { keyEn: 'Version', keyZh: '版本', val: 'v2.2.1' }
+    { keyEn: 'Version', keyZh: '版本', val: 'v2.2.2' }
   ];
   var stackCursor = 0;
 
@@ -1489,7 +1489,7 @@
   // Lab 4: Privacy Secret Masking & Ctrl+Z Undo
   var privInitial = [
     { id: 1, titleEn: 'OpenAI API Key', titleZh: 'OpenAI 密钥', secret: true, val: 'sk-proj-9a8b7c6d5e4f3a2b1c0d', ttl: 'TTL 30s' },
-    { id: 2, titleEn: 'Release Tag Command', titleZh: '发布标签命令', secret: false, val: 'git tag -a v2.2.1 -m "release"' },
+    { id: 2, titleEn: 'Release Tag Command', titleZh: '发布标签命令', secret: false, val: 'git tag -a v2.2.2 -m "release"' },
     { id: 3, titleEn: 'Docs Preview URL', titleZh: '文档预览链接', secret: false, val: 'https://muyky.github.io/LikePaste/' }
   ];
   var privItems = privInitial.slice();
