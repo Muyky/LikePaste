@@ -31,12 +31,14 @@ import {
   TYPE_META,
 } from '../lib/itemUtils';
 import { WysiwygMarkdownEditor } from './WysiwygMarkdownEditor';
-import type { CardColorMode, ClipboardItem, Pinboard } from '../types';
+import { isEnglishLanguage } from '../lib/i18nDomBridge';
+import type { AppLanguage, CardColorMode, ClipboardItem, Pinboard } from '../types';
 
 interface SpotlightPreviewPaneProps {
   item: ClipboardItem | null;
   searchQuery?: string;
   colorMode: CardColorMode;
+  language?: AppLanguage;
   markdownPreviewEnabled?: boolean;
   pinboards: Pinboard[];
   inStackIndex: number;
@@ -61,6 +63,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
   item,
   searchQuery,
   colorMode,
+  language,
   markdownPreviewEnabled = true,
   pinboards,
   inStackIndex,
@@ -151,15 +154,16 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
     );
   }
 
-  const { label, color: typeColor, Icon } = TYPE_META[item.contentType];
+  const { label, labelEn, color: typeColor, Icon } = TYPE_META[item.contentType];
   const accentColor = colorMode === 'type' ? typeColor : item.sourceColor;
+  const en = language ? language.toLowerCase().startsWith('en') : isEnglishLanguage();
   const isImage = item.contentType === 'image';
   const isColor = item.contentType === 'color';
   const isLink = item.contentType === 'link';
   const isFiles = item.contentType === 'files';
   const isEditableText =
     item.contentType === 'text' || item.contentType === 'code' || item.contentType === 'link';
-  const title = getItemDisplayTitle(item);
+  const title = getItemDisplayTitle(item, language);
 
   const handleDraftChange = (nextText: string) => {
     setDraftText(nextText);
@@ -203,12 +207,16 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
                 {title}
               </span>
               <span className="rounded bg-slate-900/6 px-1.5 py-0.5 text-[10px] text-slate-500 dark:bg-white/10 dark:text-slate-300">
-                {label}
+                {en ? labelEn : label}
               </span>
             </div>
             <div className="truncate text-[10px] text-slate-400">
-              {item.sourceApp} · {formatRelativeTime(item.updatedAt)} ·{' '}
-              {isImage ? item.previewTitle || '图片' : `${isEditableText ? draftText.length : item.charCount} 字符`}
+              {item.sourceApp} · {formatRelativeTime(item.updatedAt, language)} ·{' '}
+              {isImage
+                ? item.previewTitle || (en ? 'Image' : '图片')
+                : en
+                  ? `${isEditableText ? draftText.length : item.charCount} chars`
+                  : `${isEditableText ? draftText.length : item.charCount} 字符`}
               {isEditableText && saveState === 'saving' && (
                 <span className="ml-1.5 text-blue-500">· 保存中...</span>
               )}

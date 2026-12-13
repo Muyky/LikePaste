@@ -389,6 +389,21 @@ fn looks_like_pdf_broken_lines(text: &str) -> bool {
     if lines.len() < 3 || lines.len() > 60 || text.len() > 4000 {
         return false;
     }
+    // Skip file path lists or URL lists (e.g. multi-file copy)
+    let path_or_url_count = lines
+        .iter()
+        .filter(|l| {
+            l.contains(":\\")
+                || l.contains(":/")
+                || l.starts_with("\\\\")
+                || l.starts_with('/')
+                || l.starts_with("http://")
+                || l.starts_with("https://")
+        })
+        .count();
+    if path_or_url_count * 2 >= lines.len() {
+        return false;
+    }
     // Skip code-like blocks
     if text.contains("```") || text.contains("fn ") || text.contains("const ") || text.contains("import ") || text.contains('{') {
         return false;
@@ -763,5 +778,11 @@ mod tests {
         let url_res = detect_smart_action("https://example.com/docs", &settings);
         assert!(url_res.is_some());
         assert_eq!(url_res.unwrap().category, "url");
+    }
+
+    #[test]
+    fn does_not_treat_file_path_list_as_pdf_broken_lines() {
+        let paths = "C:\\Users\\test\\img1.png\nC:\\Users\\test\\img2.png\nC:\\Users\\test\\img3.png";
+        assert!(detect_smart_action(paths, &AppSettings::default()).is_none());
     }
 }

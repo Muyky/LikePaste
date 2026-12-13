@@ -7,13 +7,15 @@ import {
   parseFiles,
   TYPE_META,
 } from '../lib/itemUtils';
-import type { CardColorMode, ClipboardItem, Pinboard } from '../types';
+import type { AppLanguage, CardColorMode, ClipboardItem, Pinboard } from '../types';
+import { isEnglishLanguage } from '../lib/i18nDomBridge';
 
 export interface CompactCardItemProps {
   item: ClipboardItem;
   index: number;
   variant: 'drawer' | 'row';
   colorMode: CardColorMode;
+  language?: AppLanguage;
   selected: boolean;
   multiSelected?: boolean;
   inStackIndex: number;
@@ -43,6 +45,7 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
   index,
   variant,
   colorMode,
+  language,
   selected,
   multiSelected = false,
   inStackIndex,
@@ -98,23 +101,32 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
   const showAppIcon = Boolean(item.sourceIcon && !iconError);
   const isImage = item.contentType === 'image';
   const isColor = item.contentType === 'color';
-  const title = getItemDisplayTitle(item);
+  const en = language ? language.toLowerCase().startsWith('en') : isEnglishLanguage();
+  const title = getItemDisplayTitle(item, language);
 
   const summaryText = (() => {
     if (item.isSensitive) {
-      return '••••••••••••（敏感内容已脱敏）';
+      return en ? '•••••••••••• (Sensitive masked)' : '••••••••••••（敏感内容已脱敏）';
     }
     if (item.contentType === 'files') {
       const files = parseFiles(item);
       const first = files[0]?.split(/[/\\]/).pop() || item.textContent;
-      return files.length > 1 ? `${first} 等 ${files.length} 个文件` : first;
+      return files.length > 1
+        ? en
+          ? `${first} + ${files.length - 1} more`
+          : `${first} 等 ${files.length} 个文件`
+        : first;
     }
     if (isImage) {
       return item.ocrText
         ? `[OCR] ${item.ocrText.replace(/\s+/g, ' ').trim()}`
         : item.previewTitle
-          ? `图片 · ${item.previewTitle}`
-          : '剪贴板图片';
+          ? en
+            ? `Image · ${item.previewTitle}`
+            : `图片 · ${item.previewTitle}`
+          : en
+            ? 'Clipboard Image'
+            : '剪贴板图片';
     }
     return item.textContent.replace(/\s+/g, ' ').trim();
   })();
@@ -223,7 +235,7 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
           <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-slate-400 dark:text-slate-500">
             <span className="truncate">{item.sourceApp}</span>
             <span>·</span>
-            <span className="shrink-0">{formatRelativeTime(item.updatedAt)}</span>
+            <span className="shrink-0">{formatRelativeTime(item.updatedAt, language)}</span>
             {item.pinboardIds.length > 0 && (
               <span className="flex items-center gap-0.5 pl-0.5">
                 {item.pinboardIds.slice(0, 3).map((pid) => {
@@ -382,7 +394,7 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
           >
             <Star className={`h-3 w-3 ${item.isFavorite ? 'fill-current' : ''}`} />
           </button>
-          <span className="text-[10px] text-white/80">{formatRelativeTime(item.updatedAt)}</span>
+          <span className="text-[10px] text-white/80">{formatRelativeTime(item.updatedAt, language)}</span>
           {index < 9 && (
             <span className="rounded bg-black/25 px-1.5 py-0.5 text-[9.5px] font-medium text-white/95">
               Alt+{index + 1}
@@ -396,7 +408,9 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
         {item.isSensitive ? (
           <div className="flex flex-1 items-center gap-2 text-amber-600 dark:text-amber-400">
             <Lock className="h-4 w-4 shrink-0" />
-            <span className="font-mono text-xs tracking-wider">••••••••••••（敏感内容）</span>
+            <span className="font-mono text-xs tracking-wider">
+              {en ? '•••••••••••• (Sensitive)' : '••••••••••••（敏感内容）'}
+            </span>
           </div>
         ) : isColor ? (
           <div className="flex flex-1 items-center gap-2.5">
@@ -428,7 +442,7 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
             </div>
             <div className="min-w-0 flex-1">
               <div data-user-content="1" className="truncate text-[11.5px] font-medium text-slate-700 dark:text-slate-200">
-                {item.previewTitle || 'PNG 图片'}
+                {item.previewTitle || (en ? 'PNG Image' : 'PNG 图片')}
               </div>
               <div className="text-[10.5px] text-slate-400">双击粘贴 · Space 大图</div>
             </div>
@@ -459,7 +473,13 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
       {/* Compact Footer */}
       <div className="relative flex h-[24px] shrink-0 items-center justify-between border-t border-slate-900/[0.05] px-2.5 text-[10px] text-slate-400 dark:border-white/[0.06]">
         <div className="flex items-center gap-1.5">
-          <span>{isImage ? item.previewTitle || '图片' : `${item.charCount} 字符`}</span>
+          <span>
+            {isImage
+              ? item.previewTitle || (en ? 'Image' : '图片')
+              : en
+                ? `${item.charCount} chars`
+                : `${item.charCount} 字符`}
+          </span>
           {item.pinboardIds.length > 0 && (
             <div className="flex items-center gap-1">
               {item.pinboardIds.map((pid) => {

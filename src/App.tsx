@@ -96,6 +96,7 @@ import {
   toggleItemPinboard,
   toggleScratchpadWindow,
   toggleStackWindow,
+  undoLastDelete,
   updateItemContent,
   updatePinboard,
   updateQuickLookItem,
@@ -111,6 +112,7 @@ import { ClipboardCard } from './components/ClipboardCard';
 import { CompactCardItem } from './components/CompactCardItem';
 import { DEFAULT_APP_SETTINGS } from './lib/defaultSettings';
 import { translate } from './lib/i18n';
+import { setGlobalLanguage } from './lib/i18nDomBridge';
 import { ContextMenu, type TextTransformKind } from './components/ContextMenu';
 import {
   applyTextTransform,
@@ -259,8 +261,14 @@ export function App() {
   const [panelVisible, setPanelVisible] = useState(() => !isTauriRuntime());
   const [animNonce, setAnimNonce] = useState(0);
 
-  // Drag & Drop state
+  // Drag & Drop & Delete Guard state
   const [confirmBatchDelete, setConfirmBatchDelete] = useState(false);
+  const [pendingDeleteConfirm, setPendingDeleteConfirm] = useState<{
+    ids: number[];
+    reason: 'batch' | 'streak';
+  } | null>(null);
+  const pendingDeleteTimerRef = useRef<number | null>(null);
+  const deleteStreakRef = useRef<{ count: number; lastAt: number }>({ count: 0, lastAt: 0 });
   const [draggingItemId, setDraggingItemId] = useState<number | null>(null);
   const draggingItemIdRef = useRef<number | null>(null);
   const [draggingBoardId, setDraggingBoardId] = useState<number | null>(null);
@@ -470,6 +478,7 @@ export function App() {
           settingsLoadedRef.current = true;
           setSettingsLoaded(true);
           settingsRef.current = s;
+          setGlobalLanguage(s.language);
           setSettings(s);
         }
       } catch {
@@ -555,6 +564,7 @@ export function App() {
       settingsLoadedRef.current = true;
       setSettingsLoaded(true);
       settingsRef.current = next;
+      setGlobalLanguage(next.language);
       setSettings(next);
       if (next.onboardingCompleted === false) {
         setOnboardingDismissed(false);
@@ -657,6 +667,7 @@ export function App() {
           settingsLoadedRef.current = true;
           setSettingsLoaded(true);
           settingsRef.current = incomingSettings;
+          setGlobalLanguage(incomingSettings.language);
           setSettings(incomingSettings);
         } else {
           void getSettings()
@@ -664,6 +675,7 @@ export function App() {
               settingsLoadedRef.current = true;
               setSettingsLoaded(true);
               settingsRef.current = s;
+              setGlobalLanguage(s.language);
               setSettings(s);
             })
             .catch(() => {});
@@ -963,18 +975,91 @@ export function App() {
     }
   };
 
-  const handleDelete = useCallback(
-    async (id: number) => {
+  const cancelPendingDelete = useCallback(() => {
+    if (pendingDeleteTimerRef.current) {
+      window.clearTimeout(pendingDeleteTimerRef.current);
+      pendingDeleteTimerRef.current = null;
+    }
+    setPendingDeleteConfirm(null);
+  }, []);
+
+  const armPendingDelete = useCallback((ids: number[], reason: 'batch' | 'streak') => {
+    if (ids.length === 0) return;
+    if (pendingDeleteTimerRef.current) {
+      window.clearTimeout(pendingDeleteTimerRef.current);
+    }
+    setPendingDeleteConfirm({ ids: [...ids], reason });
+    pendingDeleteTimerRef.current = window.setTimeout(() => {
+      pendingDeleteTimerRef.current = null;
+      setPendingDeleteConfirm(null);
+    }, 4500);
+  }, []);
+
+  const executeDeleteIds = useCallback(
+    async (ids: number[]) => {
+      if (ids.length === 0) return;
       try {
-        await deleteItem(id);
-        setStackItems((prev) => prev.filter((it) => it.id !== id));
-        await refreshData();
-        showToast('已删除记录');
+        if (ids.length === 1) {
+          const targetId = ids[0];
+          await deleteItem(targetId);
+          setStackItems((prev) => prev.filter((it) => it.id !== targetId));
+          setSelectedIds((prev) => prev.filter((x) => x !== targetId));
+          await refreshData();
+          showToast('已删除记录（Ctrl+Z 可撤回）');
+        } else {
+          const count = await deleteItemsBatch(ids);
+          const idSet = new Set(ids);
+          setStackItems((prev) => prev.filter((it) => !idSet.has(it.id)));
+          setSelectedIds([]);
+          await refreshData();
+          showToast(`已批量删除 ${count} 条记录（Ctrl+Z 可撤回）`);
+        }
       } catch (err) {
         showToast(`删除失败：${String(err)}`);
       }
     },
     [refreshData, showToast]
+  );
+
+  const confirmPendingDelete = useCallback(async () => {
+    if (!pendingDeleteConfirm) return;
+    const { ids } = pendingDeleteConfirm;
+    cancelPendingDelete();
+    deleteStreakRef.current.lastAt = Date.now();
+    await executeDeleteIds(ids);
+  }, [pendingDeleteConfirm, cancelPendingDelete, executeDeleteIds]);
+
+  const handleUndoDelete = useCallback(async () => {
+    try {
+      const restored = await undoLastDelete();
+      if (restored.length === 0) return;
+      deleteStreakRef.current = { count: 0, lastAt: 0 };
+      cancelPendingDelete();
+      await refreshData();
+      setSelectedIndex(0);
+      showToast(restored.length === 1 ? '已撤回删除' : `已撤回删除 ${restored.length} 条记录`);
+    } catch (err) {
+      showToast(`恢复失败：${String(err)}`);
+    }
+  }, [cancelPendingDelete, refreshData, showToast]);
+
+  const handleDelete = useCallback(
+    async (id: number) => {
+      if (selectedIds.length > 1 && selectedIds.includes(id)) {
+        armPendingDelete(selectedIds, 'batch');
+        return;
+      }
+      const now = Date.now();
+      const withinStreak = now - deleteStreakRef.current.lastAt <= 4000;
+      const nextCount = withinStreak ? deleteStreakRef.current.count + 1 : 1;
+      if (withinStreak && deleteStreakRef.current.count >= 2) {
+        armPendingDelete([id], 'streak');
+        return;
+      }
+      deleteStreakRef.current = { count: nextCount, lastAt: now };
+      await executeDeleteIds([id]);
+    },
+    [selectedIds, armPendingDelete, executeDeleteIds]
   );
 
   const handleTogglePinboard = useCallback(
@@ -1432,6 +1517,7 @@ export function App() {
 
   const handleSaveSettings = useCallback(async (next: AppSettings) => {
     settingsRef.current = next;
+    setGlobalLanguage(next.language);
     setSettings(next);
     if (!settingsLoadedRef.current) return;
     await saveSettings(next);
@@ -1690,10 +1776,48 @@ export function App() {
         return;
       }
 
-      if (!inInput && e.key === 'Delete' && items[selectedIndex]) {
+      if (pendingDeleteConfirm) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          cancelPendingDelete();
+          return;
+        }
+        if (!inInput && (e.key === 'Enter' || e.key === 'Delete')) {
+          e.preventDefault();
+          void confirmPendingDelete();
+          return;
+        }
+      }
+
+      if (
+        !inInput &&
+        (e.ctrlKey || e.metaKey) &&
+        !e.shiftKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === 'z' &&
+        !editingItem &&
+        !addingBoard &&
+        !editingBoard &&
+        !quickLookItem &&
+        !cheatsheetOpen &&
+        !onboardingOpen
+      ) {
         e.preventDefault();
-        void handleDelete(items[selectedIndex].id);
+        void handleUndoDelete();
         return;
+      }
+
+      if (!inInput && e.key === 'Delete') {
+        if (selectedIds.length > 1) {
+          e.preventDefault();
+          armPendingDelete(selectedIds, 'batch');
+          return;
+        }
+        if (items[selectedIndex]) {
+          e.preventDefault();
+          void handleDelete(items[selectedIndex].id);
+          return;
+        }
       }
 
       if (!inInput && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1 && e.key !== ' ') {
@@ -1728,6 +1852,12 @@ export function App() {
     handleToggleFavorite,
     handlePaste,
     handleDelete,
+    handleUndoDelete,
+    pendingDeleteConfirm,
+    confirmPendingDelete,
+    cancelPendingDelete,
+    armPendingDelete,
+    selectedIds,
     handleOpenQuickLook,
   ]);
 
@@ -2417,6 +2547,7 @@ export function App() {
                   index={index}
                   variant={variant}
                   colorMode={settings.cardColorMode || 'app'}
+                  language={settings.language}
                   selected={index === selectedIndex}
                   multiSelected={selectedIds.includes(item.id)}
                   inStackIndex={stackIds.indexOf(item.id)}
@@ -2631,6 +2762,7 @@ export function App() {
                         index={index}
                         cardWidth={cardWidth}
                         colorMode={settings.cardColorMode || 'app'}
+                        language={settings.language}
                         renderMarkdown={
                           item.contentType === 'text' &&
                           settings.markdownPreviewEnabled !== false &&
@@ -2794,6 +2926,7 @@ export function App() {
               item={selectedItem}
               searchQuery={query}
               colorMode={settings.cardColorMode || 'app'}
+              language={settings.language}
               markdownPreviewEnabled={settings.markdownPreviewEnabled !== false}
               pinboards={pinboards}
               inStackIndex={selectedItem ? stackIds.indexOf(selectedItem.id) : -1}
@@ -3087,6 +3220,36 @@ export function App() {
             className="rounded-lg p-1 text-slate-400 hover:bg-slate-900/8 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
           >
             <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Pending Delete Confirmation Pill (Batch or Rapid-Delete Streak) */}
+      {pendingDeleteConfirm && (
+        <div className="animate-menu-pop fixed bottom-10 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-red-500/35 bg-white/96 px-3.5 py-2 text-xs shadow-2xl backdrop-blur-2xl dark:bg-zinc-900/96">
+          <Trash2 className="h-3.5 w-3.5 shrink-0 text-red-500" />
+          <span className="font-medium text-slate-800 dark:text-slate-100">
+            {pendingDeleteConfirm.reason === 'batch'
+              ? settings.language === 'en-US'
+                ? `Delete ${pendingDeleteConfirm.ids.length} selected items?`
+                : `确认删除已选的 ${pendingDeleteConfirm.ids.length} 条记录？`
+              : settings.language === 'en-US'
+                ? 'Rapid delete guard: delete this item?'
+                : '连续删除保护：确认删除此条记录？'}
+          </span>
+          <button
+            type="button"
+            onClick={() => void confirmPendingDelete()}
+            className="rounded-lg bg-red-500 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-red-600"
+          >
+            {settings.language === 'en-US' ? 'Delete' : '确认删除'}
+          </button>
+          <button
+            type="button"
+            onClick={cancelPendingDelete}
+            className="rounded-lg px-2 py-1 text-[11px] text-slate-500 transition-colors hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10"
+          >
+            {settings.language === 'en-US' ? 'Cancel' : '取消'}
           </button>
         </div>
       )}

@@ -151,7 +151,7 @@ export const CodePreview: React.FC<CodePreviewProps> = ({
         <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
           <FileCode2 className="h-3.5 w-3.5 text-blue-500" />
           <span className="font-mono font-semibold uppercase">{highlighted.language}</span>
-          <span>· {highlighted.lines.length} 行</span>
+          <span>{`· ${highlighted.lines.length} 行`}</span>
         </div>
         <button
           type="button"

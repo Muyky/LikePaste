@@ -22,8 +22,8 @@ export const TYPE_META: Record<
   files: { label: '文件', labelEn: 'Files', color: '#F59E0B', Icon: FolderOpen },
 };
 
-export function formatRelativeTime(timestampMs: number): string {
-  const en = isEnglishLanguage();
+export function formatRelativeTime(timestampMs: number, language?: string): string {
+  const en = language ? language.toLowerCase().startsWith('en') : isEnglishLanguage();
   const diffSec = Math.max(0, Math.floor((Date.now() - timestampMs) / 1000));
   if (diffSec < 60) return en ? 'Just now' : '刚刚';
   const diffMin = Math.floor(diffSec / 60);
@@ -63,9 +63,10 @@ export function parseFiles(item: ClipboardItem): string[] {
   return item.textContent.split('\n').filter(Boolean);
 }
 
-export function getItemDisplayTitle(item: ClipboardItem): string {
+export function getItemDisplayTitle(item: ClipboardItem, language?: string): string {
   if (item.alias) return item.alias;
   if (item.contentType === 'code' && item.previewTitle) return item.previewTitle;
   const meta = TYPE_META[item.contentType];
-  return isEnglishLanguage() ? meta.labelEn : meta.label;
+  const en = language ? language.toLowerCase().startsWith('en') : isEnglishLanguage();
+  return en ? meta.labelEn : meta.label;
 }

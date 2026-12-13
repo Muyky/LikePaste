@@ -1614,12 +1614,26 @@ export const SettingsWindow: React.FC = () => {
                           </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-500 dark:text-slate-400">
-                          {rule.matchApp && <span>来源含「{rule.matchApp}」</span>}
-                          {rule.matchKeyword && <span>内容含「{rule.matchKeyword}」</span>}
+                          {rule.matchApp && (
+                            <span>
+                              {draft.language === 'en-US'
+                                ? `App contains "${rule.matchApp}"`
+                                : `来源含「${rule.matchApp}」`}
+                            </span>
+                          )}
+                          {rule.matchKeyword && (
+                            <span>
+                              {draft.language === 'en-US'
+                                ? `Contains "${rule.matchKeyword}"`
+                                : `内容含「${rule.matchKeyword}」`}
+                            </span>
+                          )}
                           <span>→</span>
                           {targetBoard && (
                             <span className="rounded bg-blue-500/12 px-1.5 py-0.2 text-blue-600 dark:text-blue-400">
-                              归类至「{targetBoard.name}」
+                              {draft.language === 'en-US'
+                                ? `Assign to "${targetBoard.name}"`
+                                : `归类至「${targetBoard.name}」`}
                             </span>
                           )}
                           {rule.actionStripTracking && (
@@ -2019,8 +2033,9 @@ export const SettingsWindow: React.FC = () => {
                   <div className="shrink-0 rounded-xl bg-slate-900/5 px-2.5 py-1 text-right font-mono text-[10.5px] text-slate-500 dark:bg-white/8 dark:text-slate-300">
                     <div>DB: {(storageInfo.dbSizeBytes / 1024).toFixed(0)} KB</div>
                     <div>
-                      图片: {storageInfo.imageCount} 张 (
-                      {(storageInfo.imagesSizeBytes / (1024 * 1024)).toFixed(2)} MB)
+                      {draft.language === 'en-US'
+                        ? `Images: ${storageInfo.imageCount} (${(storageInfo.imagesSizeBytes / (1024 * 1024)).toFixed(2)} MB)`
+                        : `图片: ${storageInfo.imageCount} 张 (${(storageInfo.imagesSizeBytes / (1024 * 1024)).toFixed(2)} MB)`}
                     </div>
                   </div>
                 )}
@@ -2153,7 +2168,11 @@ export const SettingsWindow: React.FC = () => {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-100">
                   <Shield className="h-4 w-4 text-emerald-500" />
-                  <span>屏蔽指定程序 / 进程（{draft.ignoreApps.length}）</span>
+                  <span>
+                    {draft.language === 'en-US'
+                      ? `Ignored Apps / Processes (${draft.ignoreApps.length})`
+                      : `屏蔽指定程序 / 进程（${draft.ignoreApps.length}）`}
+                  </span>
                 </div>
                 <span className="text-[10.5px] text-slate-400">
                   支持右键任意卡片一键屏蔽来源程序

@@ -10,10 +10,20 @@ use crate::models::{
     NewClipboardPayload, Pinboard, StorageInfo, TypeStat,
 };
 
+struct DeletedItemSnapshot {
+    item: ClipboardItem,
+    html_content: Option<String>,
+    rtf_content: Option<String>,
+    raw_formats: Vec<(String, Vec<u8>)>,
+    ocr_layout_json: Option<String>,
+    image_bytes: Option<(String, Vec<u8>)>,
+}
+
 pub struct Database {
     conn: Mutex<Connection>,
     images_dir: PathBuf,
     settings_backup_path: PathBuf,
+    undo_stack: Mutex<Vec<Vec<DeletedItemSnapshot>>>,
 }
 
 fn parse_settings_resilient(raw: &str) -> Option<AppSettings> {
@@ -319,6 +329,7 @@ impl Database {
             conn: Mutex::new(conn),
             images_dir,
             settings_backup_path,
+            undo_stack: Mutex::new(Vec::new()),
         })
     }
 
@@ -846,9 +857,111 @@ impl Database {
         Ok((boards_added, items_added))
     }
 
+    fn snapshot_item_in_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        id: i64,
+    ) -> Option<DeletedItemSnapshot> {
+        let row = tx
+            .query_row(
+                "SELECT id, content_type, text_content, alias, ocr_text, preview_title, metadata_json,
+                        source_app, source_color, source_icon, char_count, content_hash,
+                        is_favorite, is_sensitive, has_rich_snapshot, expires_at, created_at, updated_at, sort_order,
+                        html_content, rtf_content
+                 FROM items WHERE id = ?1",
+                params![id],
+                |r| {
+                    Ok((
+                        ClipboardItem {
+                            id: r.get(0)?,
+                            content_type: ContentType::from_str(&r.get::<_, String>(1)?),
+                            text_content: r.get(2)?,
+                            alias: r.get(3)?,
+                            ocr_text: r.get(4)?,
+                            preview_title: r.get(5)?,
+                            metadata_json: r.get(6)?,
+                            source_app: r.get(7)?,
+                            source_color: r.get(8)?,
+                            source_icon: r.get(9)?,
+                            char_count: r.get::<_, i64>(10)? as usize,
+                            content_hash: r.get(11)?,
+                            is_favorite: r.get::<_, i64>(12).unwrap_or(0) != 0,
+                            is_sensitive: r.get::<_, i64>(13).unwrap_or(0) != 0,
+                            has_rich_snapshot: r.get::<_, i64>(14).unwrap_or(0) != 0,
+                            expires_at: r.get(15)?,
+                            created_at: r.get(16)?,
+                            updated_at: r.get(17)?,
+                            sort_order: r.get::<_, i64>(18).unwrap_or(0),
+                            pinboard_ids: vec![],
+                        },
+                        r.get::<_, Option<String>>(19)?,
+                        r.get::<_, Option<String>>(20)?,
+                    ))
+                },
+            )
+            .optional()
+            .ok()??;
+
+        let (mut item, html_content, rtf_content) = row;
+        if let Ok(mut stmt) = tx.prepare("SELECT pinboard_id FROM item_pinboards WHERE item_id = ?1") {
+            if let Ok(rows) = stmt.query_map(params![id], |r| r.get::<_, i64>(0)) {
+                item.pinboard_ids = rows.flatten().collect();
+            }
+        }
+
+        let mut raw_formats = Vec::new();
+        if let Ok(mut stmt) = tx.prepare("SELECT format_name, data FROM item_formats WHERE item_id = ?1") {
+            if let Ok(rows) = stmt.query_map(params![id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?))) {
+                raw_formats = rows.flatten().collect();
+            }
+        }
+
+        let ocr_layout_json: Option<String> = tx
+            .query_row(
+                "SELECT layout_json FROM item_ocr_layouts WHERE item_id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()
+            .unwrap_or(None);
+
+        let image_bytes = if item.content_type == ContentType::Image && self.is_managed_image_path(&item.text_content) {
+            std::fs::metadata(&item.text_content)
+                .ok()
+                .filter(|m| m.len() <= 20 * 1024 * 1024)
+                .and_then(|_| std::fs::read(&item.text_content).ok())
+                .map(|bytes| (item.text_content.clone(), bytes))
+        } else {
+            None
+        };
+
+        Some(DeletedItemSnapshot {
+            item,
+            html_content,
+            rtf_content,
+            raw_formats,
+            ocr_layout_json,
+            image_bytes,
+        })
+    }
+
+    fn push_undo_batch(&self, batch: Vec<DeletedItemSnapshot>) {
+        if batch.is_empty() {
+            return;
+        }
+        if let Ok(mut stack) = self.undo_stack.lock() {
+            stack.push(batch);
+            if stack.len() > 15 {
+                let overflow = stack.len() - 15;
+                stack.drain(0..overflow);
+            }
+        }
+    }
+
     pub fn delete_item(&self, id: i64) -> Result<Vec<i64>, String> {
         let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let snapshot = self.snapshot_item_in_tx(&tx, id);
         let img_path: Option<String> = tx
             .query_row(
                 "SELECT text_content FROM items WHERE id = ?1 AND content_type = 'image'",
@@ -881,6 +994,9 @@ impl Database {
 
         if let Some(p) = img_path {
             self.remove_managed_image(&p);
+        }
+        if let Some(snap) = snapshot {
+            self.push_undo_batch(vec![snap]);
         }
         Ok(deleted_card_ids)
     }
@@ -1401,8 +1517,12 @@ impl Database {
         let tx = conn.transaction().map_err(|e| e.to_string())?;
         let mut img_paths = Vec::new();
         let mut deleted_card_ids = Vec::new();
+        let mut snapshots = Vec::new();
         let mut deleted = 0usize;
         for id in ids {
+            if let Some(snap) = self.snapshot_item_in_tx(&tx, id) {
+                snapshots.push(snap);
+            }
             let img: Option<String> = tx
                 .query_row(
                     "SELECT text_content FROM items WHERE id = ?1 AND content_type = 'image'",
@@ -1439,7 +1559,105 @@ impl Database {
         for p in img_paths {
             self.remove_managed_image(&p);
         }
+        self.push_undo_batch(snapshots);
         Ok((deleted, deleted_card_ids))
+    }
+
+    pub fn undo_last_delete(&self) -> Result<Vec<ClipboardItem>, String> {
+        let batch = {
+            let mut stack = self.undo_stack.lock().map_err(|e| e.to_string())?;
+            stack.pop()
+        };
+        let Some(batch) = batch else {
+            return Ok(Vec::new());
+        };
+
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let mut restored = Vec::new();
+
+        for snap in batch {
+            if let Some((ref path, ref bytes)) = snap.image_bytes {
+                let p = Path::new(path);
+                if !p.exists() {
+                    if let Some(parent) = p.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    let _ = std::fs::write(p, bytes);
+                }
+            }
+
+            let mut item = snap.item;
+            let existing_id: Option<i64> = tx
+                .query_row(
+                    "SELECT id FROM items WHERE content_hash = ?1",
+                    params![item.content_hash],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+
+            let new_id = if let Some(eid) = existing_id {
+                eid
+            } else {
+                tx.execute(
+                    "INSERT INTO items (
+                        content_type, text_content, alias, ocr_text, preview_title, metadata_json,
+                        source_app, source_color, source_icon, char_count, content_hash,
+                        is_favorite, is_sensitive, has_rich_snapshot, expires_at,
+                        html_content, rtf_content, created_at, updated_at, sort_order
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
+                    params![
+                        item.content_type.as_str(),
+                        item.text_content,
+                        item.alias,
+                        item.ocr_text,
+                        item.preview_title,
+                        item.metadata_json,
+                        item.source_app,
+                        item.source_color,
+                        item.source_icon,
+                        item.char_count as i64,
+                        item.content_hash,
+                        if item.is_favorite { 1i64 } else { 0i64 },
+                        if item.is_sensitive { 1i64 } else { 0i64 },
+                        if item.has_rich_snapshot { 1i64 } else { 0i64 },
+                        item.expires_at,
+                        snap.html_content,
+                        snap.rtf_content,
+                        item.created_at,
+                        item.updated_at,
+                        item.sort_order,
+                    ],
+                )
+                .map_err(|e| e.to_string())?;
+                tx.last_insert_rowid()
+            };
+
+            item.id = new_id;
+            for &pid in &item.pinboard_ids {
+                let _ = tx.execute(
+                    "INSERT OR IGNORE INTO item_pinboards (item_id, pinboard_id) VALUES (?1, ?2)",
+                    params![new_id, pid],
+                );
+            }
+            for (fmt, data) in snap.raw_formats {
+                let _ = tx.execute(
+                    "INSERT OR REPLACE INTO item_formats (item_id, format_name, data) VALUES (?1, ?2, ?3)",
+                    params![new_id, fmt, data],
+                );
+            }
+            if let Some(layout_json) = snap.ocr_layout_json {
+                let _ = tx.execute(
+                    "INSERT OR REPLACE INTO item_ocr_layouts (item_id, layout_json, ocr_version, updated_at) VALUES (?1, ?2, ?3, ?4)",
+                    params![new_id, layout_json, crate::ocr::CURRENT_OCR_VERSION, item.updated_at],
+                );
+            }
+            restored.push(item);
+        }
+
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(restored)
     }
 
     pub fn assign_items_to_pinboard_batch(
@@ -3048,6 +3266,51 @@ mod tests {
         let from_db = db.get_settings();
         assert_eq!(from_db.language, "zh-CN");
         assert!(dir.join("settings.json").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_and_undo_restores_item_and_pinboard() {
+        let dir = std::env::temp_dir().join(format!(
+            "likepaste_undo_test_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let db = Database::open(&dir.join("test.db"), dir.join("images")).unwrap();
+        let item = db
+            .upsert_item(
+                NewClipboardPayload {
+                    content_type: ContentType::Text,
+                    text_content: "undoable clipboard item".to_string(),
+                    preview_title: None,
+                    metadata_json: None,
+                    source_app: "Notepad".to_string(),
+                    source_color: "#3B82F6".to_string(),
+                    source_icon: None,
+                    is_favorite: false,
+                    is_sensitive: false,
+                    expires_at: None,
+                    html_content: None,
+                    rtf_content: None,
+                },
+                100,
+            )
+            .unwrap();
+        let boards = db.list_pinboards().unwrap();
+        let pid = boards[0].id;
+        db.assign_item_to_pinboard(item.id, pid).unwrap();
+
+        db.delete_item(item.id).unwrap();
+        assert!(db.get_item_by_id(item.id).unwrap().is_none());
+
+        let restored = db.undo_last_delete().unwrap();
+        assert_eq!(restored.len(), 1);
+        assert_eq!(restored[0].text_content, "undoable clipboard item");
+        assert!(restored[0].pinboard_ids.contains(&pid));
+
+        let fetched = db.get_item_by_id(restored[0].id).unwrap().unwrap();
+        assert!(fetched.pinboard_ids.contains(&pid));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

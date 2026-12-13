@@ -1087,6 +1087,15 @@ fn delete_item(app: AppHandle, state: State<AppState>, id: i64) -> Result<(), St
 }
 
 #[tauri::command]
+fn undo_last_delete(app: AppHandle, state: State<AppState>) -> Result<Vec<ClipboardItem>, String> {
+    let restored = state.db.undo_last_delete()?;
+    if let Some(latest) = restored.last() {
+        let _ = app.emit("clipboard-updated", latest.clone());
+    }
+    Ok(restored)
+}
+
+#[tauri::command]
 async fn clear_unpinned(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let db = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || db.clear_unpinned())
@@ -2325,6 +2334,23 @@ async fn create_manual_item(
     Ok(item)
 }
 
+fn rects_overlap(
+    ax: i32,
+    ay: i32,
+    aw: i32,
+    ah: i32,
+    bx: i32,
+    by: i32,
+    bw: i32,
+    bh: i32,
+    margin: i32,
+) -> bool {
+    ax < bx + bw + margin
+        && ax + aw + margin > bx
+        && ay < by + bh + margin
+        && ay + ah + margin > by
+}
+
 fn open_pin_card_internal(
     app: &AppHandle,
     db: Arc<db::Database>,
@@ -2332,6 +2358,7 @@ fn open_pin_card_internal(
     start_as_capsule: bool,
     at_pos: Option<(i32, i32)>,
     floating_size: Option<(f64, f64)>,
+    anchor_y: Option<f64>,
 ) -> Result<models::PinnedCard, String> {
     let count = db.count_pinned_cards()?;
     if count >= MAX_PINNED_CARDS {
@@ -2447,16 +2474,13 @@ fn open_pin_card_internal(
             (raw_x, raw_y)
         }
     } else if let Some(ref work) = work_opt {
-        let anchor_center = if item.content_type == ContentType::Image {
+        let qa_rect = if item.content_type == ContentType::Image {
             app.get_webview_window("image_quick_access").and_then(|qa| {
                 if qa.is_visible().unwrap_or(false) {
                     let pos = qa.outer_position().ok()?;
                     let sz = qa.outer_size().ok()?;
                     if sz.width > 0 && sz.height > 0 {
-                        return Some((
-                            pos.x + (sz.width as i32) / 2,
-                            pos.y + (sz.height as i32) / 2,
-                        ));
+                        return Some((pos.x, pos.y, sz.width as i32, sz.height as i32));
                     }
                 }
                 None
@@ -2465,20 +2489,123 @@ fn open_pin_card_internal(
             None
         };
 
-        let (raw_x, raw_y) = if let Some((acx, acy)) = anchor_center {
-            (acx - pw / 2, acy - ph / 2)
+        let existing_pin_rects: Vec<(i32, i32, i32, i32)> = app
+            .webview_windows()
+            .into_iter()
+            .filter(|(label, w)| label.starts_with("pin_card_") && w.is_visible().unwrap_or(false))
+            .filter_map(|(_, w)| {
+                let p = w.outer_position().ok()?;
+                let s = w.outer_size().ok()?;
+                Some((p.x, p.y, s.width as i32, s.height as i32))
+            })
+            .collect();
+
+        let (min_x, max_x) = (work.x + 12, (work.x + work.width - pw - 12).max(work.x + 12));
+        let (min_y, max_y) = (work.y + 12, (work.y + work.height - ph - 12).max(work.y + 12));
+        let margin = (8.0 * scale).round() as i32;
+
+        if let Some((qax, qay, qaw, qah)) = qa_rect {
+            let pad = (16.0 * scale).round() as i32;
+            let qa_left = qax + pad;
+            let qa_right = (qax + qaw - pad).max(qa_left + 1);
+            let qa_top = qay + pad;
+            let qa_bottom = (qay + qah - pad).max(qa_top + 1);
+            let qa_vis_w = qa_right - qa_left;
+            let qa_vis_h = qa_bottom - qa_top;
+
+            let gap = (12.0 * scale).round() as i32;
+            let on_right_half = qa_left + qa_vis_w / 2 >= work.x + work.width / 2;
+            let (col0_x, dir_x) = if on_right_half {
+                (qa_left - pw - gap, -1)
+            } else {
+                (qa_right + gap, 1)
+            };
+
+            let on_bottom_half = qa_top + qa_vis_h / 2 >= work.y + work.height / 2;
+            let dir_y = if on_bottom_half { -1 } else { 1 };
+            let default_y = if on_bottom_half {
+                (qa_bottom - ph).clamp(min_y, max_y)
+            } else {
+                qa_top.clamp(min_y, max_y)
+            };
+            let base_y = anchor_y
+                .map(|ay| (qay + (ay * scale).round() as i32).clamp(min_y, max_y))
+                .unwrap_or(default_y);
+
+            let mut found: Option<(i32, i32)> = None;
+            for col in 0..4 {
+                let raw_cx = col0_x + col * dir_x * (pw + gap);
+                if col > 0 && (raw_cx < min_x || raw_cx > max_x) {
+                    continue;
+                }
+                let cx = raw_cx.clamp(min_x, max_x);
+                let mut cy = if col == 0 { base_y } else { default_y };
+
+                for _ in 0..8 {
+                    let hit_pin = existing_pin_rects
+                        .iter()
+                        .copied()
+                        .find(|&(ex, ey, ew, eh)| rects_overlap(cx, cy, pw, ph, ex, ey, ew, eh, margin));
+                    let hit_qa = rects_overlap(cx, cy, pw, ph, qa_left, qa_top, qa_vis_w, qa_vis_h, margin);
+
+                    if hit_pin.is_none() && !hit_qa {
+                        found = Some((cx, cy));
+                        break;
+                    }
+
+                    let next_y = if let Some((_, ey, _, eh)) = hit_pin {
+                        if dir_y < 0 {
+                            ey - ph - gap
+                        } else {
+                            ey + eh + gap
+                        }
+                    } else if dir_y < 0 {
+                        cy - (ph + gap)
+                    } else {
+                        cy + (ph + gap)
+                    };
+
+                    if next_y < min_y || next_y > max_y || next_y == cy {
+                        break;
+                    }
+                    cy = next_y;
+                }
+                if found.is_some() {
+                    break;
+                }
+            }
+
+            if let Some((fx, fy)) = found {
+                (fx, fy)
+            } else {
+                let cascade = ((count as i32) % 5) * (24.0 * scale).round() as i32;
+                (
+                    (col0_x.clamp(min_x, max_x) + dir_x * cascade).clamp(min_x, max_x),
+                    (base_y + dir_y * cascade).clamp(min_y, max_y),
+                )
+            }
         } else {
-            let offset =
-                ((count as i32) % 6) * (26.0 * scale).round() as i32;
-            (
-                work.x + (work.width - pw) / 2 + offset,
-                work.y + (work.height - ph) / 2 + offset,
-            )
-        };
-        (
-            raw_x.clamp(work.x + 12, (work.x + work.width - pw - 12).max(work.x + 12)),
-            raw_y.clamp(work.y + 12, (work.y + work.height - ph - 12).max(work.y + 12)),
-        )
+            let offset = ((count as i32) % 6) * (26.0 * scale).round() as i32;
+            let mut cand_x = (work.x + (work.width - pw) / 2 + offset).clamp(min_x, max_x);
+            let mut cand_y = (work.y + (work.height - ph) / 2 + offset).clamp(min_y, max_y);
+            let step = (30.0 * scale).round() as i32;
+            for _ in 0..8 {
+                let collides = existing_pin_rects
+                    .iter()
+                    .any(|&(ex, ey, ew, eh)| rects_overlap(cand_x, cand_y, pw, ph, ex, ey, ew, eh, margin));
+                if !collides {
+                    break;
+                }
+                let next_x = (cand_x + step).clamp(min_x, max_x);
+                let next_y = (cand_y - step).clamp(min_y, max_y);
+                if next_x == cand_x && next_y == cand_y {
+                    break;
+                }
+                cand_x = next_x;
+                cand_y = next_y;
+            }
+            (cand_x, cand_y)
+        }
     } else {
         (120, 120)
     };
@@ -2513,7 +2640,7 @@ async fn open_pin_card(
     at_y: Option<i32>,
 ) -> Result<models::PinnedCard, String> {
     let at_pos = at_x.zip(at_y);
-    open_pin_card_internal(&app, state.db.clone(), item_id, start_collapsed.unwrap_or(false), at_pos, None)
+    open_pin_card_internal(&app, state.db.clone(), item_id, start_collapsed.unwrap_or(false), at_pos, None, None)
 }
 
 #[tauri::command]
@@ -2524,6 +2651,7 @@ async fn open_pin_image_window(
     start_collapsed: Option<bool>,
     floating_w: Option<f64>,
     floating_h: Option<f64>,
+    anchor_y: Option<f64>,
 ) -> Result<(), String> {
     let floating_size = floating_w.zip(floating_h);
     let _ = open_pin_card_internal(
@@ -2533,6 +2661,7 @@ async fn open_pin_image_window(
         start_collapsed.unwrap_or(false),
         None,
         floating_size,
+        anchor_y,
     )?;
     Ok(())
 }
@@ -2647,7 +2776,7 @@ fn start_ctrl_pin_drag(app: AppHandle, state: State<AppState>, item_id: i64) -> 
                     let _ = app_bg.emit("ctrl-pin-drag-ended", serde_json::json!({ "status": "cancelled" }));
                     break;
                 }
-                match open_pin_card_internal(&app_bg, db_bg.clone(), item_id, false, Some((cx, cy)), None) {
+                match open_pin_card_internal(&app_bg, db_bg.clone(), item_id, false, Some((cx, cy)), None, None) {
                     Ok(card) => {
                         let _ = app_bg.emit("ctrl-pin-drag-ended", serde_json::json!({ "status": "pinned", "cardId": card.id }));
                     }
@@ -4651,6 +4780,7 @@ pub fn run() {
             reveal_in_explorer,
             test_copy_toast,
             delete_item,
+            undo_last_delete,
             clear_unpinned,
             list_pinboards,
             create_pinboard,

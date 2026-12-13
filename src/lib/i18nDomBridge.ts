@@ -641,9 +641,243 @@ const ZH_TO_EN_EXACT: Record<string, string> = {
   '已复制成品图到剪贴板并入库！': 'Image copied & saved to history!',
   '已保存到桌面并定位文件！': 'Saved to Desktop!',
   '已打开 ✓': 'Opened ✓',
+  '全部贴图': 'Pin All',
+  '全部关闭': 'Clear',
+  '已在鼠标落点生成桌面贴图卡片': 'Pinned card at cursor',
+
+  // Card, List, QuickLook, Studio, Pin, Stack, Scratchpad & Settings tooltips/labels
+  '剪贴板历史列表': 'Clipboard history list',
+  '剪贴板历史卡片流': 'Clipboard history card flow',
+  '拖动卡片可交换位置/归类看板 · Ctrl+拖出生成桌面贴图 · Alt+拖或拖右下角抓手导出文件':
+    'Drag to reorder or assign pinboard · Ctrl+drag to pin on desktop · Alt+drag or corner handle to export file',
+  '按住拖出图片文件到微信、桌面或 Word（普通拖动卡片用于交换位置）':
+    'Drag handle to export image file to apps/Desktop (normal drag reorders cards)',
+  '已保留 Office/富文本原始二进制格式快照（回车原样粘贴 · Shift+Enter 纯文本）':
+    'Rich/Office binary snapshot preserved (Enter to paste formatted · Shift+Enter for plain text)',
+  '加入/移出连续粘贴队列': 'Add / remove from Paste Stack',
+  'QuickLook 预览 (Space)': 'QuickLook preview (Space)',
+  '独立大窗预览 (Space)': 'QuickLook preview (Space)',
+  '移出连续粘贴队列 (Q)': 'Remove from Paste Stack (Q)',
+  '加入连续粘贴队列 (Q)': 'Add to Paste Stack (Q)',
+  '编辑图片（标注、打码、背景）': 'Edit image (annotate, redact, background)',
+  '本地离线 OCR 提取图片文字': 'Offline OCR text extraction',
+  '查找相似图片 (64-bit dHash)': 'Find visually similar images (64-bit dHash)',
+  '编辑别名与内容': 'Edit title & content',
+  '一键智能识别并打码手机号/邮箱/链接/密钥': 'Auto-detect & redact phone numbers, emails, URLs & keys',
+  '覆盖原图记录并实时同步所有桌面贴图，完成后自动关闭编辑窗口 (Ctrl+S)':
+    'Overwrite original image & sync all desktop pins, then close (Ctrl+S)',
+  '保留原图，另存新记录并复制成品到剪贴板': 'Keep original, save as new item & copy result',
+  '单独保存为本地 PNG 文件': 'Save as local PNG file',
+  '取消完成': 'Mark incomplete',
+  '标记为已完成': 'Mark complete',
+  '开启后，每次 Ctrl+C 新复制的内容将自动追加到队尾':
+    'When enabled, every Ctrl+C copy is automatically appended to the stack',
+  '开启后，每次 Ctrl+C 复制的新内容将自动追加到队尾':
+    'When enabled, every Ctrl+C copy is automatically appended to the stack',
+  '立即粘贴此条并移出队列': 'Paste now & pop from stack',
+  '将队列中所有文本类条目按顺序换行拼接，一次性粘贴并清空队列':
+    'Join all text items in order, paste once & clear stack',
+  '立即粘贴此条': 'Paste this item now',
+  '按住 Ctrl 预览并拖拽到其他应用 · 滚轮调大小 · 双击展开':
+    'Hold Ctrl to preview & drag out · Scroll to resize · Double-click to expand',
+  '贴边隐藏（自动就近贴靠左/右边缘）': 'Dock to nearest left/right screen edge',
+  '贴边隐藏（一键就近贴靠左/右边缘）': 'Dock to nearest left/right screen edge',
+  '胶囊预览': 'Capsule preview',
+  '切换便签底色': 'Change note color',
+  '更多操作（胶囊 / 置顶 / Markdown / 贴边）':
+    'More actions (Capsule / Always on top / Markdown / Edge strip)',
+  '打开所在文件夹': 'Open containing folder',
+  '开启后，每次 Ctrl+C 复制的内容将自动带来源标注追加进本收集箱':
+    'When enabled, every Ctrl+C copy is appended here with source & timestamp',
+  '搜索设置项...': 'Search settings...',
+  '切换回所见即所得': 'Switch back to WYSIWYG',
+  '切换为 Markdown 源码': 'Switch to Markdown source',
+  '使用 Markdown 所见即所得视图': 'Use Markdown WYSIWYG view',
+  '输入内容，支持 Markdown 实时所见即所得排版...': 'Type here — live Markdown WYSIWYG supported...',
+  '在这里随手记录，或开启右上角「自动摘录」——\n查资料/读论文时每次 Ctrl+C 都会自动带来源时间戳追加到这里，最后一键导出为 Markdown 笔记！':
+    'Jot notes here or enable Auto-Capture above —\nevery Ctrl+C appends with source & timestamp, ready to export as Markdown!',
+  '拖出主窗口到桌面空白处松手生成浮空卡片 · Esc 取消':
+    'Drop outside main panel to pin as desktop card · Esc to cancel',
+  '底部/顶部横向流 · 侧边抽屉 · 居中双栏 · 鼠标浮窗':
+    'Bottom/Top Bar · Side Drawer · Center Spotlight · Cursor Popover',
+  '点击右上角布局按钮或按 Ctrl+L 切换 4 种排列模式，点击图钉按钮开启常驻钉住！':
+    'Click top-right layout button or press Ctrl+L to switch layouts; click pin to keep open!',
+  '快速选中标注': 'Quick Select',
+  '覆盖原图 (Ctrl+S)': 'Overwrite (Ctrl+S)',
+  '另存并复制': 'Save Copy',
+  '保存为 PNG 文件': 'Save PNG',
+  '随时按': 'Press',
+  '呼出面板，选中卡片按': 'anytime to open, then press',
+  '立即粘贴回原窗口。': 'to paste back immediately.',
+  '按': 'Press',
+  '拖拽卡片至此、选中按': 'Drag cards here, press',
+  '，或开启上方「自动收集」连续': ', or enable Auto-Collect above to continuously',
+  '开启右上角「自动收集」后，连续按': 'With Auto-Collect on, pressing',
+  '复制的内容将自动入队；也可在主面板按': 'auto-queues copies; or press',
+  '或拖拽卡片加入。': 'or drag cards in from the main panel.',
+  '按住 Ctrl 拖出到目标应用粘贴': 'Hold Ctrl & drag out to paste into apps',
+  '呼出快捷键': 'Global Hotkey',
+  '最大保留条数': 'Max History Items',
+  '贴为桌面卡片时的默认图片大小': 'Default Image Pin Size',
+  '原图缩放比例': 'Original Image Scale',
+  '独立配置文件（覆盖更新不会重置）': 'Standalone config file (preserved across updates)',
+  '定位文件': 'Locate File',
+  '• 图片卡片可直接从主面板拖拽到微信、Word、PowerPoint 或浏览器中发送。':
+    '• Drag image cards directly from the main panel into WeChat, Word, PowerPoint, or browsers.',
+  '• 预览窗口中双击文本或代码即可进入实时编辑，按 Esc 自动保存并退回只读模式。':
+    '• Double-click text or code in QuickLook to edit live; press Esc to auto-save and exit.',
+  '• 将桌面胶囊拖近屏幕左/右边缘即可自动吸附为极简边条，悬停滑出查看。':
+    '• Drag a desktop capsule near the left or right screen edge to dock it as an auto-peeking strip.',
+  '自适应屏幕': 'Fit to Screen',
+  '固定比例缩放': 'Fixed Scale',
+  '与悬浮窗一致': 'Match Floating Card',
+  '桌面胶囊默认横向宽度': 'Default Desktop Capsule Width',
+  '远程桌面': 'Remote Desktop',
+  '微信': 'WeChat',
+  '飞书': 'Feishu / Lark',
+  '呼出 / 隐藏剪贴板主面板（支持 6 种布局与跨屏自适应）':
+    'Show / hide main clipboard panel (6 layouts, multi-monitor aware)',
+  '打开一页式快捷键与手势速查卡': 'Open one-page shortcuts & gestures cheatsheet',
+  '主面板内一键直达搜索框；预览窗口内页内查找':
+    'Focus search box in main panel; find in page inside QuickLook',
+  '打开独立「新建卡片」窗口（Markdown / 待办 / 代码 / 链接）':
+    'Open standalone New Card window (Markdown / Todo / Code / Link)',
+  '快速预览选中卡片（缩放看图、词级 Live Text 选字、代码高亮）':
+    'QuickLook selected card (zoom images, word-level Live Text, code highlight)',
+  '顺序粘贴（粘贴栈下一条，批量填表神器）':
+    'Paste next item from Paste Stack (ideal for filling forms)',
+  '为当前选中卡片设置自定义标题（可直接搜索）':
+    'Set custom searchable title for selected card',
+
+  // Smart Action Pill (Rust smart_detect.rs)
+  '文献 DOI': 'Academic DOI',
+  '识别到学术文献 DOI，可直达原文或检索': 'Academic DOI detected — open paper or search',
+  '打开 doi.org': 'Open doi.org',
+  'Scholar 检索': 'Google Scholar',
+  'arXiv 论文': 'arXiv Paper',
+  '识别到 arXiv 预印本编号': 'arXiv preprint ID detected',
+  '打开摘要页': 'Open Abstract',
+  '直达 PDF': 'Open PDF',
+  'PubMed 文献': 'PubMed Article',
+  '识别到 PubMed 文献编号': 'PubMed ID detected',
+  '在 PubMed 打开': 'Open in PubMed',
+  '浏览器打开': 'Open in Browser',
+  '净化链接复制': 'Copy Clean URL',
+  '仅复制链接': 'Copy Link',
+  '电子邮箱': 'Email Address',
+  '识别到邮箱地址': 'Email address detected',
+  '发送邮件': 'Send Email',
+  '仅复制邮箱': 'Copy Email',
+  'Unix 时间戳': 'Unix Timestamp',
+  '复制可读时间': 'Copy Readable Time',
+  '颜色色值': 'Color Value',
+  'JSON 数据': 'JSON Data',
+  '格式化复制': 'Copy Formatted',
+  '压缩单行': 'Minify',
+  'URL 编码': 'URL Encoded',
+  '已自动预览 URL 解码明文': 'Auto-decoded URL text preview',
+  '复制解码文本': 'Copy Decoded',
+  '资源管理器定位': 'Reveal in Explorer',
+  '直接打开': 'Open Directly',
+  '算式计算': 'Calculator',
+  '复制结果': 'Copy Result',
+  'PDF 断行修复': 'Fix PDF Line Breaks',
+  '检测到多行硬换行文本': 'Multi-line hard-wrapped text detected',
+  '合并断行并复制': 'Merge & Copy',
+
+  // Remaining App / ContextMenu / CopyToast / Pin / QuickLook / Settings / UserGuide strings
+  '暂无剪贴板记录': 'No clipboard history yet',
+  '确认删除': 'Confirm Delete',
+  '更多': 'More',
+  '卡片切换为源码显示': 'Switch card to raw source',
+  '卡片切换为 Markdown 显示': 'Switch card to Markdown view',
+  '取消敏感脱敏保护': 'Disable sensitive masking',
+  '标记敏感脱敏 (自毁)': 'Mark as sensitive (auto-destruct)',
+  '再次点击确认删除': 'Click again to delete',
+  '拖出窗口松手贴图 · Esc 取消': 'Drag outside & release to pin · Esc to cancel',
+  '松手贴为桌面卡片': 'Release to pin as desktop card',
+  '未检测到手机号、邮箱、链接或密钥': 'No phone numbers, emails, URLs, or keys detected',
+  '敏感信息识别失败': 'Sensitive info detection failed',
+  '正在覆盖原图并同步贴图...': 'Overwriting original & syncing pins...',
+  '正在另存并写入剪贴板...': 'Saving copy & copying to clipboard...',
+  '已覆盖原图并同步更新桌面贴图！': 'Overwrote original & synced desktop pins!',
+  '已另存为新记录并复制到剪贴板！': 'Saved as new item & copied to clipboard!',
+  '已保存图片！': 'Image saved!',
+  '已贴边，拖离即可取消': 'Docked to edge — drag away to undock',
+  '已同步最新图片': 'Synced latest image',
+  '保存失败': 'Save failed',
+  '拖入目标文本框即可粘贴': 'Drop into target text box to paste',
+  '拖入目标窗口即可发送': 'Drop into target window to send',
+  '所见即所得': 'WYSIWYG',
+  '源码': 'Source',
+  '需包含 Ctrl / Alt / Shift': 'Must include Ctrl / Alt / Shift',
+  '输入内容，支持 Markdown 实时排版...': 'Type here — live Markdown formatting supported...',
+  '已切换为简体中文': 'Switched to Simplified Chinese',
+  '文本 Markdown 所见即所得预览与编辑': 'Markdown WYSIWYG Preview & Editing',
+  '开启后，预览与桌面卡片直接按 Markdown 排版并支持所见即所得实时编辑；关闭后保持纯文本':
+    'Render and live-edit Markdown in QuickLook and desktop cards; turn off for plain text',
+  '已关闭 Markdown 所见即所得预览': 'Markdown WYSIWYG preview OFF',
+  '已开启 Markdown 所见即所得预览': 'Markdown WYSIWYG preview ON',
+  '选择主列表卡片默认显示渲染后的 Markdown 还是原始纯文本源码':
+    'Choose whether main shelf cards render Markdown or show raw plain text by default',
+  '快捷键已保存并立即生效': 'Shortcut saved and active',
+  '最大历史条数已保存': 'Max history count saved',
+  '再次点击确认清空': 'Click again to clear all',
+  '已重置首次引导，呼出主面板即可查看': 'Onboarding reset — open main panel to view',
+  'Enter / 双击': 'Enter / Double-click',
+  '预览级 Live Text & 离线双语 OCR': 'QuickLook Live Text & Offline Bilingual OCR',
+  '空格预览图片时，可滚轮锚点缩放（最高 800%）、双击切换 100% 实际像素，并在图片任意空白处起手划选词级文字。':
+    'Press Space to zoom images up to 800%, double-click for 100% actual size, and drag anywhere to select words.',
+  '内置 Windows 离线 OCR 支持中英双语智能复验；右侧「文字提取」抽屉可自由拖宽，切换「还原图片排版」或「智能合并断行」。':
+    'Built-in Windows offline OCR supports bilingual CN/EN verification; resize the Text Extract drawer to switch Keep Layout or Smart Merge.',
+  '后台自动为非敏感截图建立文字索引，搜索框直接搜到图内文字。':
+    'Automatically indexes non-sensitive screenshots in the background so you can search text inside images.',
+  '全类型桌面便签、胶囊与屏幕边条': 'Desktop Sticky Notes, Capsules & Edge Strips',
+  '任意卡片（图片 / Markdown / 文本 / 代码 / 链接 / 颜色 / 文件）均可右键一键「钉到桌面」或「转为胶囊」，重启自动恢复。':
+    'Right-click any card (image, Markdown, text, code, link, color, or file) to Pin to Desktop or convert to Capsule; auto-restores on restart.',
+  '胶囊拖近屏幕左/右边缘自动吸附为 18px 极简边条，悬停滑出 peek、离开自动收起；看视频或全屏游戏时自动隐藏不遮挡。':
+    'Drag a capsule near the left/right screen edge to dock as a slim auto-peeking strip; hides automatically during fullscreen videos or games.',
+  '贴图默认纯净拖动，右键可按需开启「选字模式」；便签支持 6 种低饱和底色、四角拖拽改大小及 Ctrl+± 调字号。':
+    'Pinned images drag cleanly by default with on-demand Live Text via right-click; notes support 6 palettes, corner resize, and Ctrl+± font zoom.',
+  '智能动作浮窗、新建卡片 & 临时收集箱': 'Smart Action Pill, New Card & Scratchpad',
+  '复制链接、DOI / arXiv / PMID、邮箱、时间戳、JSON、色值、路径或算式时自动弹出低打扰智能动作胶囊。':
+    'Copying URLs, DOIs, arXiv/PMID, emails, timestamps, JSON, colors, paths, or math automatically pops up a lightweight action pill.',
+  '支持独立窗口主动新建 Markdown（含任务清单与 LaTeX 公式）、代码、链接卡片，并可直接钉到桌面。':
+    'Create standalone Markdown (with checklists & LaTeX), code, or link cards and pin them straight to your desktop.',
+  '多选合并、纯文本转换 & Office 无损快照': 'Multi-Select Merge, Text Transforms & Office Snapshots',
+  'Ctrl 多选卡片支持自定义分隔符一键合并粘贴；右键内置 10 种高频纯文本转换及 LaTeX → Word MathML、TSV → Markdown 转换。':
+    'Ctrl-select multiple cards to merge & paste with custom separators; right-click for 10 text transforms, LaTeX → Word MathML, and TSV → Markdown.',
+  '开启「Office 原始格式快照」后，Word / Excel / PPT 连续复制也能无损回放表格、公式与排版。':
+    'Enable Office Raw Format Snapshot to preserve native Word/Excel/PPT tables, equations, and formatting.',
+  '6 种灵动布局 & 可折叠图标分类': '6 Fluid Layouts & Collapsible Type Filters',
+  '支持底部/顶部横栏、左/右侧边栏、居中 Spotlight、鼠标就近浮窗；横向卡片支持 Ctrl+滚轮调宽及一键锁定。':
+    'Switch between Bottom/Top Bar, Left/Right Drawer, Center Spotlight, and Cursor Popover; resize horizontal cards with Ctrl+Wheel and lock width.',
+  '顶栏分类支持纯图标折叠，图片快捷浮窗支持自定义静默保存目录（不弹文件夹）。':
+    'Collapse type filters into compact icons and set a custom silent save folder for the Image Quick Access overlay.',
+  '本地隐私、脱敏与一键全量备份': 'Local Privacy, Sensitive Masking & Full Backup',
+  '100% 本地离线 SQLite 存储，零云端上传；覆盖升级安装不丢失任何设置与数据。':
+    '100% local offline SQLite storage with zero cloud upload; upgrade installations preserve all settings and history.',
+  '支持进程屏蔽、敏感内容脱敏自毁，以及一键导出含历史/看板/图片/设置的完整 JSON 备份。':
+    'Supports app ignore lists, auto-destructing sensitive masks, and one-click full JSON backup of history, pinboards, images, and settings.',
+  '仅手动点击时联网检查 GitHub Releases，日常运行 100% 离线':
+    'Only checks GitHub Releases when clicked manually — 100% offline otherwise',
+  '检查中...': 'Checking...',
+  '检查更新': 'Check for Updates',
+  'GitHub 仓库暂未发布公开 Release，请稍后再试': 'No public GitHub Release published yet. Please try again later.',
+  '开启时显示底部快捷键与引导文字；熟悉后关闭可切换为极简图标模式（鼠标悬停时再提示）':
+    'Shows bottom shortcut hints when on; turn off for a minimal icon-only footer (tooltips on hover)',
+  'LikePaste 是一款轻量、本地优先的 Windows 效率剪贴板与桌面便签工具。所有历史、图片与 OCR 识别均在本地完成，零外部依赖，开箱即用。':
+    'LikePaste is a lightweight, local-first Windows clipboard manager and desktop cards workspace. History, images, and offline OCR all stay 100% local.',
+  '选择/拖动标注': 'Select / drag annotation',
+  '删除选中': 'Delete selected',
+  '已删除记录（Ctrl+Z 可撤回）': 'Item deleted (Ctrl+Z to undo)',
+  '已撤回删除': 'Restored deleted item',
+  '连续删除保护：确认删除此条记录？': 'Rapid delete guard: delete this item?',
 };
 
-const ZH_TO_EN_PATTERNS: Array<[RegExp, string]> = [
+type PatternReplacement = string | ((match: string, ...groups: string[]) => string);
+
+const ZH_TO_EN_PATTERNS: Array<[RegExp, PatternReplacement]> = [
   [/^(\d+)\s*分钟前$/, '$1m ago'],
   [/^(\d+)\s*小时前$/, '$1h ago'],
   [/^(\d+)\s*天前$/, '$1d ago'],
@@ -661,27 +895,104 @@ const ZH_TO_EN_PATTERNS: Array<[RegExp, string]> = [
   [/^卡片宽度\s*(\d+)px$/, 'Card width $1px'],
   [/^透明度\s*(\d+)%$/, 'Opacity $1%'],
   [/^已选\s*(\d+)\s*项$/, '$1 selected'],
-  [/^已切换至「(.+)」布局$/, 'Switched to $1'],
-  [/^图片浮窗位置：(.+)$/, 'Image overlay: $1'],
+  [/^布局已切换：(.+)$/, (_m, g1) => `Layout: ${translateTextToEnglish(g1)}`],
+  [/^已切换至「(.+)」布局$/, (_m, g1) => `Switched to ${translateTextToEnglish(g1)}`],
+  [/^面板高度已调整为\s*(\d+)\s*px$/, 'Panel height: $1 px'],
+  [/^侧边抽屉宽度已调整为\s*(\d+)\s*px$/, 'Drawer width: $1 px'],
+  [/^就近浮窗尺寸已调整为\s*(\d+)\s*×\s*(\d+)$/, 'Popover size: $1 × $2'],
+  [/^图片浮窗位置：(.+)$/, (_m, g1) => `Image overlay: ${translateTextToEnglish(g1)}`],
   [/^图片浮窗停留\s*([\d.]+)\s*秒$/, 'Image overlay: $1s'],
-  [/^智能动作浮窗位置：(.+)$/, 'Smart pill: $1'],
+  [/^智能动作浮窗位置：(.+)$/, (_m, g1) => `Smart pill: ${translateTextToEnglish(g1)}`],
   [/^智能动作停留\s*([\d.]+)\s*秒$/, 'Smart pill: $1s'],
   [/^敏感内容已脱敏\s*·\s*(\d+)s$/, 'Masked · $1s'],
   [/^敏感内容已脱敏$/, 'Sensitive Masked'],
   [/^已保存至桌面：(.+)$/, 'Saved: $1'],
+  [/^已将\s*(\d+)\s*项批量加入连续粘贴队列$/, 'Added $1 items to Paste Stack'],
+  [/^已合并粘贴\s*(\d+)\s*条队列内容$/, 'Merged & pasted $1 stack items'],
+  [/^已合并粘贴\s*(\d+)\s*[条项]内容$/, 'Merged & pasted $1 items'],
   [/^已合并粘贴\s*(\d+)\s*条.*$/, 'Merged & pasted $1 items'],
+  [/^已合并复制\s*(\d+)\s*[条项]内容$/, 'Merged & copied $1 items'],
   [/^已合并复制\s*(\d+)\s*条.*$/, 'Merged & copied $1 items'],
+  [/^已将\s*(\d+)\s*项归类到「(.+)」$/, 'Assigned $1 items to "$2"'],
+  [/^已归类到「(.+)」$/, 'Added to "$1"'],
+  [/^已创建看板「(.+)」$/, 'Created pinboard "$1"'],
+  [/^已更新看板「(.+)」$/, 'Updated pinboard "$1"'],
+  [/^已删除看板「(.+)」$/, 'Deleted pinboard "$1"'],
+  [/^已拖入连续粘贴队列\s*\(#(\d+)\)$/, 'Added to Paste Stack (#$1)'],
+  [/^已加入连续粘贴队列\s*\(#(\d+)\)$/, 'Added to Paste Stack (#$1)'],
+  [/^已将\s*(\d+)\s*项摘录到临时收集箱$/, 'Sent $1 items to Scratchpad'],
+  [/^已开启敏感脱敏保护（(\d+)s 后自动销毁）$/, 'Sensitive mask ON ($1s TTL)'],
+  [/^已粘贴，剩余\s*(\d+)\s*条$/, 'Pasted ($1 left in stack)'],
+  [/^已批量删除\s*(\d+)\s*条记录$/, 'Deleted $1 items'],
   [/^已删除\s*(\d+)\s*条.*$/, 'Deleted $1 items'],
   [/^已清理\s*(\d+)\s*条.*$/, 'Cleaned $1 items'],
-  [/^当前分类：(.+)（点击展开全部分类图标）$/, 'Filter: $1 (click to expand)'],
+  [/^保存失败：(.+)$/, 'Save failed: $1'],
+  [/^删除失败：(.+)$/, 'Delete failed: $1'],
+  [/^「(.+)」已在屏蔽列表中$/, '"$1" is already ignored'],
+  [/^已屏蔽来自「(.+)」的复制$/, 'Ignored copies from "$1"'],
+  [/^当前分类：(.+)（点击展开全部分类图标）$/, (_m, g1) => `Filter: ${translateTextToEnglish(g1)} (click to expand)`],
+  [/^切换显示与排列模式\s*·\s*当前：(.+)\s*\(Ctrl\+L\)$/, (_m, g1) => `Layout mode · Current: ${translateTextToEnglish(g1)} (Ctrl+L)`],
+  [/^(.+)\s+等\s*(\d+)\s*个文件$/, '$1 ($2 files)'],
+  [/^图片\s*·\s*(.+)$/, 'Image · $1'],
   [/^自定义标题：(.+)（点击修改）$/, 'Title: $1 (click to edit)'],
   [/^修改卡片标题：(.+)\s*\(F2\)$/, 'Edit title: $1 (F2)'],
   [/^点击复制\s*(.+)$/, 'Click to copy $1'],
   [/^视觉相似图片（共\s*(\d+)\s*张\s*·\s*源自\s*(.+)）$/, 'Visually similar ($1 images · from $2)'],
   [/^OCR 识别完成（(\d+)\s*字），可直接搜索或粘贴$/, 'OCR done ($1 chars), now searchable'],
   [/^桌面最多同时钉住\s*(\d+)\s*张卡片.*$/, 'Max $1 desktop cards reached. Please close some first.'],
+  [/^(\d+)\s*张图片$/, '$1 images'],
   [/^(\d+)\s*条$/, '$1 items'],
   [/^共\s*(\d+)\s*条$/, '$1 items'],
+  [/^打开独立连续粘贴队列窗口\s*\((\d+)\s*条\)\s*·\s*也可拖拽卡片至此入队$/, 'Open Paste Stack window ($1 items) · Drag cards here to queue'],
+  [/^立即粘贴队列第\s*1\s*条\s*\((.+)\)$/, 'Paste next stack item ($1)'],
+  [/^已识别文字：(.+)$/, 'OCR text: $1'],
+  [/^(.+)\s*·\s*拖离取消贴边\s*·\s*双击展开$/, '$1 · Drag away to undock · Double-click to expand'],
+  [/^移除\s+(.+)$/, 'Remove $1'],
+  [/^原始值:\s*(.+)$/, 'Raw value: $1'],
+  [/^转换格式:\s*(.+)$/, 'Converted: $1'],
+  [/^复制\s+(.+)$/, 'Copy $1'],
+  [/^共\s*(\d+)\s*字符$/, '$1 chars'],
+  [/^共\s*(\d+)\s*行，可一键合并为连贯段落$/, '$1 lines — merge into one clean paragraph'],
+  [/^队列\s*\((\d+)\)$/, 'Stack ($1)'],
+  [/^已加载\s*(\d+)\s*条\s*·\s*DOM 仅渲染\s*(\d+)\s*张$/, 'Loaded $1 · Rendered $2'],
+  [/^已自动打码\s*(\d+)\s*处敏感信息（可撤销或点选删除）$/, 'Auto-redacted $1 sensitive areas (undo or click to remove)'],
+  [/^导出失败：(.+)$/, 'Export failed: $1'],
+  [/^图片\s+(.+)$/, 'Image $1'],
+  [/^(.+)\.\.\.（已截取前\s*(\d+)\s*字符）$/, '$1... (truncated to first $2 chars)'],
+  [/^(.+)\s+已在屏蔽列表中$/, '$1 is already ignored'],
+  [/^已屏蔽\s+(.+)$/, 'Ignored $1'],
+  [/^已取消屏蔽\s+(.+)$/, 'Unignored $1'],
+  [/^已切换为「(.+)」$/, (_m, g1) => `Switched to ${translateTextToEnglish(g1)}`],
+  [/^浮窗位置：(.+)$/, (_m, g1) => `Overlay position: ${translateTextToEnglish(g1)}`],
+  [/^提示位置：(.+)$/, (_m, g1) => `Toast position: ${translateTextToEnglish(g1)}`],
+  [/^贴图默认大小：(.+)$/, (_m, g1) => `Default pin size: ${translateTextToEnglish(g1)}`],
+  [/^贴图固定比例\s*(\d+)%$/, 'Fixed pin scale $1%'],
+  [/^卡片正文已设为(.+)$/, (_m, g1) => `Card body set to ${translateTextToEnglish(g1)}`],
+  [/^已切换至「(.+)」$/, (_m, g1) => `Switched to ${translateTextToEnglish(g1)}`],
+  [/^已启用规则「(.+)」$/, 'Enabled rule "$1"'],
+  [/^已停用规则「(.+)」$/, 'Disabled rule "$1"'],
+  [/^已添加规则「(.+)」$/, 'Added rule "$1"'],
+  [/^敏感自毁时间：(.+)$/, (_m, g1) => `Sensitive TTL: ${translateTextToEnglish(g1)}`],
+  [/^已设为自动清理\s*(\d+)\s*天前未收藏历史$/, 'Auto-clean unstarred history older than $1 days'],
+  [/^已按策略清理\s*(\d+)\s*条过期历史记录$/, 'Cleaned $1 expired history items'],
+  [/^已导出到桌面（(\d+)\s*条历史、(\d+)\s*个看板、(\d+)\s*张图片，(.+)）$/, 'Exported to Desktop ($1 items, $2 pinboards, $3 images, $4)'],
+  [/^导入成功：新增\s*(\d+)\s*条记录（跳过重复\s*(\d+)\s*条）、(\d+)\s*个看板、还原\s*(\d+)\s*张图片$/, 'Imported $1 items ($2 duplicates skipped), $3 pinboards, $4 images'],
+  [/^([\d.]+)万$/, '$1w'],
+  [/^立即粘贴到上一个活动窗口（(.+) 强制纯文本粘贴）$/, 'Paste into previous active window ($1 for plain text)'],
+  [/^发现新版本：v(.+)$/, 'New version available: v$1'],
+  [/^当前已是最新版本\s*\(v(.+)\)$/, 'You are up to date (v$1)'],
+  [/^检查更新失败：(.+)$/, 'Update check failed: $1'],
+  [/^已重置引导！按\s*(.+)\s*呼出主面板即可查看\s*3\s*步引导。$/, 'Onboarding reset! Press $1 to open main panel and view the 3-step guide.'],
+  [/^已提取\s*(\d+)\s*条链接$/, 'Extracted $1 URLs'],
+  [/^已提取\s*(\d+)\s*个邮箱$/, 'Extracted $1 emails'],
+  [/^已批量删除\s*(\d+)\s*条记录（Ctrl\+Z 可撤回）$/, 'Deleted $1 items (Ctrl+Z to undo)'],
+  [/^已撤回删除\s*(\d+)\s*条记录$/, 'Restored $1 deleted items'],
+  [/^恢复失败：(.+)$/, 'Restore failed: $1'],
+  [/^确认删除已选的\s*(\d+)\s*条记录？$/, 'Delete $1 selected items?'],
+  [/^屏蔽来自「(.+)」$/, 'Ignore "$1"'],
+  [/^归类至「(.+)」$/, 'Assign to "$1"'],
+  [/^图片:\s*(\d+)\s*张\s*\((.+)\)$/, 'Images: $1 ($2)'],
+  [/^屏蔽指定程序\s*\/\s*进程（(\d+)）$/, 'Ignored Apps / Processes ($1)'],
 ];
 
 const CJK_RE = /[\u4e00-\u9fff]/;
@@ -695,7 +1006,11 @@ export function translateTextToEnglish(raw: string): string {
   }
   for (const [re, repl] of ZH_TO_EN_PATTERNS) {
     if (re.test(trimmed)) {
-      return raw.replace(trimmed, trimmed.replace(re, repl));
+      const replaced =
+        typeof repl === 'function'
+          ? trimmed.replace(re, (...args) => repl(args[0], ...args.slice(1, -2)))
+          : trimmed.replace(re, repl);
+      return raw.replace(trimmed, replaced);
     }
   }
   // Handle compound strings joined by " · "
@@ -710,7 +1025,9 @@ export function translateTextToEnglish(raw: string): string {
 }
 
 const origTextMap = new WeakMap<Text, string>();
+const lastTranslatedTextMap = new WeakMap<Text, string>();
 const origAttrMap = new WeakMap<Element, Map<string, string>>();
+const lastTranslatedAttrMap = new WeakMap<Element, Map<string, string>>();
 const ATTRS_TO_TRANSLATE = ['title', 'placeholder', 'aria-label', 'alt'];
 
 function isProtectedUserContent(node: Node | null): boolean {
@@ -730,18 +1047,30 @@ function isProtectedUserContent(node: Node | null): boolean {
 function applyTranslationToSubtree(root: Node, toEnglish: boolean) {
   if (root instanceof Text) {
     if (isProtectedUserContent(root)) return;
+    const cur = root.nodeValue ?? '';
     if (toEnglish) {
-      const cur = root.nodeValue ?? '';
       if (!CJK_RE.test(cur)) return;
-      const orig = origTextMap.get(root) ?? cur;
-      if (!origTextMap.has(root)) origTextMap.set(root, orig);
+      // If React updated this reused Text node to a brand-new Chinese string, refresh origTextMap!
+      const lastTx = lastTranslatedTextMap.get(root);
+      const orig =
+        lastTx !== undefined && cur === lastTx
+          ? (origTextMap.get(root) ?? cur)
+          : cur;
+      origTextMap.set(root, orig);
       const next = translateTextToEnglish(orig);
+      lastTranslatedTextMap.set(root, next);
       if (next !== cur) root.nodeValue = next;
     } else {
-      const orig = origTextMap.get(root);
-      if (orig !== undefined && root.nodeValue !== orig) {
-        root.nodeValue = orig;
+      const lastTx = lastTranslatedTextMap.get(root);
+      if (lastTx !== undefined && cur === lastTx) {
+        const orig = origTextMap.get(root);
+        if (orig !== undefined && cur !== orig) {
+          root.nodeValue = orig;
+        }
+      } else if (CJK_RE.test(cur)) {
+        origTextMap.set(root, cur);
       }
+      lastTranslatedTextMap.delete(root);
     }
     return;
   }
@@ -760,15 +1089,26 @@ function applyTranslationToSubtree(root: Node, toEnglish: boolean) {
           map = new Map();
           origAttrMap.set(root, map);
         }
-        const orig = map.get(attr) ?? val;
-        if (!map.has(attr)) map.set(attr, orig);
+        let txMap = lastTranslatedAttrMap.get(root);
+        if (!txMap) {
+          txMap = new Map();
+          lastTranslatedAttrMap.set(root, txMap);
+        }
+        const lastTx = txMap.get(attr);
+        const orig = lastTx !== undefined && val === lastTx ? (map.get(attr) ?? val) : val;
+        map.set(attr, orig);
         const next = translateTextToEnglish(orig);
+        txMap.set(attr, next);
         if (next !== val) root.setAttribute(attr, next);
       } else {
-        const orig = origAttrMap.get(root)?.get(attr);
-        if (orig !== undefined && val !== orig) {
-          root.setAttribute(attr, orig);
+        const lastTx = lastTranslatedAttrMap.get(root)?.get(attr);
+        if (lastTx !== undefined && val === lastTx) {
+          const orig = origAttrMap.get(root)?.get(attr);
+          if (orig !== undefined && val !== orig) {
+            root.setAttribute(attr, orig);
+          }
         }
+        lastTranslatedAttrMap.get(root)?.delete(attr);
       }
     }
 

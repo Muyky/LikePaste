@@ -103,7 +103,6 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState<ExpandedSection>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const t = (key: Parameters<typeof translate>[1]) => translate(language, key);
   const menuWidth = 248;
   const [pos, setPos] = useState<{ left: number; top: number }>({
@@ -130,11 +129,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     setPos((prev) =>
       prev.left === nextLeft && prev.top === nextTop ? prev : { left: nextLeft, top: nextTop }
     );
-  }, [x, y, expanded, confirmDelete, item.id]);
-
-  useEffect(() => {
-    setConfirmDelete(false);
-  }, [item.id]);
+  }, [x, y, expanded, item.id]);
 
   useEffect(() => {
     const onMouseDown = (e: MouseEvent) => {
@@ -589,41 +584,30 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-[11px] text-amber-600 transition-colors hover:bg-amber-500/12 dark:text-amber-400"
               >
                 <Ban className="h-3 w-3 shrink-0" />
-                <span className="truncate">屏蔽来自「{item.sourceApp}」</span>
+                <span className="truncate">
+                  {language.startsWith('en') ? `Ignore "${item.sourceApp}"` : `屏蔽来自「${item.sourceApp}」`}
+                </span>
               </button>
             </div>
           </div>
         )}
       </div>
 
-      {/* Group 5: Danger Action (two-click confirm to prevent accidental deletion) */}
+      {/* Group 5: Danger Action */}
       <div className="my-1 border-t border-slate-900/8 dark:border-white/10" />
       <button
         type="button"
         onClick={() => {
-          if (!confirmDelete) {
-            setConfirmDelete(true);
-            return;
-          }
           onDelete();
           onClose();
         }}
-        className={[
-          'flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition-colors',
-          confirmDelete
-            ? 'bg-red-500 font-semibold text-white hover:bg-red-600'
-            : 'text-red-500 hover:bg-red-500/12',
-        ].join(' ')}
+        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-red-500 transition-colors hover:bg-red-500/12"
       >
         <span className="flex items-center gap-2">
           <Trash2 className="h-3.5 w-3.5" />
-          {confirmDelete
-            ? language.startsWith('en')
-              ? 'Click again to delete'
-              : '再次点击确认删除'
-            : t('ctx.delete')}
+          {t('ctx.delete')}
         </span>
-        <span className="text-[10px] opacity-65">{confirmDelete ? '!' : 'Del'}</span>
+        <span className="text-[10px] opacity-65">Del</span>
       </button>
     </div>
   );

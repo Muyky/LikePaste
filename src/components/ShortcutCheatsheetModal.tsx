@@ -75,6 +75,10 @@ export const ShortcutCheatsheetModal: React.FC<ShortcutCheatsheetModalProps> = (
       desc: isEn ? 'Alias / Star / Stack / Delete' : '改别名 / 星标置顶 / 入队 / 删除',
     },
     {
+      keys: 'Ctrl + Z',
+      desc: isEn ? 'Undo last delete' : '撤回上一次删除',
+    },
+    {
       keys: 'Ctrl + L',
       desc: isEn ? 'Cycle 6 display layout modes' : '轮换 6 种显示与排列模式',
     },

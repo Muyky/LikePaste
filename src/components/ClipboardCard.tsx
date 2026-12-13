@@ -25,13 +25,14 @@ import {
   TYPE_META,
 } from '../lib/itemUtils';
 import { MarkdownView } from './MarkdownView';
-import type { CardColorMode, ClipboardItem, Pinboard } from '../types';
+import type { AppLanguage, CardColorMode, ClipboardItem, Pinboard } from '../types';
 
 export interface ClipboardCardProps {
   item: ClipboardItem;
   index: number;
   cardWidth: number;
   colorMode: CardColorMode;
+  language?: AppLanguage;
   renderMarkdown?: boolean;
   searchQuery?: string;
   selected: boolean;
@@ -63,6 +64,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
   index,
   cardWidth,
   colorMode,
+  language,
   renderMarkdown = false,
   searchQuery = '',
   selected,
@@ -181,7 +183,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
                 data-user-content={item.alias?.trim() ? '1' : undefined}
                 className="truncate text-[12px] font-semibold leading-tight"
               >
-                {getItemDisplayTitle(item)}
+                {getItemDisplayTitle(item, language)}
               </span>
               {inStackIndex >= 0 && (
                 <span className="rounded bg-black/30 px-1.5 py-0.5 text-[10px] font-bold">
@@ -190,7 +192,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
               )}
             </div>
             <div className="truncate text-[10px] text-white/80 leading-tight">
-              {item.sourceApp} · {formatRelativeTime(item.updatedAt)}
+              {item.sourceApp} · {formatRelativeTime(item.updatedAt, language)}
             </div>
           </div>
         </div>

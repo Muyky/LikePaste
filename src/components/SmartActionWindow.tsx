@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   ExternalLink,
   FolderOpen,
@@ -16,8 +18,15 @@ import {
 } from '../lib/api';
 import type { SmartActionButton, SmartActionPayload, ThemeMode } from '../types';
 
+interface QueuedSmartAction extends SmartActionPayload {
+  uid: string;
+}
+
+const MAX_SMART_QUEUE = 5;
+
 export const SmartActionWindow: React.FC = () => {
-  const [payload, setPayload] = useState<SmartActionPayload | null>(null);
+  const [queue, setQueue] = useState<QueuedSmartAction[]>([]);
+  const [activeIndex, setActiveIndex] = useState(0);
   const [phase, setPhase] = useState<'in' | 'out'>('in');
   const [doneText, setDoneText] = useState<string | null>(null);
   const [hovered, setHovered] = useState(false);
@@ -26,6 +35,10 @@ export const SmartActionWindow: React.FC = () => {
 
   const timerRef = useRef<number | null>(null);
   const hideTimerRef = useRef<number | null>(null);
+  const queueRef = useRef<QueuedSmartAction[]>([]);
+  queueRef.current = queue;
+
+  const payload = queue[Math.min(activeIndex, Math.max(0, queue.length - 1))] ?? null;
 
   const clearTimers = useCallback(() => {
     if (timerRef.current !== null) {
@@ -38,11 +51,12 @@ export const SmartActionWindow: React.FC = () => {
     }
   }, []);
 
-  const dismissSmooth = useCallback(() => {
+  const dismissAllSmooth = useCallback(() => {
     clearTimers();
     setPhase('out');
     hideTimerRef.current = window.setTimeout(() => {
-      setPayload(null);
+      setQueue([]);
+      setActiveIndex(0);
       void hideSmartAction();
     }, 180);
   }, [clearTimers]);
@@ -51,10 +65,24 @@ export const SmartActionWindow: React.FC = () => {
     (delayMs: number) => {
       clearTimers();
       timerRef.current = window.setTimeout(() => {
-        dismissSmooth();
+        dismissAllSmooth();
       }, delayMs);
     },
-    [clearTimers, dismissSmooth]
+    [clearTimers, dismissAllSmooth]
+  );
+
+  const removeActiveOrHide = useCallback(
+    (uid: string) => {
+      const remaining = queueRef.current.filter((item) => item.uid !== uid);
+      if (remaining.length === 0) {
+        dismissAllSmooth();
+        return;
+      }
+      setDoneText(null);
+      setQueue(remaining);
+      setActiveIndex((idx) => Math.min(idx, remaining.length - 1));
+    },
+    [dismissAllSmooth]
   );
 
   useEffect(() => {
@@ -80,7 +108,15 @@ export const SmartActionWindow: React.FC = () => {
       setDoneText(null);
       setHovered(false);
       setBarDraining(false);
-      setPayload(next);
+
+      const uid = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const dedupKey = `${next.title}::${next.actions[0]?.value ?? ''}`;
+      const filtered = queueRef.current.filter(
+        (item) => `${item.title}::${item.actions[0]?.value ?? ''}` !== dedupKey
+      );
+      const nextQueue = [...filtered, { ...next, uid }].slice(-MAX_SMART_QUEUE);
+      setQueue(nextQueue);
+      setActiveIndex(nextQueue.length - 1);
       setPhase('in');
       scheduleDismiss(next.durationMs || 4000);
       window.requestAnimationFrame(() => {
@@ -98,15 +134,20 @@ export const SmartActionWindow: React.FC = () => {
   }, [clearTimers, scheduleDismiss]);
 
   const handleAction = async (btn: SmartActionButton) => {
+    if (!payload) return;
+    const currentUid = payload.uid;
     clearTimers();
     try {
       await executeSmartAction(btn.kind, btn.value);
       setDoneText(btn.kind === 'copy-text' ? '已复制 ✓' : '已打开 ✓');
       timerRef.current = window.setTimeout(() => {
-        dismissSmooth();
-      }, 520);
+        removeActiveOrHide(currentUid);
+        if (queueRef.current.length > 1) {
+          scheduleDismiss(payload.durationMs || 4000);
+        }
+      }, 480);
     } catch {
-      dismissSmooth();
+      removeActiveOrHide(currentUid);
     }
   };
 
@@ -120,6 +161,8 @@ export const SmartActionWindow: React.FC = () => {
     return Copy;
   };
 
+  const safeIdx = Math.min(activeIndex, queue.length - 1);
+
   return (
     <div className="flex h-screen w-screen items-center justify-center bg-transparent p-1">
       <div
@@ -130,8 +173,17 @@ export const SmartActionWindow: React.FC = () => {
         onMouseLeave={() => {
           setHovered(false);
           if (!doneText) {
-            scheduleDismiss(1600);
+            scheduleDismiss(1800);
           }
+        }}
+        onWheel={(e) => {
+          if (queue.length <= 1) return;
+          e.preventDefault();
+          setActiveIndex((idx) =>
+            e.deltaY > 0
+              ? (idx + 1) % queue.length
+              : (idx - 1 + queue.length) % queue.length
+          );
         }}
         className={[
           'relative flex h-full w-full flex-col justify-between overflow-hidden rounded-2xl border border-slate-900/12 bg-white/95 px-3 py-2 text-slate-800 shadow-2xl backdrop-blur-2xl transition-all duration-180 dark:border-white/14 dark:bg-zinc-900/95 dark:text-slate-100',
@@ -140,8 +192,8 @@ export const SmartActionWindow: React.FC = () => {
             : 'translate-y-0 scale-100 opacity-100',
         ].join(' ')}
       >
-        {/* Top Row: Badge + Title + Close */}
-        <div className="flex items-center justify-between gap-2">
+        {/* Top Row: Badge + Title + Multi-Link Carousel Pager + Close */}
+        <div className="flex items-center justify-between gap-1.5">
           <div className="flex min-w-0 items-center gap-1.5">
             <span
               style={{ backgroundColor: payload.accent }}
@@ -154,42 +206,67 @@ export const SmartActionWindow: React.FC = () => {
               {payload.title}
             </span>
           </div>
-          <button
-            type="button"
-            title="关闭"
-            onClick={dismissSmooth}
-            className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-900/8 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
-          >
-            <svg className="pointer-events-none absolute inset-0 h-6 w-6 -rotate-90" viewBox="0 0 24 24">
-              <circle
-                cx="12"
-                cy="12"
-                r="9"
-                fill="none"
-                stroke="currentColor"
-                strokeOpacity="0.16"
-                strokeWidth="1.8"
-              />
-              <circle
-                cx="12"
-                cy="12"
-                r="9"
-                fill="none"
-                stroke={payload.accent}
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeDasharray={56.55}
-                strokeDashoffset={hovered || !barDraining ? 0 : 56.55}
-                style={{
-                  transition:
-                    hovered || !barDraining
-                      ? 'none'
-                      : `stroke-dashoffset ${payload.durationMs || 4000}ms linear`,
-                }}
-              />
-            </svg>
-            <X className="relative h-3 w-3" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            {queue.length > 1 && (
+              <div className="flex items-center rounded-full bg-slate-900/6 px-1 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveIndex((idx) => (idx - 1 + queue.length) % queue.length)
+                  }
+                  className="rounded-full p-0.5 hover:bg-slate-900/10 dark:hover:bg-white/15"
+                >
+                  <ChevronLeft className="h-3 w-3" />
+                </button>
+                <span className="px-1 tabular-nums">
+                  {safeIdx + 1}/{queue.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveIndex((idx) => (idx + 1) % queue.length)}
+                  className="rounded-full p-0.5 hover:bg-slate-900/10 dark:hover:bg-white/15"
+                >
+                  <ChevronRight className="h-3 w-3" />
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              title="关闭"
+              onClick={() => removeActiveOrHide(payload.uid)}
+              className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-900/8 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+            >
+              <svg className="pointer-events-none absolute inset-0 h-6 w-6 -rotate-90" viewBox="0 0 24 24">
+                <circle
+                  cx="12"
+                  cy="12"
+                  r="9"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeOpacity="0.16"
+                  strokeWidth="1.8"
+                />
+                <circle
+                  cx="12"
+                  cy="12"
+                  r="9"
+                  fill="none"
+                  stroke={payload.accent}
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeDasharray={56.55}
+                  strokeDashoffset={hovered || !barDraining ? 0 : 56.55}
+                  style={{
+                    transition:
+                      hovered || !barDraining
+                        ? 'none'
+                        : `stroke-dashoffset ${payload.durationMs || 4000}ms linear`,
+                  }}
+                />
+              </svg>
+              <X className="relative h-3 w-3" />
+            </button>
+          </div>
         </div>
 
         {/* Bottom Row: Subtitle + Clickable Action Buttons */}

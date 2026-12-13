@@ -156,6 +156,13 @@ export async function deleteItem(id: number): Promise<void> {
   mockItems = mockItems.filter((it) => it.id !== id);
 }
 
+export async function undoLastDelete(): Promise<ClipboardItem[]> {
+  if (isTauriRuntime()) {
+    return invoke<ClipboardItem[]>('undo_last_delete');
+  }
+  return [];
+}
+
 export async function updateItemContent(
   id: number,
   alias: string | null,
@@ -1157,7 +1164,8 @@ export async function openPinImageWindow(
   itemId: number,
   startCollapsed = false,
   floatingW?: number,
-  floatingH?: number
+  floatingH?: number,
+  anchorY?: number
 ): Promise<void> {
   if (isTauriRuntime()) {
     return invoke('open_pin_image_window', {
@@ -1165,6 +1173,7 @@ export async function openPinImageWindow(
       startCollapsed,
       floatingW,
       floatingH,
+      anchorY,
     });
   }
 }

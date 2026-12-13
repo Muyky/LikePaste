@@ -187,7 +187,7 @@ export const ScratchpadWindow: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-1 text-slate-400">
-          <span className="font-mono text-[10.5px]">{content.length} 字符</span>
+          <span className="font-mono text-[10.5px]">{`${content.length} 字符`}</span>
           {content.trim() && (
             <button
               type="button"
