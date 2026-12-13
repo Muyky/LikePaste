@@ -1251,3 +1251,41 @@ export async function showPinContextMenu(params: {
     return invoke('show_pin_context_menu', params);
   }
 }
+
+export interface PopupMenuItemSpec {
+  id: string;
+  label: string;
+  icon?: string | null;
+  checked?: boolean | null;
+  danger?: boolean | null;
+  separatorBefore?: boolean | null;
+}
+
+export interface PopupMenuPayload {
+  menuKind: 'pin' | 'tray' | string;
+  targetId?: number | null;
+  items: PopupMenuItemSpec[];
+}
+
+export async function getPendingPopupMenu(): Promise<PopupMenuPayload | null> {
+  if (isTauriRuntime()) {
+    return invoke<PopupMenuPayload | null>('get_pending_popup_menu');
+  }
+  return null;
+}
+
+export async function hidePopupMenu(): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('hide_popup_menu');
+  }
+}
+
+export async function executePopupMenuAction(
+  menuKind: string,
+  targetId: number | null,
+  action: string
+): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('execute_popup_menu_action', { menuKind, targetId, action });
+  }
+}

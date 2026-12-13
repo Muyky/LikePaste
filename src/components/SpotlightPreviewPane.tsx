@@ -30,13 +30,14 @@ import {
   parseFiles,
   TYPE_META,
 } from '../lib/itemUtils';
-import { looksLikeMarkdown, MarkdownView } from './MarkdownView';
+import { WysiwygMarkdownEditor } from './WysiwygMarkdownEditor';
 import type { CardColorMode, ClipboardItem, Pinboard } from '../types';
 
 interface SpotlightPreviewPaneProps {
   item: ClipboardItem | null;
   searchQuery?: string;
   colorMode: CardColorMode;
+  markdownPreviewEnabled?: boolean;
   pinboards: Pinboard[];
   inStackIndex: number;
   onPaste: (plainText: boolean) => void;
@@ -60,6 +61,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
   item,
   searchQuery,
   colorMode,
+  markdownPreviewEnabled = true,
   pinboards,
   inStackIndex,
   onPaste,
@@ -79,6 +81,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
 }) => {
   const [pinMenuOpen, setPinMenuOpen] = useState(false);
   const [mdMode, setMdMode] = useState(false);
+  const [mdSourceMode, setMdSourceMode] = useState(false);
   const [revealSensitive, setRevealSensitive] = useState(false);
   const [draftText, setDraftText] = useState('');
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
@@ -128,11 +131,9 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
     setDraftText(item.textContent);
     setSaveState('idle');
     setRevealSensitive(false);
-    setMdMode(
-      (item.contentType === 'text' || item.contentType === 'code') &&
-        looksLikeMarkdown(item.textContent)
-    );
-  }, [item?.id, flushInlineSave]);
+    setMdSourceMode(false);
+    setMdMode(markdownPreviewEnabled && item.contentType === 'text');
+  }, [item?.id, flushInlineSave, markdownPreviewEnabled]);
 
   useEffect(() => {
     return () => {
@@ -180,7 +181,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
       onMouseLeave={() => setPinMenuOpen(false)}
     >
       {/* Preview Header */}
-      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-slate-900/8 px-4 dark:border-white/10">
+      <div className="group/spot-hdr flex h-11 shrink-0 items-center justify-between gap-2 border-b border-slate-900/8 px-4 dark:border-white/10">
         <div className="flex min-w-0 items-center gap-2">
           <div
             style={{ backgroundColor: accentColor }}
@@ -208,10 +209,10 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
             <div className="truncate text-[10px] text-slate-400">
               {item.sourceApp} · {formatRelativeTime(item.updatedAt)} ·{' '}
               {isImage ? item.previewTitle || '图片' : `${isEditableText ? draftText.length : item.charCount} 字符`}
-              {isEditableText && !mdMode && saveState === 'saving' && (
+              {isEditableText && saveState === 'saving' && (
                 <span className="ml-1.5 text-blue-500">· 保存中...</span>
               )}
-              {isEditableText && !mdMode && saveState === 'saved' && (
+              {isEditableText && saveState === 'saved' && (
                 <span className="ml-1.5 inline-flex items-center gap-0.5 text-emerald-500">
                   · <Check className="inline h-2.5 w-2.5" /> 已保存
                 </span>
@@ -220,8 +221,15 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
           </div>
         </div>
 
-        {/* Action Icon Strip */}
-        <div className="relative flex shrink-0 items-center gap-0.5">
+        {/* Action Icon Strip (Auto-hide until header hovered) */}
+        <div
+          className={[
+            'relative flex shrink-0 items-center gap-0.5 transition-opacity duration-150',
+            pinMenuOpen
+              ? 'pointer-events-auto opacity-100'
+              : 'pointer-events-none opacity-0 group-hover/spot-hdr:pointer-events-auto group-hover/spot-hdr:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100',
+          ].join(' ')}
+        >
           <button
             type="button"
             title={item.isFavorite ? '取消星标置顶 (F)' : '星标置顶 (F)'}
@@ -235,16 +243,31 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
           >
             <Star className={`h-3.5 w-3.5 ${item.isFavorite ? 'fill-current' : ''}`} />
           </button>
-          {(item.contentType === 'text' || item.contentType === 'code') && (
+          {markdownPreviewEnabled && (item.contentType === 'text' || item.contentType === 'code') && (
             <button
               type="button"
-              title={mdMode ? '切换实时编辑源码' : 'Markdown / LaTeX 公式渲染'}
-              onClick={() => setMdMode((v) => !v)}
+              title={
+                mdMode
+                  ? mdSourceMode
+                    ? '切换回所见即所得'
+                    : '切换为 Markdown 源码'
+                  : '使用 Markdown 所见即所得视图'
+              }
+              onClick={() => {
+                if (!mdMode) {
+                  setMdMode(true);
+                  setMdSourceMode(false);
+                } else {
+                  setMdSourceMode((v) => !v);
+                }
+              }}
               className={[
                 'rounded-lg p-1.5 transition-colors',
-                mdMode
-                  ? 'bg-blue-500/15 text-blue-500'
-                  : 'text-slate-500 hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10',
+                mdMode && mdSourceMode
+                  ? 'bg-blue-500 text-white'
+                  : mdMode
+                    ? 'bg-blue-500/15 text-blue-500'
+                    : 'text-slate-500 hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10',
               ].join(' ')}
             >
               <Code2 className="h-3.5 w-3.5" />
@@ -487,9 +510,16 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
               ))}
             </div>
           </div>
-        ) : mdMode ? (
+        ) : mdMode && markdownPreviewEnabled ? (
           <div className="min-h-full rounded-xl bg-slate-900/[0.03] p-3 dark:bg-black/25">
-            <MarkdownView content={draftText} />
+            <WysiwygMarkdownEditor
+              key={item.id}
+              value={draftText}
+              sourceMode={mdSourceMode}
+              compact
+              onChange={handleDraftChange}
+              onBlurFlush={() => void flushInlineSave(item.id, item.textContent, draftText)}
+            />
           </div>
         ) : item.contentType === 'code' ? (
           <textarea

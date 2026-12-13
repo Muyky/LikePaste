@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, FilePlus2, X } from 'lucide-react';
+import { Code2, FilePlus2, X } from 'lucide-react';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
@@ -11,7 +11,7 @@ import {
 } from '../lib/api';
 import { translate } from '../lib/i18n';
 import type { AppLanguage, Pinboard, ThemeMode } from '../types';
-import { MarkdownView } from './MarkdownView';
+import { WysiwygMarkdownEditor } from './WysiwygMarkdownEditor';
 
 export const NewCardWindow: React.FC = () => {
   const [language, setLanguage] = useState<AppLanguage>('zh-CN');
@@ -24,7 +24,8 @@ export const NewCardWindow: React.FC = () => {
     return p ? Number(p) || null : null;
   });
   const [pinMode, setPinMode] = useState<'none' | 'card' | 'capsule'>('none');
-  const [previewMd, setPreviewMd] = useState(false);
+  const [markdownEnabled, setMarkdownEnabled] = useState(true);
+  const [sourceMode, setSourceMode] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
@@ -42,6 +43,7 @@ export const NewCardWindow: React.FC = () => {
     void getSettings().then((s) => {
       applyTheme(s.theme);
       setLanguage(s.language || 'zh-CN');
+      setMarkdownEnabled(s.markdownPreviewEnabled !== false);
     });
     void listPinboards().then(setPinboards).catch(() => {});
 
@@ -49,6 +51,7 @@ export const NewCardWindow: React.FC = () => {
     void subscribeSettingsUpdated((s) => {
       applyTheme(s.theme);
       setLanguage(s.language || 'zh-CN');
+      setMarkdownEnabled(s.markdownPreviewEnabled !== false);
     }).then((fn) => {
       unsubSettings = fn;
     });
@@ -59,7 +62,7 @@ export const NewCardWindow: React.FC = () => {
       setTextContent('');
       setErrMsg(null);
       setBusy(false);
-      setPreviewMd(false);
+      setSourceMode(false);
       setPinMode('none');
       setPinboardId(e.payload?.pinboardId ?? null);
       void listPinboards().then(setPinboards).catch(() => {});
@@ -119,18 +122,18 @@ export const NewCardWindow: React.FC = () => {
           <span>{t('newCard.title')}</span>
         </div>
         <div className="flex items-center gap-1">
-          {contentType === 'text' && (
+          {contentType === 'text' && markdownEnabled && (
             <button
               type="button"
-              onClick={() => setPreviewMd((v) => !v)}
+              onClick={() => setSourceMode((v) => !v)}
               className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${
-                previewMd
-                  ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
+                sourceMode
+                  ? 'bg-blue-500 text-white'
                   : 'text-slate-500 hover:bg-slate-900/6 dark:text-slate-400 dark:hover:bg-white/10'
               }`}
             >
-              <Eye className="h-3.5 w-3.5" />
-              {isEn ? (previewMd ? 'Edit' : 'Preview') : previewMd ? '编辑' : '预览'}
+              <Code2 className="h-3.5 w-3.5" />
+              {isEn ? (sourceMode ? 'WYSIWYG' : 'Source') : sourceMode ? '所见即所得' : '源码'}
             </button>
           )}
           <button
@@ -159,7 +162,7 @@ export const NewCardWindow: React.FC = () => {
               type="button"
               onClick={() => {
                 setContentType(opt.id);
-                if (opt.id !== 'text') setPreviewMd(false);
+                if (opt.id !== 'text') setSourceMode(false);
               }}
               className={[
                 'rounded-lg py-1 font-medium transition-colors',
@@ -182,33 +185,15 @@ export const NewCardWindow: React.FC = () => {
           className="w-full rounded-xl border border-slate-900/12 bg-slate-900/[0.03] px-3 py-1.5 text-xs outline-none focus:border-blue-500 dark:border-white/12 dark:bg-white/[0.05]"
         />
 
-        {contentType === 'text' && !previewMd && (
-          <div className="flex flex-wrap items-center gap-1 text-[10.5px]">
-            {[
-              { label: isEn ? '+ Checklist' : '+ 待办清单', snippet: '- [ ] Task 1\n- [ ] Task 2\n' },
-              { label: isEn ? '+ Heading' : '+ 标题', snippet: '## Title\n' },
-              { label: isEn ? '+ Code Block' : '+ 代码块', snippet: '```ts\n// code\n```\n' },
-              { label: isEn ? '+ Math' : '+ 公式', snippet: '$$E = mc^2$$\n' },
-            ].map((tpl) => (
-              <button
-                key={tpl.label}
-                type="button"
-                onClick={() =>
-                  setTextContent(
-                    (prev) => `${prev}${prev && !prev.endsWith('\n') ? '\n' : ''}${tpl.snippet}`
-                  )
-                }
-                className="rounded-lg bg-slate-900/[0.05] px-2 py-0.5 font-medium text-slate-600 hover:bg-blue-500/12 hover:text-blue-600 dark:bg-white/[0.07] dark:text-slate-300 dark:hover:text-blue-400"
-              >
-                {tpl.label}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {previewMd && contentType === 'text' ? (
-          <div className="shelf-scroll-y min-h-0 flex-1 overflow-auto rounded-xl border border-slate-900/10 bg-slate-900/[0.02] p-3 dark:border-white/10 dark:bg-black/30">
-            <MarkdownView content={textContent} />
+        {contentType === 'text' && markdownEnabled ? (
+          <div className="shelf-scroll-y min-h-0 flex-1 overflow-auto rounded-xl border border-slate-900/12 bg-slate-900/[0.03] p-3 dark:border-white/12 dark:bg-white/[0.04]">
+            <WysiwygMarkdownEditor
+              value={textContent}
+              sourceMode={sourceMode}
+              compact
+              placeholder={t('newCard.contentPlaceholder')}
+              onChange={setTextContent}
+            />
           </div>
         ) : (
           <textarea

@@ -1126,44 +1126,106 @@ export const SettingsWindow: React.FC = () => {
             </div>
 
             {/* Optional Markdown WYSIWYG Preview & Editor */}
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
-              <div>
-                <div className="font-semibold text-slate-800 dark:text-slate-100">
-                  文本 Markdown 所见即所得预览与编辑
+            <div className="space-y-3 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="font-semibold text-slate-800 dark:text-slate-100">
+                    {draft.language === 'en-US'
+                      ? 'Markdown WYSIWYG Preview & Editor'
+                      : '文本 Markdown 所见即所得预览与编辑'}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {draft.language === 'en-US'
+                      ? 'When enabled, previews and sticky cards render Markdown directly with inline WYSIWYG editing; turn off for pure plain text.'
+                      : '开启后，预览与桌面卡片直接按 Markdown 排版并支持所见即所得实时编辑；关闭后保持纯文本'}
+                  </div>
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  开启后，空格预览窗口支持 Markdown / LaTeX 块级所见即所得编辑与实时预览；关闭后保持纯文本预览
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={draft.markdownPreviewEnabled !== false}
-                onClick={() =>
-                  void persist(
-                    {
-                      ...draft,
-                      markdownPreviewEnabled: !(draft.markdownPreviewEnabled !== false),
-                    },
-                    draft.markdownPreviewEnabled !== false
-                      ? '已关闭 Markdown 所见即所得预览'
-                      : '已开启 Markdown 所见即所得预览'
-                  )
-                }
-                className={[
-                  'relative h-6 w-11 shrink-0 rounded-full transition-colors',
-                  draft.markdownPreviewEnabled !== false
-                    ? 'bg-blue-500'
-                    : 'bg-slate-300 dark:bg-zinc-700',
-                ].join(' ')}
-              >
-                <span
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draft.markdownPreviewEnabled !== false}
+                  onClick={() =>
+                    void persist(
+                      {
+                        ...draft,
+                        markdownPreviewEnabled: !(draft.markdownPreviewEnabled !== false),
+                      },
+                      draft.markdownPreviewEnabled !== false
+                        ? draft.language === 'en-US'
+                          ? 'Markdown WYSIWYG disabled'
+                          : '已关闭 Markdown 所见即所得预览'
+                        : draft.language === 'en-US'
+                          ? 'Markdown WYSIWYG enabled'
+                          : '已开启 Markdown 所见即所得预览'
+                    )
+                  }
                   className={[
-                    'block h-5 w-5 rounded-full bg-white shadow transition-transform',
-                    draft.markdownPreviewEnabled !== false ? 'translate-x-5.5' : 'translate-x-0.5',
+                    'relative h-6 w-11 shrink-0 rounded-full transition-colors',
+                    draft.markdownPreviewEnabled !== false
+                      ? 'bg-blue-500'
+                      : 'bg-slate-300 dark:bg-zinc-700',
                   ].join(' ')}
-                />
-              </button>
+                >
+                  <span
+                    className={[
+                      'block h-5 w-5 rounded-full bg-white shadow transition-transform',
+                      draft.markdownPreviewEnabled !== false ? 'translate-x-5.5' : 'translate-x-0.5',
+                    ].join(' ')}
+                  />
+                </button>
+              </div>
+              {draft.markdownPreviewEnabled !== false && (
+                <div className="flex items-center justify-between gap-3 border-t border-slate-900/6 pt-2.5 dark:border-white/8">
+                  <div>
+                    <div className="text-[11.5px] font-medium text-slate-700 dark:text-slate-200">
+                      {draft.language === 'en-US' ? 'Card Content Display' : '卡片正文显示'}
+                    </div>
+                    <div className="text-[10.5px] text-slate-400">
+                      {draft.language === 'en-US'
+                        ? 'Choose whether list cards show rendered Markdown or raw source text'
+                        : '选择主列表卡片默认显示渲染后的 Markdown 还是原始纯文本源码'}
+                    </div>
+                  </div>
+                  <div className="inline-flex shrink-0 items-center rounded-xl border border-slate-900/10 bg-white/80 p-0.5 text-[11px] dark:border-white/10 dark:bg-zinc-800/80">
+                    {(
+                      [
+                        {
+                          id: 'markdown',
+                          label: draft.language === 'en-US' ? 'Markdown' : 'Markdown 渲染',
+                        },
+                        {
+                          id: 'source',
+                          label: draft.language === 'en-US' ? 'Source' : '纯文本源码',
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active = (draft.cardMarkdownMode ?? 'markdown') === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            void persist(
+                              { ...draft, cardMarkdownMode: opt.id },
+                              draft.language === 'en-US'
+                                ? `Card display: ${opt.label}`
+                                : `卡片正文已设为${opt.label}`
+                            )
+                          }
+                          className={[
+                            'rounded-lg px-2.5 py-1 font-medium transition-colors',
+                            active
+                              ? 'bg-blue-500 text-white shadow-xs'
+                              : 'text-slate-600 hover:bg-slate-900/5 dark:text-slate-300 dark:hover:bg-white/10',
+                          ].join(' ')}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
             {/* Optional Office / Rich Format Raw Binary Snapshot (v1.8.0) */}
             <div className="flex items-center justify-between gap-3 rounded-2xl border border-violet-500/20 bg-violet-500/[0.04] p-3.5 dark:border-violet-400/20 dark:bg-violet-500/[0.06]">

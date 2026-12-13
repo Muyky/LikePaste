@@ -3,7 +3,9 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   ArrowLeft,
+  ArrowLeftToLine,
   ArrowRight,
+  ArrowUpToLine,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -237,6 +239,7 @@ export function App() {
   const [quickLookItem, setQuickLookItem] = useState<ClipboardItem | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; item: ClipboardItem } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [cardViewOverrides, setCardViewOverrides] = useState<Record<number, 'markdown' | 'source'>>({});
 
   // Horizontal & vertical virtualization viewport state
   const [scrollLeft, setScrollLeft] = useState(0);
@@ -2370,6 +2373,19 @@ export function App() {
           })}
         </div>
       )}
+      {scrollTop > 320 && (
+        <button
+          type="button"
+          onClick={() => {
+            vShelfRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+            setSelectedIndex(0);
+          }}
+          className="animate-menu-pop sticky right-3 bottom-3 z-30 float-right inline-flex items-center gap-1.5 rounded-full border border-slate-900/12 bg-white/92 px-3 py-1.5 text-[11px] font-semibold text-slate-700 shadow-lg backdrop-blur-xl transition-all hover:bg-blue-500 hover:text-white dark:border-white/15 dark:bg-zinc-900/92 dark:text-slate-200 dark:hover:bg-blue-500"
+        >
+          <ArrowUpToLine className="h-3.5 w-3.5" />
+          {settings.language === 'en-US' ? 'Back to Top' : '回到顶部'}
+        </button>
+      )}
     </div>
   );
 
@@ -2530,6 +2546,12 @@ export function App() {
                         index={index}
                         cardWidth={cardWidth}
                         colorMode={settings.cardColorMode || 'app'}
+                        renderMarkdown={
+                          item.contentType === 'text' &&
+                          settings.markdownPreviewEnabled !== false &&
+                          (cardViewOverrides[item.id] ?? settings.cardMarkdownMode ?? 'markdown') ===
+                            'markdown'
+                        }
                         searchQuery={query}
                         selected={index === selectedIndex}
                         multiSelected={selectedIds.includes(item.id)}
@@ -2574,19 +2596,47 @@ export function App() {
             )}
           </main>
 
+          {scrollLeft > Math.max(cardStride * 2.5, 560) && (
+            <button
+              type="button"
+              onClick={() => {
+                shelfRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
+                setSelectedIndex(0);
+              }}
+              className="animate-menu-pop fixed bottom-8 left-4 z-30 inline-flex items-center gap-1.5 rounded-full border border-slate-900/12 bg-white/92 px-3 py-1.5 text-[11px] font-semibold text-slate-700 shadow-lg backdrop-blur-xl transition-all hover:bg-blue-500 hover:text-white dark:border-white/15 dark:bg-zinc-900/92 dark:text-slate-200 dark:hover:bg-blue-500"
+            >
+              <ArrowLeftToLine className="h-3.5 w-3.5" />
+              {settings.language === 'en-US' ? 'Back to Start' : '回到开头'}
+            </button>
+          )}
+
           {settings.noviceMode !== false && (
             <footer className="flex h-[24px] shrink-0 items-center justify-between px-4 text-[10.5px] text-slate-400 dark:text-slate-500">
               <div className="flex items-center gap-3">
-                <span>← → 选择</span>
-                <span>Enter 粘贴</span>
-                <span>{settings.plainTextShortcut || 'Shift+Enter'} 纯文本</span>
-                <span>{settings.quickLookShortcut || 'Space'} 预览</span>
-                <span>Q 队列</span>
-                <span>Ctrl+L 切换模式</span>
-                <span className="hidden xl:inline">拖拽卡片可交换位置或归类看板</span>
+                <span>{settings.language === 'en-US' ? '← → Select' : '← → 选择'}</span>
+                <span>{settings.language === 'en-US' ? 'Enter Paste' : 'Enter 粘贴'}</span>
+                <span>
+                  {`${settings.plainTextShortcut || 'Shift+Enter'} ${
+                    settings.language === 'en-US' ? 'Plain' : '纯文本'
+                  }`}
+                </span>
+                <span>
+                  {`${settings.quickLookShortcut || 'Space'} ${
+                    settings.language === 'en-US' ? 'Preview' : '预览'
+                  }`}
+                </span>
+                <span>{settings.language === 'en-US' ? 'Q Stack' : 'Q 队列'}</span>
+                <span>{settings.language === 'en-US' ? 'Ctrl+L Layout' : 'Ctrl+L 切换模式'}</span>
+                <span className="hidden xl:inline">
+                  {settings.language === 'en-US'
+                    ? 'Drag cards to reorder or pin to board'
+                    : '拖拽卡片可交换位置或归类看板'}
+                </span>
               </div>
               <div>
-                已加载 {items.length} 条 · DOM 仅渲染 {visibleCards.length} 张
+                {settings.language === 'en-US'
+                  ? `Loaded ${items.length} · Rendered ${visibleCards.length}`
+                  : `已加载 ${items.length} 条 · DOM 仅渲染 ${visibleCards.length} 张`}
               </div>
             </footer>
           )}
@@ -2652,6 +2702,7 @@ export function App() {
               item={selectedItem}
               searchQuery={query}
               colorMode={settings.cardColorMode || 'app'}
+              markdownPreviewEnabled={settings.markdownPreviewEnabled !== false}
               pinboards={pinboards}
               inStackIndex={selectedItem ? stackIds.indexOf(selectedItem.id) : -1}
               onPaste={(plain) => selectedItem && void handlePaste(selectedItem, plain)}
@@ -2768,7 +2819,9 @@ export function App() {
       {selectedIds.length > 0 && (
         <div className="animate-menu-pop fixed bottom-8 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-2xl border border-blue-500/30 bg-white/95 px-3 py-1.5 text-xs shadow-2xl backdrop-blur-2xl dark:bg-zinc-900/95">
           <span className="rounded-lg bg-blue-500 px-2 py-0.5 font-mono text-[11px] font-bold text-white">
-            已选 {selectedIds.length} 项
+            {settings.language === 'en-US'
+              ? `${selectedIds.length} Selected`
+              : `已选 ${selectedIds.length} 项`}
           </span>
           <button
             type="button"
@@ -3192,6 +3245,19 @@ export function App() {
           onSendToScratchpad={async () => {
             await appendToScratchpad(contextMenu.item);
             showToast('已摘录到临时收集箱笔记');
+          }}
+          cardRenderingMarkdown={
+            contextMenu.item.contentType === 'text' &&
+            settings.markdownPreviewEnabled !== false &&
+            (cardViewOverrides[contextMenu.item.id] ?? settings.cardMarkdownMode ?? 'markdown') ===
+              'markdown'
+          }
+          onToggleCardMarkdown={() => {
+            const targetId = contextMenu.item.id;
+            const current =
+              cardViewOverrides[targetId] ?? settings.cardMarkdownMode ?? 'markdown';
+            const next = current === 'markdown' ? 'source' : 'markdown';
+            setCardViewOverrides((prev) => ({ ...prev, [targetId]: next }));
           }}
           onTogglePinboard={(pid) => void handleTogglePinboard(contextMenu.item.id, pid)}
           onIgnoreSourceApp={() => {

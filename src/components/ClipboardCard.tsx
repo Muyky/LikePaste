@@ -24,6 +24,7 @@ import {
   parseFiles,
   TYPE_META,
 } from '../lib/itemUtils';
+import { MarkdownView } from './MarkdownView';
 import type { CardColorMode, ClipboardItem, Pinboard } from '../types';
 
 export interface ClipboardCardProps {
@@ -31,6 +32,7 @@ export interface ClipboardCardProps {
   index: number;
   cardWidth: number;
   colorMode: CardColorMode;
+  renderMarkdown?: boolean;
   searchQuery?: string;
   selected: boolean;
   multiSelected?: boolean;
@@ -61,6 +63,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
   index,
   cardWidth,
   colorMode,
+  renderMarkdown = false,
   searchQuery = '',
   selected,
   multiSelected = false,
@@ -432,12 +435,21 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
           )}
 
           {item.contentType === 'text' && (
-            <p
-              data-user-content="1"
-              className="line-clamp-6 whitespace-pre-wrap break-words text-[12.5px] leading-[1.55] text-slate-700 dark:text-slate-200"
-            >
-              {item.textContent}
-            </p>
+            renderMarkdown ? (
+              <div
+                data-user-content="1"
+                className="max-h-full flex-1 overflow-hidden text-slate-700 dark:text-slate-200"
+              >
+                <MarkdownView content={item.textContent} compact />
+              </div>
+            ) : (
+              <p
+                data-user-content="1"
+                className="line-clamp-6 whitespace-pre-wrap break-words text-[12.5px] leading-[1.55] text-slate-700 dark:text-slate-200"
+              >
+                {item.textContent}
+              </p>
+            )
           )}
         </div>
       )}

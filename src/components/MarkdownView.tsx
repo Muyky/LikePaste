@@ -207,12 +207,14 @@ function renderInline(text: string): React.ReactNode[] {
 interface MarkdownViewProps {
   content: string;
   className?: string;
+  compact?: boolean;
   onToggleTask?: (taskIndex: number) => void;
 }
 
 const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
   content,
   className = '',
+  compact = false,
   onToggleTask,
 }) => {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
@@ -576,7 +578,7 @@ const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
     );
   }
 
-  return <div data-user-content="1" className={`font-md-editor select-text break-words ${className}`}>{blocks}</div>;
+  return <div data-user-content="1" className={`font-md-editor select-text break-words ${compact ? 'md-view-compact' : ''} ${className}`}>{blocks}</div>;
 };
 
 export const MarkdownView = React.memo(MarkdownViewInner);

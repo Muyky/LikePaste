@@ -207,6 +207,7 @@ export const INITIAL_MOCK_SETTINGS: AppSettings = {
   pinImageScalePercent: 100,
   capsuleDefaultWidth: 220,
   markdownPreviewEnabled: true,
+  cardMarkdownMode: 'markdown',
   noviceMode: true,
   ocrEnabled: true,
   sensitiveProtectEnabled: true,

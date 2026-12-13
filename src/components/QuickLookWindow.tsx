@@ -43,7 +43,6 @@ import {
   parseOcrLayout,
   setCachedOcrLayout,
 } from './LiveTextImage';
-import { looksLikeMarkdown } from './MarkdownView';
 import { WysiwygMarkdownEditor } from './WysiwygMarkdownEditor';
 import { translate } from '../lib/i18n';
 import { useTheme } from '../hooks/useTheme';
@@ -151,6 +150,7 @@ export const QuickLookWindow: React.FC = () => {
   const [markdownPreviewEnabled, setMarkdownPreviewEnabled] = useState<boolean>(true);
   const [headerHovered, setHeaderHovered] = useState<boolean>(false);
   const [mdMode, setMdMode] = useState(false);
+  const [mdSourceMode, setMdSourceMode] = useState(false);
   const [textEditMode, setTextEditMode] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
@@ -241,6 +241,8 @@ export const QuickLookWindow: React.FC = () => {
     setOcrError(null);
     setExtractOpen(false);
     setTextEditMode(false);
+    setMdSourceMode(false);
+    setHeaderHovered(false);
     setFindOpen(false);
     setFindQuery('');
     setFindMatchIdx(0);
@@ -252,11 +254,7 @@ export const QuickLookWindow: React.FC = () => {
     if (item.contentType !== 'image') {
       setImageEditMode(false);
     }
-    setMdMode(
-      markdownPreviewEnabled &&
-        (item.contentType === 'text' || item.contentType === 'code') &&
-        looksLikeMarkdown(item.textContent)
-    );
+    setMdMode(markdownPreviewEnabled && item.contentType === 'text');
   }, [item?.id, flushSave, markdownPreviewEnabled]);
 
   useEffect(() => {
@@ -486,17 +484,27 @@ export const QuickLookWindow: React.FC = () => {
 
     void listen<AppSettings>('settings-updated', (e) => {
       setTheme(e.payload.theme);
+      setLanguage(e.payload.language === 'en-US' ? 'en-US' : 'zh-CN');
       setNoviceMode(e.payload.noviceMode !== false);
       setMarkdownPreviewEnabled(e.payload.markdownPreviewEnabled !== false);
     }).then((fn) => {
       unSettings = fn;
     });
 
+    const resetHover = () => setHeaderHovered(false);
+    const onVisibility = () => {
+      if (document.hidden) setHeaderHovered(false);
+    };
+    window.addEventListener('blur', resetHover);
+    document.addEventListener('visibilitychange', onVisibility);
+
     return () => {
       unItem?.();
       unMode?.();
       unSettings?.();
       unClip?.();
+      window.removeEventListener('blur', resetHover);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);
 
@@ -695,7 +703,11 @@ export const QuickLookWindow: React.FC = () => {
             </button>
           )}
           <span className="shrink-0 rounded-md bg-slate-900/5 px-1.5 py-0.5 text-[10.5px] text-slate-500 dark:bg-white/8 dark:text-slate-300">
-            {isImage ? item.previewTitle || 'PNG' : `${isEditableText ? draftText.length : item.charCount} 字`}
+            {isImage
+              ? item.previewTitle || 'PNG'
+              : language === 'en-US'
+                ? `${isEditableText ? draftText.length : item.charCount} chars`
+                : `${isEditableText ? draftText.length : item.charCount} 字`}
           </span>
           {quickToast && (
             <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-emerald-500/12 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400">
@@ -715,7 +727,17 @@ export const QuickLookWindow: React.FC = () => {
               ].join(' ')}
             >
               {saveState === 'saved' && <Check className="h-2.5 w-2.5" />}
-              {saveState === 'saving' ? '保存中' : saveState === 'error' ? '保存失败' : '已保存'}
+              {language === 'en-US'
+                ? saveState === 'saving'
+                  ? 'Saving'
+                  : saveState === 'error'
+                    ? 'Failed'
+                    : 'Saved'
+                : saveState === 'saving'
+                  ? '保存中'
+                  : saveState === 'error'
+                    ? '保存失败'
+                    : '已保存'}
             </span>
           )}
         </div>
@@ -723,7 +745,7 @@ export const QuickLookWindow: React.FC = () => {
         <div
           className={[
             'flex shrink-0 items-center gap-1 transition-opacity duration-150',
-            headerHovered || imageEditMode || findOpen || extractOpen || editingTitle
+            headerHovered || imageEditMode || findOpen || editingTitle
               ? 'pointer-events-auto opacity-100'
               : 'pointer-events-none opacity-0',
           ].join(' ')}
@@ -780,44 +802,90 @@ export const QuickLookWindow: React.FC = () => {
               >
                 <Search className="h-3.5 w-3.5" />
               </button>
-              <button
-                type="button"
-                title={textEditMode ? '完成编辑并保存 (Esc)' : '进入实时编辑模式（也可双击正文）'}
-                onClick={() => (textEditMode ? exitTextEditMode() : enterTextEditMode())}
-                className={[
-                  'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
-                  textEditMode
-                    ? 'bg-blue-500 text-white shadow-xs'
-                    : 'text-slate-500 hover:bg-slate-900/6 dark:text-slate-400 dark:hover:bg-white/10',
-                ].join(' ')}
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                {noviceMode && translate(language, textEditMode ? 'ql.done' : 'ql.edit')}
-              </button>
+              {!(mdMode && markdownPreviewEnabled) && (
+                <button
+                  type="button"
+                  title={
+                    language === 'en-US'
+                      ? textEditMode
+                        ? 'Done (Esc)'
+                        : 'Edit (or double-click text)'
+                      : textEditMode
+                        ? '完成编辑并保存 (Esc)'
+                        : '进入实时编辑模式（也可双击正文）'
+                  }
+                  onClick={() => (textEditMode ? exitTextEditMode() : enterTextEditMode())}
+                  className={[
+                    'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
+                    textEditMode
+                      ? 'bg-blue-500 text-white shadow-xs'
+                      : 'text-slate-500 hover:bg-slate-900/6 dark:text-slate-400 dark:hover:bg-white/10',
+                  ].join(' ')}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  {noviceMode && translate(language, textEditMode ? 'ql.done' : 'ql.edit')}
+                </button>
+              )}
             </>
           )}
           {markdownPreviewEnabled && (item.contentType === 'text' || item.contentType === 'code') && (
             <button
               type="button"
-              title={mdMode ? '切换回默认视图' : 'Markdown 所见即所得预览与编辑'}
+              title={
+                mdMode
+                  ? mdSourceMode
+                    ? language === 'en-US'
+                      ? 'Back to WYSIWYG'
+                      : '切换回所见即所得'
+                    : language === 'en-US'
+                      ? 'Edit Markdown Source'
+                      : '切换为 Markdown 源码'
+                  : language === 'en-US'
+                    ? 'Open Markdown WYSIWYG'
+                    : '使用 Markdown 所见即所得视图'
+              }
               onClick={() => {
                 setTextEditMode(false);
-                setMdMode((v) => !v);
+                if (!mdMode) {
+                  setMdMode(true);
+                  setMdSourceMode(false);
+                } else {
+                  setMdSourceMode((v) => !v);
+                }
               }}
               className={[
                 'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
-                mdMode
-                  ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
-                  : 'text-slate-500 hover:bg-slate-900/6 dark:text-slate-400 dark:hover:bg-white/10',
+                mdMode && mdSourceMode
+                  ? 'bg-blue-500 text-white shadow-xs'
+                  : mdMode
+                    ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
+                    : 'text-slate-500 hover:bg-slate-900/6 dark:text-slate-400 dark:hover:bg-white/10',
               ].join(' ')}
             >
               <Code2 className="h-3.5 w-3.5" />
-              {noviceMode && 'MD'}
+              {noviceMode &&
+                (mdMode
+                  ? mdSourceMode
+                    ? language === 'en-US'
+                      ? 'WYSIWYG'
+                      : '所见即所得'
+                    : language === 'en-US'
+                      ? 'Source'
+                      : '源码'
+                  : 'MD')}
             </button>
           )}
           <button
             type="button"
-            title={isImage ? '悬浮贴图置顶到屏幕' : '钉到桌面为持久便签卡片'}
+            title={
+              isImage
+                ? language === 'en-US'
+                  ? 'Pin floating image'
+                  : '悬浮贴图置顶到屏幕'
+                : language === 'en-US'
+                  ? 'Pin to desktop as sticky card'
+                  : '钉到桌面为持久便签卡片'
+            }
             onClick={() => void openPinImageWindow(item.id, false)}
             className="flex items-center gap-1 rounded-lg bg-blue-500/10 px-2 py-1 text-[11px] font-medium text-blue-600 transition-colors hover:bg-blue-500/20 dark:text-blue-400"
           >
@@ -869,12 +937,23 @@ export const QuickLookWindow: React.FC = () => {
                 ].join(' ')}
               >
                 <Pencil className="h-3.5 w-3.5" />
-                {noviceMode && (imageEditMode ? '完成' : '编辑')}
+                {noviceMode &&
+                  (language === 'en-US'
+                    ? imageEditMode
+                      ? 'Done'
+                      : 'Edit'
+                    : imageEditMode
+                      ? '完成'
+                      : '编辑')}
               </button>
               <button
                 type="button"
                 disabled={ocrLoading}
-                title="在右侧提取文字（还原图片排版 / 智能合并断行）"
+                title={
+                  language === 'en-US'
+                    ? 'Extract text on side panel'
+                    : '在右侧提取文字（还原图片排版 / 智能合并断行）'
+                }
                 onClick={() => void handleTriggerExtractText()}
                 className={[
                   'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50',
@@ -884,7 +963,14 @@ export const QuickLookWindow: React.FC = () => {
                 ].join(' ')}
               >
                 <ScanText className="h-3.5 w-3.5" />
-                {noviceMode && (ocrLoading ? '提取中' : '提字')}
+                {noviceMode &&
+                  (language === 'en-US'
+                    ? ocrLoading
+                      ? 'Extracting...'
+                      : 'Extract'
+                    : ocrLoading
+                      ? '提取中'
+                      : '提字')}
               </button>
             </>
           )}
@@ -914,7 +1000,7 @@ export const QuickLookWindow: React.FC = () => {
               className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-900/6 dark:text-slate-300 dark:hover:bg-white/10"
             >
               <FileText className="h-3.5 w-3.5" />
-              {noviceMode && '纯文本'}
+              {noviceMode && (language === 'en-US' ? 'Plain' : '纯文本')}
             </button>
           )}
           <button
@@ -1078,6 +1164,12 @@ export const QuickLookWindow: React.FC = () => {
           <WysiwygMarkdownEditor
             key={item.id}
             value={draftText}
+            sourceMode={mdSourceMode}
+            placeholder={
+              language === 'en-US'
+                ? 'Type Markdown here — live WYSIWYG formatting...'
+                : '输入内容，支持 Markdown 实时所见即所得排版...'
+            }
             onChange={handleDraftChange}
             onBlurFlush={() => {
               if (item && draftText !== item.textContent) {

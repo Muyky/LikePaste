@@ -60,6 +60,8 @@ interface ContextMenuProps {
   onToggleSensitive: () => void;
   onSendToScratchpad: () => void;
   onTogglePinboard: (pinboardId: number) => void;
+  cardRenderingMarkdown?: boolean;
+  onToggleCardMarkdown?: () => void;
   onIgnoreSourceApp: () => void;
   onDelete: () => void;
 }
@@ -94,6 +96,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onToggleSensitive,
   onSendToScratchpad,
   onTogglePinboard,
+  cardRenderingMarkdown = false,
+  onToggleCardMarkdown,
   onIgnoreSourceApp,
   onDelete,
 }) => {
@@ -546,6 +550,25 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               </div>
             )}
             <div className="space-y-0.5">
+              {item.contentType === 'text' && onToggleCardMarkdown && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onToggleCardMarkdown();
+                    onClose();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-[11px] transition-colors hover:bg-slate-900/6 dark:hover:bg-white/10"
+                >
+                  <FileText className="h-3 w-3 opacity-80" />
+                  {language.startsWith('en')
+                    ? cardRenderingMarkdown
+                      ? 'Show Card as Source'
+                      : 'Show Card as Markdown'
+                    : cardRenderingMarkdown
+                      ? '卡片切换为源码显示'
+                      : '卡片切换为 Markdown 显示'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

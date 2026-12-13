@@ -50,7 +50,7 @@ import { TYPE_META } from '../lib/itemUtils';
 import { useTheme } from '../hooks/useTheme';
 import type { AppLanguage, ClipboardItem, PinnedCard, ThemeMode } from '../types';
 import { LiveTextImage } from './LiveTextImage';
-import { looksLikeMarkdown, MarkdownView } from './MarkdownView';
+import { WysiwygMarkdownEditor } from './WysiwygMarkdownEditor';
 
 const STICKY_THEMES = [
   { id: 'default', dot: '#64748B', light: 'bg-white/94 text-slate-800 border-slate-900/12', dark: 'dark:bg-zinc-900/94 dark:text-slate-100 dark:border-white/14' },
@@ -123,7 +123,11 @@ export const PinImageWindow: React.FC = () => {
   const [capsuleNameDraft, setCapsuleNameDraft] = useState('');
   const [editingNote, setEditingNote] = useState(false);
   const [noteDraft, setNoteDraft] = useState('');
+  const [markdownPreviewEnabled, setMarkdownPreviewEnabled] = useState(true);
   const [mdRender, setMdRender] = useState(false);
+  const noteSaveTimerRef = useRef<number | null>(null);
+  const noteDraftRef = useRef('');
+  noteDraftRef.current = noteDraft;
   const [hovered, setHovered] = useState(false);
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [liveTextEnabled, setLiveTextEnabled] = useState(false);
@@ -150,11 +154,13 @@ export const PinImageWindow: React.FC = () => {
     void getSettings().then((s) => {
       setTheme(s.theme);
       setLanguage(s.language || 'zh-CN');
+      setMarkdownPreviewEnabled(s.markdownPreviewEnabled !== false);
     });
     let unsub: (() => void) | null = null;
     void subscribeSettingsUpdated((s) => {
       setTheme(s.theme);
       setLanguage(s.language || 'zh-CN');
+      setMarkdownPreviewEnabled(s.markdownPreviewEnabled !== false);
     }).then((fn) => {
       unsub = fn;
     });
@@ -268,10 +274,8 @@ export const PinImageWindow: React.FC = () => {
         if (found) {
           setItem(found);
           setNoteDraft(found.textContent);
-          setMdRender(
-            (found.contentType === 'text' || found.contentType === 'code') &&
-              looksLikeMarkdown(found.textContent)
-          );
+          const mdEnabled = appSettings ? appSettings.markdownPreviewEnabled !== false : true;
+          setMdRender(mdEnabled && found.contentType === 'text');
         }
       }
     };
@@ -702,16 +706,29 @@ export const PinImageWindow: React.FC = () => {
     }
   };
 
-  const commitNoteEdit = async () => {
+  const commitNoteEdit = async (explicitDraft?: string) => {
     setEditingNote(false);
-    if (!item || noteDraft === item.textContent) return;
-    try {
-      const updated = await updateItemContent(item.id, item.alias ?? null, noteDraft);
-      setItem(updated);
-      flashHint('已保存');
-    } catch {
-      flashHint('保存失败');
+    if (noteSaveTimerRef.current) {
+      window.clearTimeout(noteSaveTimerRef.current);
+      noteSaveTimerRef.current = null;
     }
+    const targetText = explicitDraft ?? noteDraftRef.current;
+    if (!item || targetText === item.textContent) return;
+    try {
+      const updated = await updateItemContent(item.id, item.alias ?? null, targetText);
+      setItem(updated);
+      flashHint(language.startsWith('en') ? 'Saved' : '已保存');
+    } catch {
+      flashHint(language.startsWith('en') ? 'Save failed' : '保存失败');
+    }
+  };
+
+  const handleWysiwygNoteChange = (next: string) => {
+    setNoteDraft(next);
+    if (noteSaveTimerRef.current) window.clearTimeout(noteSaveTimerRef.current);
+    noteSaveTimerRef.current = window.setTimeout(() => {
+      void commitNoteEdit(next);
+    }, 480);
   };
 
   const toggleLiveText = useCallback(() => {
@@ -1531,10 +1548,15 @@ export const PinImageWindow: React.FC = () => {
               item.contentType === 'text' ? 'font-md-editor' : 'font-code-modern'
             }`}
           />
-        ) : mdRender ? (
-          <div onDoubleClick={() => setEditingNote(true)} className="cursor-text">
-            <MarkdownView content={noteDraft} />
-          </div>
+        ) : mdRender && markdownPreviewEnabled ? (
+          <WysiwygMarkdownEditor
+            key={item.id}
+            value={noteDraft}
+            compact
+            fontSize={noteFontSize}
+            onChange={handleWysiwygNoteChange}
+            onBlurFlush={() => void commitNoteEdit()}
+          />
         ) : (
           <div
             data-user-content="1"

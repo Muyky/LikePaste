@@ -278,6 +278,7 @@ export interface AppSettings {
   pinImageScalePercent: number;
   capsuleDefaultWidth: number;
   markdownPreviewEnabled: boolean;
+  cardMarkdownMode: 'markdown' | 'source';
   noviceMode: boolean;
   ocrEnabled: boolean;
   sensitiveProtectEnabled: boolean;

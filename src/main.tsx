@@ -36,6 +36,9 @@ const NewCardWindow = lazy(() =>
 const CopyToastView = lazy(() =>
   import('./components/CopyToastView').then((m) => ({ default: m.CopyToastView }))
 );
+const PopupMenuWindow = lazy(() =>
+  import('./components/PopupMenuWindow').then((m) => ({ default: m.PopupMenuWindow }))
+);
 
 const params = new URLSearchParams(window.location.search);
 const view = params.get('view');
@@ -50,6 +53,7 @@ function RootView() {
   if (view === 'pin') return <PinImageWindow />;
   if (view === 'newcard') return <NewCardWindow />;
   if (view === 'toast') return <CopyToastView />;
+  if (view === 'popup-menu') return <PopupMenuWindow />;
   return <App />;
 }
 

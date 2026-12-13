@@ -127,6 +127,10 @@ fn default_pin_image_scale_percent() -> u32 {
     100
 }
 
+fn default_card_markdown_mode() -> String {
+    "markdown".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
@@ -176,6 +180,8 @@ pub struct AppSettings {
     pub capsule_default_width: u32,
     #[serde(default = "default_true")]
     pub markdown_preview_enabled: bool,
+    #[serde(default = "default_card_markdown_mode")]
+    pub card_markdown_mode: String, // "markdown" | "source"
     pub novice_mode: bool,
     pub ocr_enabled: bool,
     pub sensitive_protect_enabled: bool,
@@ -233,6 +239,7 @@ impl Default for AppSettings {
             pin_image_scale_percent: default_pin_image_scale_percent(),
             capsule_default_width: default_capsule_width(),
             markdown_preview_enabled: true,
+            card_markdown_mode: default_card_markdown_mode(),
             novice_mode: true,
             ocr_enabled: true,
             sensitive_protect_enabled: true,
