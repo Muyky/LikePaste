@@ -683,8 +683,12 @@
 
   /* ---------- 5. Global i18n, Ribbon & Nav ---------- */
   window.setLang = function (lang) {
-    if (!dict[lang]) lang = 'zh';
+    if (!dict[lang]) lang = 'en';
     document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+    document.title =
+      lang === 'en'
+        ? 'LikePaste — Card-First Windows Clipboard & Multi-Spatial Desktop Workspace'
+        : 'LikePaste — 卡片界面 × 多空间桌面剪贴板工作台';
     try { localStorage.setItem('lp_lang', lang); } catch (e) {}
 
     var nodes = document.querySelectorAll('[data-i]');
@@ -749,7 +753,7 @@
   var savedLang = null;
   try { savedLang = localStorage.getItem('lp_lang'); } catch (e) {}
   if (!savedLang) {
-    savedLang = (navigator.language || 'zh').toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en';
+    savedLang = 'en';
   }
   window.setLang(savedLang);
 })();
