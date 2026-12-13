@@ -88,6 +88,7 @@ export const SettingsWindow: React.FC = () => {
   const [draft, setDraft] = useState<AppSettings>(() => ({ ...DEFAULT_APP_SETTINGS }));
   const draftRef = useRef<AppSettings>(draft);
   draftRef.current = draft;
+  const loadedRef = useRef(false);
   useTheme(draft.theme);
   const [newIgnoreInput, setNewIgnoreInput] = useState('');
   const [runningApps, setRunningApps] = useState<RunningAppInfo[]>([]);
@@ -134,11 +135,15 @@ export const SettingsWindow: React.FC = () => {
 
   useEffect(() => {
     void getSettings().then((s) => {
+      loadedRef.current = true;
+      draftRef.current = s;
       setDraft(s);
     });
 
     let unlisten: (() => void) | undefined;
     void subscribeSettingsUpdated((s) => {
+      loadedRef.current = true;
+      draftRef.current = s;
       setDraft(s);
     }).then((fn) => {
       unlisten = fn;
@@ -146,9 +151,13 @@ export const SettingsWindow: React.FC = () => {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        void saveSettings(draftRef.current).catch(() => {}).finally(() => {
+        if (loadedRef.current) {
+          void saveSettings(draftRef.current).catch(() => {}).finally(() => {
+            void closeSettings();
+          });
+        } else {
           void closeSettings();
-        });
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -165,6 +174,7 @@ export const SettingsWindow: React.FC = () => {
   }, [statusMsg]);
 
   const persist = async (next: AppSettings, successText = '设置已保存并立即生效') => {
+    draftRef.current = next;
     setDraft(next);
     try {
       await saveSettings(next);
@@ -225,9 +235,13 @@ export const SettingsWindow: React.FC = () => {
   };
 
   const handleCloseSettings = () => {
-    void saveSettings(draftRef.current).catch(() => {}).finally(() => {
+    if (loadedRef.current) {
+      void saveSettings(draftRef.current).catch(() => {}).finally(() => {
+        void closeSettings();
+      });
+    } else {
       void closeSettings();
-    });
+    }
   };
 
   const t = (key: Parameters<typeof translate>[1]) => translate(draft.language, key);
@@ -553,20 +567,31 @@ export const SettingsWindow: React.FC = () => {
                         value={Math.max(2000, Math.min(15000, draft.smartActionDurationMs || 4000))}
                         onChange={(e) => {
                           const ms = Number(e.target.value);
-                          setDraft((prev) => ({ ...prev, smartActionDurationMs: ms }));
+                          const next = { ...draftRef.current, smartActionDurationMs: ms };
+                          draftRef.current = next;
+                          setDraft(next);
                         }}
-                        onMouseUp={() =>
+                        onMouseUp={() => {
+                          const cur = draftRef.current;
                           void persist(
-                            draft,
-                            `智能动作停留 ${((draft.smartActionDurationMs || 4000) / 1000).toFixed(1)} 秒`
-                          )
-                        }
-                        onTouchEnd={() =>
+                            cur,
+                            `智能动作停留 ${((cur.smartActionDurationMs || 4000) / 1000).toFixed(1)} 秒`
+                          );
+                        }}
+                        onTouchEnd={() => {
+                          const cur = draftRef.current;
                           void persist(
-                            draft,
-                            `智能动作停留 ${((draft.smartActionDurationMs || 4000) / 1000).toFixed(1)} 秒`
-                          )
-                        }
+                            cur,
+                            `智能动作停留 ${((cur.smartActionDurationMs || 4000) / 1000).toFixed(1)} 秒`
+                          );
+                        }}
+                        onKeyUp={() => {
+                          const cur = draftRef.current;
+                          void persist(
+                            cur,
+                            `智能动作停留 ${((cur.smartActionDurationMs || 4000) / 1000).toFixed(1)} 秒`
+                          );
+                        }}
                         className="h-1.5 flex-1 cursor-pointer accent-indigo-500"
                       />
                       <span className="w-10 shrink-0 text-right font-mono text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
@@ -796,20 +821,31 @@ export const SettingsWindow: React.FC = () => {
                       value={Math.max(2000, Math.min(15000, draft.imageQuickAccessDurationMs || 5000))}
                       onChange={(e) => {
                         const ms = Number(e.target.value);
-                        setDraft((prev) => ({ ...prev, imageQuickAccessDurationMs: ms }));
+                        const next = { ...draftRef.current, imageQuickAccessDurationMs: ms };
+                        draftRef.current = next;
+                        setDraft(next);
                       }}
-                      onMouseUp={() =>
+                      onMouseUp={() => {
+                        const cur = draftRef.current;
                         void persist(
-                          draft,
-                          `图片浮窗停留 ${((draft.imageQuickAccessDurationMs || 5000) / 1000).toFixed(1)} 秒`
-                        )
-                      }
-                      onTouchEnd={() =>
+                          cur,
+                          `图片浮窗停留 ${((cur.imageQuickAccessDurationMs || 5000) / 1000).toFixed(1)} 秒`
+                        );
+                      }}
+                      onTouchEnd={() => {
+                        const cur = draftRef.current;
                         void persist(
-                          draft,
-                          `图片浮窗停留 ${((draft.imageQuickAccessDurationMs || 5000) / 1000).toFixed(1)} 秒`
-                        )
-                      }
+                          cur,
+                          `图片浮窗停留 ${((cur.imageQuickAccessDurationMs || 5000) / 1000).toFixed(1)} 秒`
+                        );
+                      }}
+                      onKeyUp={() => {
+                        const cur = draftRef.current;
+                        void persist(
+                          cur,
+                          `图片浮窗停留 ${((cur.imageQuickAccessDurationMs || 5000) / 1000).toFixed(1)} 秒`
+                        );
+                      }}
                       className="h-1.5 flex-1 cursor-pointer accent-blue-500"
                     />
                     <span className="w-10 shrink-0 text-right font-mono text-[11px] font-semibold text-blue-600 dark:text-blue-400">
@@ -922,20 +958,31 @@ export const SettingsWindow: React.FC = () => {
                             value={Math.max(25, Math.min(200, draft.pinImageScalePercent || 100))}
                             onChange={(e) => {
                               const pct = Number(e.target.value);
-                              setDraft((prev) => ({ ...prev, pinImageScalePercent: pct }));
+                              const next = { ...draftRef.current, pinImageScalePercent: pct };
+                              draftRef.current = next;
+                              setDraft(next);
                             }}
-                            onMouseUp={() =>
+                            onMouseUp={() => {
+                              const cur = draftRef.current;
                               void persist(
-                                draft,
-                                `贴图固定比例 ${draft.pinImageScalePercent || 100}%`
-                              )
-                            }
-                            onTouchEnd={() =>
+                                cur,
+                                `贴图固定比例 ${cur.pinImageScalePercent || 100}%`
+                              );
+                            }}
+                            onTouchEnd={() => {
+                              const cur = draftRef.current;
                               void persist(
-                                draft,
-                                `贴图固定比例 ${draft.pinImageScalePercent || 100}%`
-                              )
-                            }
+                                cur,
+                                `贴图固定比例 ${cur.pinImageScalePercent || 100}%`
+                              );
+                            }}
+                            onKeyUp={() => {
+                              const cur = draftRef.current;
+                              void persist(
+                                cur,
+                                `贴图固定比例 ${cur.pinImageScalePercent || 100}%`
+                              );
+                            }}
                             className="h-1.5 flex-1 cursor-pointer accent-blue-500"
                           />
                           <span className="w-10 shrink-0 text-right font-mono text-[11px] font-semibold text-blue-600 dark:text-blue-400">
@@ -1433,10 +1480,13 @@ export const SettingsWindow: React.FC = () => {
                       value={draft[s.key]}
                       onChange={(e) => {
                         const val = Number(e.target.value);
-                        setDraft((prev) => ({ ...prev, [s.key]: val }));
+                        const next = { ...draftRef.current, [s.key]: val };
+                        draftRef.current = next;
+                        setDraft(next);
                       }}
-                      onMouseUp={() => void persist(draft, '窗口尺寸已实时更新')}
-                      onTouchEnd={() => void persist(draft, '窗口尺寸已实时更新')}
+                      onMouseUp={() => void persist(draftRef.current, '窗口尺寸已实时更新')}
+                      onTouchEnd={() => void persist(draftRef.current, '窗口尺寸已实时更新')}
+                      onKeyUp={() => void persist(draftRef.current, '窗口尺寸已实时更新')}
                       className="h-1.5 w-full cursor-pointer accent-blue-500 disabled:cursor-not-allowed disabled:opacity-45"
                     />
                   </div>
@@ -1741,7 +1791,12 @@ export const SettingsWindow: React.FC = () => {
                   allowEmpty={row.allowEmpty}
                   allowSingleKey={row.key === 'quickLookShortcut'}
                   placeholder={row.allowEmpty ? '未设置' : '点击录制'}
-                  onChange={(val) => setDraft((prev) => ({ ...prev, [row.key]: val }))}
+                  onChange={(val) =>
+                    void persist(
+                      { ...draftRef.current, [row.key]: val },
+                      '快捷键已保存并立即生效'
+                    )
+                  }
                 />
               </div>
             ))}

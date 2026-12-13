@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { listen } from '@tauri-apps/api/event';
+import React, { useEffect, useRef, useState } from 'react';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   ArrowLeftToLine,
   ArrowRightToLine,
@@ -77,6 +77,8 @@ function renderMenuIcon(name?: string | null) {
 export const PopupMenuWindow: React.FC = () => {
   const [payload, setPayload] = useState<PopupMenuPayload | null>(null);
   const [theme, setTheme] = useState<ThemeMode>('system');
+  const lastSeqRef = useRef<number>(0);
+  const openedAtRef = useRef<number>(0);
 
   useTheme(theme);
 
@@ -84,38 +86,59 @@ export const PopupMenuWindow: React.FC = () => {
     document.documentElement.style.background = 'transparent';
     document.body.style.background = 'transparent';
 
+    const applyPayload = (p: PopupMenuPayload | null) => {
+      if (!p) return;
+      const nextSeq = p.seq ?? 0;
+      if (nextSeq === 0 || nextSeq !== lastSeqRef.current) {
+        lastSeqRef.current = nextSeq;
+        openedAtRef.current = Date.now();
+        setPayload(p);
+      }
+    };
+
     void getSettings().then((s) => setTheme(s.theme));
-    void getPendingPopupMenu().then((p) => {
-      if (p) setPayload(p);
-    });
+    void getPendingPopupMenu().then(applyPayload);
 
     let unsubMenu: (() => void) | null = null;
     let unsubSettings: (() => void) | null = null;
 
-    void listen<PopupMenuPayload>('popup-menu-open', (ev) => {
-      if (ev.payload) setPayload(ev.payload);
-    }).then((fn) => {
-      unsubMenu = fn;
-    });
+    void getCurrentWindow()
+      .listen<PopupMenuPayload>('popup-menu-open', (ev) => {
+        applyPayload(ev.payload);
+      })
+      .then((fn) => {
+        unsubMenu = fn;
+      });
 
     void subscribeSettingsUpdated((s) => setTheme(s.theme)).then((fn) => {
       unsubSettings = fn;
     });
 
-    const onBlur = () => void hidePopupMenu();
+    const onFocus = () => {
+      openedAtRef.current = Date.now();
+      void getPendingPopupMenu().then(applyPayload);
+    };
+    const onBlur = () => {
+      if (Date.now() - openedAtRef.current < 180) return;
+      setPayload(null);
+      void hidePopupMenu();
+    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        setPayload(null);
         void hidePopupMenu();
       }
     };
 
+    window.addEventListener('focus', onFocus);
     window.addEventListener('blur', onBlur);
     window.addEventListener('keydown', onKeyDown);
 
     return () => {
       unsubMenu?.();
       unsubSettings?.();
+      window.removeEventListener('focus', onFocus);
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('keydown', onKeyDown);
     };
@@ -136,13 +159,14 @@ export const PopupMenuWindow: React.FC = () => {
             )}
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                setPayload(null);
                 void executePopupMenuAction(
                   payload.menuKind,
                   payload.targetId ?? null,
                   item.id
-                )
-              }
+                );
+              }}
               className={[
                 'flex h-8 w-full items-center justify-between gap-2 rounded-lg px-2.5 text-left text-[12px] font-medium transition-colors',
                 item.danger

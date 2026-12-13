@@ -25,6 +25,7 @@ use crate::smart_detect::{SmartActionButton, SmartActionPayload};
 use crate::win32_helper::platform;
 
 static TOAST_SEQ: AtomicU64 = AtomicU64::new(0);
+static POPUP_MENU_SEQ: AtomicU64 = AtomicU64::new(1);
 static CTRL_PIN_DRAG_ACTIVE: AtomicBool = AtomicBool::new(false);
 static CAPSULE_PREVIEW_ANCHORS: once_cell::sync::Lazy<
     Mutex<std::collections::HashMap<i64, (i32, i32)>>,
@@ -46,6 +47,7 @@ pub struct PopupMenuItemSpec {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PopupMenuPayload {
+    pub seq: u64,
     pub menu_kind: String,
     pub target_id: Option<i64>,
     pub items: Vec<PopupMenuItemSpec>,
@@ -2612,11 +2614,12 @@ fn update_pinned_card(
 
 fn open_custom_popup_menu(
     app: &AppHandle,
-    payload: PopupMenuPayload,
+    mut payload: PopupMenuPayload,
     cursor_phys_x: i32,
     cursor_phys_y: i32,
     anchor_above: bool,
 ) -> Result<(), String> {
+    payload.seq = POPUP_MENU_SEQ.fetch_add(1, Ordering::SeqCst);
     if let Ok(mut pending) = PENDING_POPUP_MENU.lock() {
         *pending = Some(payload.clone());
     }
@@ -2627,7 +2630,7 @@ fn open_custom_popup_menu(
         .filter(|it| it.separator_before.unwrap_or(false))
         .count();
     let logical_w = 232.0_f64;
-    let logical_h = (payload.items.len() as f64 * 32.0 + sep_count as f64 * 9.0 + 28.0).max(64.0);
+    let logical_h = (payload.items.len() as f64 * 32.0 + sep_count as f64 * 9.0 + 32.0).max(64.0);
 
     let win = if let Some(w) = app.get_webview_window("popup_menu") {
         w
@@ -2685,6 +2688,7 @@ fn open_custom_popup_menu(
     if let Ok(hwnd) = win.hwnd() {
         platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, phys_w, phys_h);
     }
+    let _ = win.emit("popup-menu-open", &payload);
     let _ = app.emit_to("popup_menu", "popup-menu-open", payload);
     let _ = win.show();
     let _ = win.set_focus();
@@ -2698,6 +2702,9 @@ fn get_pending_popup_menu() -> Option<PopupMenuPayload> {
 
 #[tauri::command]
 fn hide_popup_menu(app: AppHandle) {
+    if let Ok(mut pending) = PENDING_POPUP_MENU.lock() {
+        *pending = None;
+    }
     if let Some(win) = app.get_webview_window("popup_menu") {
         let _ = win.hide();
     }
@@ -2710,6 +2717,9 @@ fn execute_popup_menu_action(
     target_id: Option<i64>,
     action: String,
 ) {
+    if let Ok(mut pending) = PENDING_POPUP_MENU.lock() {
+        *pending = None;
+    }
     if let Some(win) = app.get_webview_window("popup_menu") {
         let _ = win.hide();
     }
@@ -2900,6 +2910,7 @@ fn show_pin_context_menu(
     open_custom_popup_menu(
         &app,
         PopupMenuPayload {
+            seq: 0,
             menu_kind: "pin".to_string(),
             target_id: Some(card_id),
             items,
@@ -4369,6 +4380,7 @@ pub fn run() {
                                 let _ = open_custom_popup_menu(
                                     app,
                                     PopupMenuPayload {
+                                        seq: 0,
                                         menu_kind: "tray".to_string(),
                                         target_id: None,
                                         items,

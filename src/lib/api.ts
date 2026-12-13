@@ -1262,6 +1262,7 @@ export interface PopupMenuItemSpec {
 }
 
 export interface PopupMenuPayload {
+  seq?: number;
   menuKind: 'pin' | 'tray' | string;
   targetId?: number | null;
   items: PopupMenuItemSpec[];

@@ -76,7 +76,12 @@ pub fn classify_text(text: &str) -> (ContentType, Option<String>, Option<String>
         );
     }
 
-    // 3. Code heuristics
+    // 3. Markdown documents (including prose + fenced code blocks) should stay Text
+    if looks_like_markdown_document(trimmed) {
+        return (ContentType::Text, None, None);
+    }
+
+    // 4. Code heuristics
     if looks_like_code(trimmed) {
         let lang = detect_code_language(trimmed);
         return (
@@ -89,6 +94,101 @@ pub fn classify_text(text: &str) -> (ContentType, Option<String>, Option<String>
     (ContentType::Text, None, None)
 }
 
+fn has_cjk(s: &str) -> bool {
+    s.chars().any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c))
+}
+
+fn is_cjk_prose_line(line: &str) -> bool {
+    let t = line.trim();
+    if t.is_empty() {
+        return false;
+    }
+    if t.starts_with("//") || t.starts_with("/*") || t.starts_with('*') || t.starts_with("--") {
+        return false;
+    }
+    if !has_cjk(t) {
+        return false;
+    }
+    let has_zh_punct = ['，', '。', '！', '？', '；', '：', '、', '（', '）']
+        .iter()
+        .any(|ch| t.contains(*ch));
+    let has_code_syntax = t.ends_with(';')
+        || t.ends_with('{')
+        || t.ends_with('}')
+        || t.contains("=>")
+        || t.contains("::");
+    has_zh_punct || !has_code_syntax
+}
+
+fn is_markdown_heading(line: &str) -> bool {
+    let t = line.trim_start();
+    if !t.starts_with('#') {
+        return false;
+    }
+    let hashes = t.bytes().take_while(|&b| b == b'#').count();
+    (1..=6).contains(&hashes) && t.as_bytes().get(hashes) == Some(&b' ')
+}
+
+fn is_markdown_table_sep(line: &str) -> bool {
+    let t = line.trim();
+    t.contains('|') && t.contains("---") && t.chars().all(|c| matches!(c, '|' | '-' | ':' | ' '))
+}
+
+fn looks_like_markdown_document(s: &str) -> bool {
+    let lines: Vec<&str> = s.lines().collect();
+    if lines.is_empty() {
+        return false;
+    }
+
+    let mut has_fence = false;
+    let mut in_fence = false;
+    let mut prose_outside_fence = 0usize;
+    let mut md_struct_lines = 0usize;
+
+    for raw in &lines {
+        let t = raw.trim();
+        if t.starts_with("```") || t.starts_with("~~~") {
+            has_fence = true;
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence || t.is_empty() {
+            continue;
+        }
+
+        if is_markdown_heading(t)
+            || t.starts_with("- [ ] ")
+            || t.starts_with("- [x] ")
+            || t.starts_with("- [X] ")
+            || t.starts_with("> ")
+            || is_markdown_table_sep(t)
+        {
+            md_struct_lines += 1;
+            prose_outside_fence += 1;
+            continue;
+        }
+
+        if is_cjk_prose_line(t)
+            || ((t.starts_with("- ") || t.starts_with("* ") || t.starts_with("+ ")) && has_cjk(t))
+            || (!t.ends_with(';') && !t.ends_with('{') && !t.ends_with('}') && t.split_whitespace().count() >= 3)
+        {
+            prose_outside_fence += 1;
+        }
+    }
+
+    if has_fence && prose_outside_fence >= 1 {
+        return true;
+    }
+    if md_struct_lines >= 1 && prose_outside_fence >= 2 {
+        return true;
+    }
+
+    let has_inline_md = (s.contains("**") && s.matches("**").count() >= 2)
+        || (s.contains("](") && s.contains('[') && s.contains(')'));
+    let prose_lines = lines.iter().filter(|l| is_cjk_prose_line(l)).count();
+    has_inline_md && prose_lines >= 1
+}
+
 fn is_color_string(s: &str) -> bool {
     if let Some(hex) = s.strip_prefix('#') {
         return matches!(hex.len(), 3 | 6 | 8) && hex.chars().all(|c| c.is_ascii_hexdigit());
@@ -99,15 +199,67 @@ fn is_color_string(s: &str) -> bool {
         && lower.len() <= 40
 }
 
+fn is_code_like_line(line: &str) -> bool {
+    let t = line.trim();
+    if t.is_empty() {
+        return false;
+    }
+    let code_prefixes = [
+        "fn ", "pub ", "const ", "let ", "var ", "function ", "import ", "export ",
+        "class ", "interface ", "type ", "struct ", "enum ", "impl ", "def ", "async ",
+        "return ", "if ", "for ", "while ", "SELECT ", "CREATE ", "ALTER ", "FROM ",
+        "WHERE ", "package ", "#include", "using ",
+    ];
+    if code_prefixes.iter().any(|p| t.starts_with(p)) {
+        return true;
+    }
+    t.contains("=>")
+        || t.contains("::")
+        || t.contains("->")
+        || t.ends_with(';')
+        || t.ends_with('{')
+        || t == "}"
+        || t == "};"
+        || t == "});"
+}
+
 fn looks_like_code(s: &str) -> bool {
-    let lines = s.lines().count();
+    let non_empty: Vec<&str> = s.lines().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
+    if non_empty.is_empty() {
+        return false;
+    }
+
+    // Pure JSON object / array literal
+    if (s.starts_with('{') && s.ends_with('}') && s.contains(':'))
+        || (s.starts_with('[') && s.ends_with(']') && s.contains('{'))
+    {
+        return true;
+    }
+
+    // Natural-language CJK prose guard (>40% prose lines => text)
+    let prose_count = non_empty.iter().filter(|l| is_cjk_prose_line(l)).count();
+    if prose_count * 100 / non_empty.len() > 40 {
+        return false;
+    }
+
+    // Single-line CLI command
+    if non_empty.len() == 1 {
+        let line = non_empty[0];
+        let cli_prefixes = [
+            "git ", "docker ", "curl ", "pnpm ", "npm ", "cargo ", "pip ", "python ", "kubectl ",
+        ];
+        let has_zh_punct = ['，', '。', '！', '？', '；', '：'].iter().any(|c| line.contains(*c));
+        return cli_prefixes.iter().any(|p| line.starts_with(p)) && !has_zh_punct;
+    }
+
     let indicators = [
         "fn ", "pub fn ", "const ", "let ", "function ", "import ", "export ",
         "class ", "interface ", "def ", "return ", "=>", "SELECT ", "FROM ",
-        "curl ", "docker ", "git ", "pnpm ", "npm ", "cargo ",
+        "curl ", "docker ", "git ", "pnpm ", "npm ", "cargo ", "::", "->",
     ];
     let hit_count = indicators.iter().filter(|k| s.contains(**k)).count();
-    (lines >= 2 && hit_count >= 1) || hit_count >= 2 || (s.starts_with('{') && s.ends_with('}') && s.contains(':'))
+    let code_lines = non_empty.iter().filter(|l| is_code_like_line(l)).count();
+    hit_count >= 2 && (code_lines * 100 / non_empty.len() >= 35)
 }
 
 fn detect_code_language(s: &str) -> &'static str {
@@ -834,4 +986,36 @@ pub fn spawn_clipboard_monitor(app: AppHandle, db: Arc<Database>) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::classify_text;
+    use crate::models::ContentType;
+
+    #[test]
+    fn markdown_with_code_block_is_classified_as_text() {
+        let md = "# 部署说明\n\n请先运行以下命令：\n\n```ts\nconst x = 1;\nexport function run() { return x; }\n```\n\n完成后检查日志。";
+        let (ct, _, _) = classify_text(md);
+        assert_eq!(ct, ContentType::Text);
+    }
+
+    #[test]
+    fn chinese_prose_mentioning_code_keywords_stays_text() {
+        let text = "今天我们讨论一下 git commit 规范，以及 => 箭头函数在项目中的使用注意。\n记得在提交前跑一遍测试。";
+        let (ct, _, _) = classify_text(text);
+        assert_eq!(ct, ContentType::Text);
+    }
+
+    #[test]
+    fn real_code_and_json_and_cli_remain_code() {
+        let ts_code = "import { useState } from 'react';\nexport function Counter() {\n  const [n, setN] = useState(0);\n  return n;\n}";
+        assert_eq!(classify_text(ts_code).0, ContentType::Code);
+
+        let json_str = "{\"name\": \"likepaste\", \"version\": \"2.1.1\"}";
+        assert_eq!(classify_text(json_str).0, ContentType::Code);
+
+        let cli = "git commit -m \"fix: update\"";
+        assert_eq!(classify_text(cli).0, ContentType::Code);
+    }
 }

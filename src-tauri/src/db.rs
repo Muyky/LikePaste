@@ -13,6 +13,36 @@ use crate::models::{
 pub struct Database {
     conn: Mutex<Connection>,
     images_dir: PathBuf,
+    settings_backup_path: PathBuf,
+}
+
+fn parse_settings_resilient(raw: &str) -> Option<AppSettings> {
+    if let Ok(parsed) = serde_json::from_str::<AppSettings>(raw) {
+        return Some(parsed);
+    }
+    let Ok(serde_json::Value::Object(incoming)) = serde_json::from_str::<serde_json::Value>(raw)
+    else {
+        return None;
+    };
+    let Ok(serde_json::Value::Object(mut base)) = serde_json::to_value(AppSettings::default()) else {
+        return None;
+    };
+    for (k, v) in incoming {
+        if v.is_null() {
+            continue;
+        }
+        if let Some(default_val) = base.get(&k).cloned() {
+            // Only overwrite if type family matches (or test-deserialize candidate)
+            let mut candidate = base.clone();
+            candidate.insert(k.clone(), v.clone());
+            if serde_json::from_value::<AppSettings>(serde_json::Value::Object(candidate)).is_ok() {
+                base.insert(k, v);
+            } else {
+                base.insert(k, default_val);
+            }
+        }
+    }
+    serde_json::from_value::<AppSettings>(serde_json::Value::Object(base)).ok()
 }
 
 impl Database {
@@ -280,9 +310,15 @@ impl Database {
             );
         }
 
+        let settings_backup_path = db_path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("settings.json");
+
         Ok(Self {
             conn: Mutex::new(conn),
             images_dir,
+            settings_backup_path,
         })
     }
 
@@ -1116,26 +1152,50 @@ impl Database {
     }
 
     pub fn get_settings(&self) -> AppSettings {
-        let Ok(conn) = self.conn.lock() else {
-            return AppSettings::default();
-        };
-        let raw: Option<String> = conn
-            .query_row("SELECT value FROM kv_settings WHERE key = 'app_settings'", [], |r| r.get(0))
-            .optional()
-            .unwrap_or(None);
-        raw.and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+        if let Ok(conn) = self.conn.lock() {
+            let raw: Option<String> = conn
+                .query_row("SELECT value FROM kv_settings WHERE key = 'app_settings'", [], |r| {
+                    r.get(0)
+                })
+                .optional()
+                .unwrap_or(None);
+            if let Some(ref s) = raw {
+                if let Some(parsed) = parse_settings_resilient(s) {
+                    return parsed;
+                }
+            }
+            if let Ok(backup_raw) = std::fs::read_to_string(&self.settings_backup_path) {
+                if let Some(parsed) = parse_settings_resilient(&backup_raw) {
+                    if let Ok(json) = serde_json::to_string(&parsed) {
+                        let _ = conn.execute(
+                            "INSERT INTO kv_settings (key, value) VALUES ('app_settings', ?1)
+                             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                            params![json],
+                        );
+                    }
+                    return parsed;
+                }
+            }
+        }
+        AppSettings::default()
     }
 
     pub fn save_settings(&self, settings: &AppSettings) -> Result<(), String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let json = serde_json::to_string(settings).map_err(|e| e.to_string())?;
-        conn.execute(
-            "INSERT INTO kv_settings (key, value) VALUES ('app_settings', ?1)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![json],
-        )
-        .map_err(|e| e.to_string())?;
+        {
+            let conn = self.conn.lock().map_err(|e| e.to_string())?;
+            conn.execute(
+                "INSERT INTO kv_settings (key, value) VALUES ('app_settings', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![json],
+            )
+            .map_err(|e| e.to_string())?;
+            let _ = conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE);");
+        }
+        let tmp_path = self.settings_backup_path.with_extension("json.tmp");
+        if std::fs::write(&tmp_path, &json).is_ok() {
+            let _ = std::fs::rename(&tmp_path, &self.settings_backup_path);
+        }
         Ok(())
     }
 
@@ -2917,6 +2977,46 @@ mod tests {
         assert_eq!(page2.len(), 1);
         assert!(page1.iter().all(|x| x.id != page2[0].id));
         assert!([i1.id, i2.id, i3.id].contains(&page2[0].id));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_resilient_parse_preserves_custom_values_on_null_or_unknown_fields() {
+        let dir = std::env::temp_dir().join(format!(
+            "likepaste_settings_test_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Database::open(&dir.join("test.db"), dir.join("images")).unwrap();
+
+        let partial = r#"{
+            "language": "en-US",
+            "noviceMode": false,
+            "capsuleDefaultWidth": 300,
+            "cardMarkdownMode": null,
+            "shelfHeight": "invalid-string-type",
+            "legacyRemovedKey": 42
+        }"#;
+        let parsed = super::parse_settings_resilient(partial).unwrap();
+        assert_eq!(parsed.language, "en-US");
+        assert!(!parsed.novice_mode);
+        assert_eq!(parsed.capsule_default_width, 300);
+        assert_eq!(parsed.card_markdown_mode, "markdown");
+        assert_eq!(parsed.shelf_height, 340);
+
+        // Save and verify settings.json backup fallback works
+        db.save_settings(&parsed).unwrap();
+        assert!(dir.join("settings.json").exists());
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute("DELETE FROM kv_settings WHERE key = 'app_settings'", [])
+                .unwrap();
+        }
+        let recovered = db.get_settings();
+        assert_eq!(recovered.language, "en-US");
+        assert_eq!(recovered.capsule_default_width, 300);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
