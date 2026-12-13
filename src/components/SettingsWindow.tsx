@@ -6,7 +6,9 @@ import {
   Bell,
   BookOpen,
   Check,
+  ChevronDown,
   Download,
+  FileText,
   FolderOpen,
   Keyboard,
   Lock,
@@ -33,6 +35,7 @@ import {
   clearUnpinned,
   closeSettings,
   exportBackupToDesktop,
+  getLogFilePath,
   getSettings,
   getSettingsFilePath,
   getStorageInfo,
@@ -99,6 +102,10 @@ export const SettingsWindow: React.FC = () => {
   const [pinboards, setPinboards] = useState<Pinboard[]>([]);
   const [storageInfo, setStorageInfo] = useState<StorageInfo | null>(null);
   const [settingsFilePath, setSettingsFilePath] = useState<string>('');
+  const [logFilePath, setLogFilePath] = useState<string>('');
+  const [settingsSearch, setSettingsSearch] = useState('');
+  const [advancedGeneralOpen, setAdvancedGeneralOpen] = useState(false);
+  const [advancedOverlaysOpen, setAdvancedOverlaysOpen] = useState(false);
   const [backupImportMode, setBackupImportMode] = useState<'merge' | 'replace'>('merge');
   const [backupBusy, setBackupBusy] = useState(false);
   const [lastBackupPath, setLastBackupPath] = useState<string | null>(null);
@@ -132,6 +139,7 @@ export const SettingsWindow: React.FC = () => {
       void loadRunningApps();
       void getStorageInfo().then(setStorageInfo);
       void getSettingsFilePath().then(setSettingsFilePath).catch(() => {});
+      void getLogFilePath().then(setLogFilePath).catch(() => {});
     } else if (tab === 'rules') {
       void listPinboards().then(setPinboards);
     }
@@ -276,37 +284,79 @@ export const SettingsWindow: React.FC = () => {
 
       {/* Modern Dual-Column Body: Left Sidebar Navigation + Right Scrollable Content */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <aside className="flex w-40 shrink-0 flex-col gap-3 overflow-y-auto border-r border-slate-900/8 bg-slate-900/[0.02] p-2.5 dark:border-white/10 dark:bg-white/[0.02]">
+        <aside className="flex w-44 shrink-0 flex-col gap-2.5 overflow-y-auto border-r border-slate-900/8 bg-slate-900/[0.02] p-2.5 dark:border-white/10 dark:bg-white/[0.02]">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3 w-3 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={settingsSearch}
+              onChange={(e) => setSettingsSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && settingsSearch.trim()) {
+                  const q = settingsSearch.trim().toLowerCase();
+                  const kwMap: Record<TabId, string> = {
+                    general: '常规 语言 主题 音效 钉住 纯文本 markdown 源码 富文本 office 快照 general language theme sound markdown rich snapshot',
+                    overlays: '浮窗 提示 智能动作 复制提示 图片 贴图 缩放 胶囊 保存 目录 overlay toast smart action image pin save',
+                    layout: '布局 尺寸 底部 顶部 侧边 居中 鼠标 卡片 宽度 锁定 胶囊 layout size shelf drawer popover card width capsule',
+                    shortcuts: '快捷键 热键 呼出 粘贴 预览 队列 shortcut hotkey',
+                    rules: '智能规则 自动化 看板 追踪 星标 rule automation pinboard',
+                    privacy: '隐私 数据 清理 屏蔽 脱敏 备份 导出 导入 配置 日志 privacy cleanup ignore sensitive backup export import log settings',
+                    stats: '统计 使用 图表 分布 stats chart usage',
+                    guide: '帮助 新手 手册 更新 版本 github guide help manual update version',
+                  };
+                  const first = (Object.keys(kwMap) as TabId[]).find((id) => kwMap[id].includes(q));
+                  if (first) setTab(first);
+                }
+              }}
+              placeholder={draft.language === 'en-US' ? 'Filter settings...' : '搜索设置项...'}
+              className="h-7 w-full rounded-lg border border-slate-900/10 bg-white/80 pr-6 pl-7 text-[11px] text-slate-700 outline-none focus:border-blue-500 dark:border-white/10 dark:bg-zinc-800/80 dark:text-slate-200"
+            />
+            {settingsSearch && (
+              <button
+                type="button"
+                onClick={() => setSettingsSearch('')}
+                className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              >
+                <X className="h-2.5 w-2.5" />
+              </button>
+            )}
+          </div>
           {(
             [
               {
                 group: t('settings.group.basic'),
                 items: [
-                  { id: 'general', label: t('settings.tab.general'), Icon: Sliders },
-                  { id: 'overlays', label: t('settings.tab.overlays'), Icon: Bell },
-                  { id: 'layout', label: t('settings.tab.layout'), Icon: Maximize2 },
-                  { id: 'shortcuts', label: t('settings.tab.shortcuts'), Icon: Keyboard },
+                  { id: 'general', label: t('settings.tab.general'), Icon: Sliders, kw: '常规 语言 主题 音效 钉住 纯文本 markdown 源码 富文本 office 快照 general language theme sound markdown rich snapshot' },
+                  { id: 'overlays', label: t('settings.tab.overlays'), Icon: Bell, kw: '浮窗 提示 智能动作 复制提示 图片 贴图 缩放 胶囊 保存 目录 overlay toast smart action image pin save' },
+                  { id: 'layout', label: t('settings.tab.layout'), Icon: Maximize2, kw: '布局 尺寸 底部 顶部 侧边 居中 鼠标 卡片 宽度 锁定 胶囊 layout size shelf drawer popover card width capsule' },
+                  { id: 'shortcuts', label: t('settings.tab.shortcuts'), Icon: Keyboard, kw: '快捷键 热键 呼出 粘贴 预览 队列 shortcut hotkey' },
                 ],
               },
               {
                 group: t('settings.group.auto'),
                 items: [
-                  { id: 'rules', label: t('settings.tab.rules'), Icon: Sparkles },
-                  { id: 'privacy', label: t('settings.tab.privacy'), Icon: Shield },
-                  { id: 'stats', label: t('settings.tab.stats'), Icon: BarChart3 },
+                  { id: 'rules', label: t('settings.tab.rules'), Icon: Sparkles, kw: '智能规则 自动化 看板 追踪 星标 rule automation pinboard' },
+                  { id: 'privacy', label: t('settings.tab.privacy'), Icon: Shield, kw: '隐私 数据 清理 屏蔽 脱敏 备份 导出 导入 配置 日志 privacy cleanup ignore sensitive backup export import log settings' },
+                  { id: 'stats', label: t('settings.tab.stats'), Icon: BarChart3, kw: '统计 使用 图表 分布 stats chart usage' },
                 ],
               },
               {
                 group: t('settings.group.help'),
-                items: [{ id: 'guide', label: t('settings.tab.guide'), Icon: BookOpen }],
+                items: [{ id: 'guide', label: t('settings.tab.guide'), Icon: BookOpen, kw: '帮助 新手 手册 更新 版本 github guide help manual update version' }],
               },
             ] as const
-          ).map(({ group, items }) => (
+          ).map(({ group, items }) => {
+            const q = settingsSearch.trim().toLowerCase();
+            const filtered = q
+              ? items.filter((it) => it.label.toLowerCase().includes(q) || it.kw.includes(q))
+              : items;
+            if (filtered.length === 0) return null;
+            return (
             <div key={group} className="space-y-0.5">
               <div className="px-2 pb-1 text-[10px] font-semibold tracking-wider text-slate-400 uppercase dark:text-slate-500">
                 {group}
               </div>
-              {items.map(({ id, label, Icon }) => (
+              {filtered.map(({ id, label, Icon }) => (
                 <button
                   key={id}
                   type="button"
@@ -323,7 +373,8 @@ export const SettingsWindow: React.FC = () => {
                 </button>
               ))}
             </div>
-          ))}
+            );
+          })}
         </aside>
 
         {/* Main Content */}
@@ -857,6 +908,18 @@ export const SettingsWindow: React.FC = () => {
                     </span>
                   </div>
 
+                  {/* Collapsible Advanced Image Pin & Save Options */}
+                  <div className="rounded-xl border border-slate-900/8 bg-slate-900/[0.02] dark:border-white/10 dark:bg-white/[0.03]">
+                    <button
+                      type="button"
+                      onClick={() => setAdvancedOverlaysOpen((v) => !v)}
+                      className="flex w-full items-center justify-between px-3 py-2 text-[11px] font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+                    >
+                      <span>{draft.language === 'en-US' ? 'Advanced Image Pin & Save Options' : '更多进阶配置（静默保存目录 / 贴图默认尺寸）'}</span>
+                      <ChevronDown className={`h-3.5 w-3.5 transition-transform ${advancedOverlaysOpen ? 'rotate-180' : ''}`} />
+                    </button>
+                    {advancedOverlaysOpen && (
+                      <div className="space-y-2.5 border-t border-slate-900/6 p-2.5 dark:border-white/8">
                   {/* Custom Silent Image Save Directory */}
                   <div className="space-y-1 rounded-xl bg-slate-900/[0.03] px-2.5 py-2 dark:bg-white/[0.04]">
                     <div className="flex items-center justify-between gap-2">
@@ -1020,6 +1083,9 @@ export const SettingsWindow: React.FC = () => {
                       </div>
                     )}
                   </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -1147,6 +1213,18 @@ export const SettingsWindow: React.FC = () => {
               </button>
             </div>
 
+            {/* Collapsible Advanced General Options */}
+            <div className="rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] dark:border-white/10 dark:bg-white/[0.03]">
+              <button
+                type="button"
+                onClick={() => setAdvancedGeneralOpen((v) => !v)}
+                className="flex w-full items-center justify-between px-3.5 py-2.5 text-left font-semibold text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white"
+              >
+                <span>{draft.language === 'en-US' ? 'More Advanced Options (Plain Text / Markdown / Office Snapshot)' : '更多进阶配置（纯文本默认 / Markdown / Office 无损快照）'}</span>
+                <ChevronDown className={`h-4 w-4 transition-transform ${advancedGeneralOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {advancedGeneralOpen && (
+                <div className="space-y-3 border-t border-slate-900/6 p-3 dark:border-white/8">
             {/* Default Plain Text */}
             <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
               <div>
@@ -1317,6 +1395,9 @@ export const SettingsWindow: React.FC = () => {
                   ].join(' ')}
                 />
               </button>
+            </div>
+                </div>
+              )}
             </div>
           </>
         )}
@@ -1962,6 +2043,28 @@ export const SettingsWindow: React.FC = () => {
                   >
                     <FolderOpen className="h-3 w-3" />
                     定位文件
+                  </button>
+                </div>
+              )}
+
+              {logFilePath && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-900/8 bg-white/70 px-2.5 py-2 dark:border-white/10 dark:bg-zinc-900/50">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1 text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                      <FileText className="h-3 w-3 text-slate-400" />
+                      {draft.language === 'en-US' ? 'Local Diagnostic Log (Zero Telemetry)' : '本地诊断日志（仅本机记录异常，零上传）'}
+                    </div>
+                    <div className="truncate font-mono text-[10px] text-slate-500 dark:text-slate-400" title={logFilePath}>
+                      {logFilePath}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void revealInExplorer(logFilePath)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-900/6 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-900/12 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/16"
+                  >
+                    <FolderOpen className="h-3 w-3" />
+                    {draft.language === 'en-US' ? 'Locate Log' : '定位日志'}
                   </button>
                 </div>
               )}

@@ -1,16 +1,29 @@
-import React from 'react';
+import React, { useState } from 'react';
+import pkg from '../../package.json';
 import {
+  ArrowUpRight,
   BookOpen,
+  CheckCircle2,
   Command,
+  Download,
   FileCode2,
   Image as ImageIcon,
   Layers,
+  Loader2,
   Pin,
+  RefreshCw,
   ScanText,
   ShieldCheck,
   Sparkles,
   Wand2,
 } from 'lucide-react';
+import {
+  checkGitHubReleaseUpdate,
+  GITHUB_REPO_SLUG,
+  GITHUB_REPO_URL,
+  openExternalUrl,
+  type UpdateCheckResult,
+} from '../lib/api';
 import type { AppLanguage } from '../types';
 
 const SHORTCUTS_ZH = [
@@ -165,9 +178,121 @@ export const UserGuidePanel: React.FC<UserGuidePanelProps> = ({
   const isEn = language.startsWith('en');
   const shortcuts = isEn ? SHORTCUTS_EN : SHORTCUTS_ZH;
   const features = isEn ? FEATURES_EN : FEATURES_ZH;
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
+
+  const handleCheckUpdate = async () => {
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    try {
+      const res = await checkGitHubReleaseUpdate(pkg.version);
+      setUpdateResult(res);
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   return (
     <div className="space-y-4">
+      {/* Version & Manual GitHub Update Check */}
+      <div className="space-y-2.5 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-slate-800 dark:text-slate-100">
+                LikePaste v{pkg.version}
+              </span>
+              <button
+                type="button"
+                onClick={() => void openExternalUrl(GITHUB_REPO_URL)}
+                className="inline-flex items-center gap-0.5 rounded-md bg-slate-900/5 px-1.5 py-0.5 font-mono text-[10px] text-slate-500 hover:bg-slate-900/10 hover:text-slate-800 dark:bg-white/8 dark:text-slate-400 dark:hover:text-white"
+              >
+                {GITHUB_REPO_SLUG}
+                <ArrowUpRight className="h-2.5 w-2.5" />
+              </button>
+            </div>
+            <div className="mt-0.5 text-[10.5px] text-slate-500 dark:text-slate-400">
+              {isEn
+                ? 'Manual update check only — LikePaste never connects to the internet in the background.'
+                : '仅手动点击时联网检查 GitHub Releases，日常运行 100% 离线'}
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={checkingUpdate}
+            onClick={() => void handleCheckUpdate()}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-blue-500 px-3 py-1.5 text-[11px] font-semibold text-white shadow-xs transition-colors hover:bg-blue-600 disabled:opacity-60"
+          >
+            {checkingUpdate ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
+            )}
+            {checkingUpdate
+              ? isEn
+                ? 'Checking...'
+                : '检查中...'
+              : isEn
+                ? 'Check for Updates'
+                : '检查更新'}
+          </button>
+        </div>
+
+        {updateResult && (
+          <div className="rounded-xl border border-slate-900/8 bg-white/75 p-2.5 text-[11px] dark:border-white/10 dark:bg-zinc-900/60">
+            {updateResult.status === 'update-available' ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-blue-600 dark:text-blue-400">
+                    {isEn
+                      ? `New version available: v${updateResult.latestVersion}`
+                      : `发现新版本：v${updateResult.latestVersion}`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void openExternalUrl(
+                        updateResult.releaseUrl || `${GITHUB_REPO_URL}/releases`
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg bg-blue-500 px-2.5 py-1 text-[10.5px] font-semibold text-white hover:bg-blue-600"
+                  >
+                    <Download className="h-3 w-3" />
+                    {isEn ? 'Download on GitHub' : '前往 GitHub 下载'}
+                  </button>
+                </div>
+                {updateResult.releaseNotes && (
+                  <pre className="max-h-28 overflow-y-auto rounded-lg bg-slate-900/[0.03] p-2 font-sans text-[10.5px] whitespace-pre-wrap text-slate-600 dark:bg-white/[0.04] dark:text-slate-300">
+                    {updateResult.releaseNotes}
+                  </pre>
+                )}
+              </div>
+            ) : updateResult.status === 'up-to-date' ? (
+              <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  {isEn
+                    ? `You are on the latest version (v${updateResult.currentVersion}).`
+                    : `当前已是最新版本 (v${updateResult.currentVersion})`}
+                </span>
+              </div>
+            ) : updateResult.status === 'no-release' ? (
+              <div className="text-slate-500 dark:text-slate-400">
+                {isEn
+                  ? 'No public GitHub Release published yet.'
+                  : 'GitHub 仓库暂未发布公开 Release，请稍后再试'}
+              </div>
+            ) : (
+              <div className="text-amber-600 dark:text-amber-400">
+                {isEn
+                  ? `Update check failed: ${updateResult.errorMessage || 'Network unavailable'}`
+                  : `检查更新失败：${updateResult.errorMessage || '网络不可用'}`}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* Novice Mode Toggle */}
       <div className="flex items-center justify-between gap-3 rounded-2xl border border-blue-500/20 bg-blue-500/[0.04] p-3.5 dark:border-blue-400/20 dark:bg-blue-500/[0.06]">
         <div>

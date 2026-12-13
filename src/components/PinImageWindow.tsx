@@ -131,7 +131,14 @@ export const PinImageWindow: React.FC = () => {
   const [hovered, setHovered] = useState(false);
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [liveTextEnabled, setLiveTextEnabled] = useState(false);
+  const [morphing, setMorphing] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
+
+  const endMorphAfterPaint = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => setMorphing(false));
+    });
+  }, []);
 
   const savedSizeRef = useRef<{ w: number; h: number }>({ w: 360, h: 280 });
   const hintTimerRef = useRef<number | null>(null);
@@ -454,26 +461,32 @@ export const PinImageWindow: React.FC = () => {
 
   const undockToForm = useCallback(
     async (toForm: 'capsule' | 'card') => {
+      setMorphing(true);
       setRenamingCapsule(false);
       setEditingNote(false);
       setStripPeeking(false);
-      if (cardId > 0) {
-        const updated = await undockPinnedCard(cardId, toForm).catch(() => null);
-        if (updated) setCard(updated);
-      } else {
-        const sz =
-          toForm === 'card'
-            ? new LogicalSize(savedSizeRef.current.w, savedSizeRef.current.h)
-            : new LogicalSize(capsuleSize.w, capsuleSize.h);
-        await getCurrentWindow().setSize(sz).catch(() => {});
+      try {
+        if (cardId > 0) {
+          const updated = await undockPinnedCard(cardId, toForm).catch(() => null);
+          if (updated) setCard(updated);
+        } else {
+          const sz =
+            toForm === 'card'
+              ? new LogicalSize(savedSizeRef.current.w, savedSizeRef.current.h)
+              : new LogicalSize(capsuleSize.w, capsuleSize.h);
+          await getCurrentWindow().setSize(sz).catch(() => {});
+        }
+        setStripEdge(null);
+        setCollapsed(toForm === 'capsule');
+      } finally {
+        endMorphAfterPaint();
       }
-      setStripEdge(null);
-      setCollapsed(toForm === 'capsule');
     },
-    [cardId, capsuleSize.w, capsuleSize.h]
+    [cardId, capsuleSize.w, capsuleSize.h, endMorphAfterPaint]
   );
 
   const toggleCollapse = async () => {
+    setMorphing(true);
     setRenamingCapsule(false);
     setEditingNote(false);
     setStripPeeking(false);
@@ -527,11 +540,14 @@ export const PinImageWindow: React.FC = () => {
       }
     } catch {
       // Keep window state aligned if resize fails
+    } finally {
+      endMorphAfterPaint();
     }
   };
 
   const dockToScreenEdge = async (edge: 'left' | 'right' | 'auto') => {
     if (cardId <= 0) return;
+    setMorphing(true);
     setRenamingCapsule(false);
     setEditingNote(false);
     setStripPeeking(false);
@@ -545,6 +561,8 @@ export const PinImageWindow: React.FC = () => {
       }
     } catch {
       // ignore
+    } finally {
+      endMorphAfterPaint();
     }
   };
 
@@ -989,7 +1007,7 @@ export const PinImageWindow: React.FC = () => {
         ].join(' ')}
       >
         <div
-          style={{ opacity }}
+          style={{ opacity: morphing ? 0 : opacity }}
           onMouseDown={(e) =>
             startDrag(e, true, (altHeld) => undockToForm(altHeld ? 'card' : 'capsule'))
           }
@@ -1035,8 +1053,8 @@ export const PinImageWindow: React.FC = () => {
       <div
         style={
           ctrlPreviewPos
-            ? { width: capsuleSize.w, height: capsuleSize.h, opacity }
-            : { opacity }
+            ? { width: capsuleSize.w, height: capsuleSize.h, opacity: morphing ? 0 : opacity }
+            : { opacity: morphing ? 0 : opacity }
         }
         draggable={ctrlHeld && canHtml5CtrlDrag}
         onMouseEnter={(e) => {
@@ -1214,7 +1232,7 @@ export const PinImageWindow: React.FC = () => {
   if (isImage) {
     return (
       <div
-        style={{ opacity }}
+        style={{ opacity: morphing ? 0 : opacity }}
         onMouseEnter={(e) => {
           setHovered(true);
           if (e.ctrlKey !== ctrlHeld) setCtrlHeld(e.ctrlKey);
@@ -1369,7 +1387,7 @@ export const PinImageWindow: React.FC = () => {
 
   return (
     <div
-      style={{ opacity }}
+      style={{ opacity: morphing ? 0 : opacity }}
       draggable={ctrlHeld && canCardCtrlDrag}
       onMouseEnter={(e) => {
         setHovered(true);

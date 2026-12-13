@@ -452,6 +452,107 @@ export async function getSettingsFilePath(): Promise<string> {
   return 'settings.json (Browser Preview)';
 }
 
+export async function getLogFilePath(): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>('get_log_file_path');
+  }
+  return 'logs/likepaste.log (Browser Preview)';
+}
+
+export const GITHUB_REPO_SLUG = 'Muyky/LikePaste';
+export const GITHUB_REPO_URL = `https://github.com/${GITHUB_REPO_SLUG}`;
+
+export interface UpdateCheckResult {
+  status: 'up-to-date' | 'update-available' | 'no-release' | 'error';
+  currentVersion: string;
+  latestVersion?: string;
+  releaseUrl?: string;
+  releaseNotes?: string;
+  publishedAt?: string;
+  errorMessage?: string;
+}
+
+export function compareSemver(a: string, b: string): number {
+  const parse = (v: string) =>
+    v
+      .trim()
+      .replace(/^v/i, '')
+      .split('-')[0]
+      .split('.')
+      .map((n) => parseInt(n, 10) || 0);
+  const pa = parse(a);
+  const pb = parse(b);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i++) {
+    const va = pa[i] ?? 0;
+    const vb = pb[i] ?? 0;
+    if (va > vb) return 1;
+    if (va < vb) return -1;
+  }
+  return 0;
+}
+
+export async function checkGitHubReleaseUpdate(
+  currentVersion: string
+): Promise<UpdateCheckResult> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 10000);
+  try {
+    const resp = await fetch(
+      `https://api.github.com/repos/${GITHUB_REPO_SLUG}/releases/latest`,
+      {
+        headers: { Accept: 'application/vnd.github+json' },
+        signal: controller.signal,
+      }
+    );
+    if (resp.status === 404) {
+      return { status: 'no-release', currentVersion };
+    }
+    if (!resp.ok) {
+      return {
+        status: 'error',
+        currentVersion,
+        errorMessage: `GitHub API (${resp.status})`,
+      };
+    }
+    const data = (await resp.json()) as {
+      tag_name?: string;
+      html_url?: string;
+      body?: string;
+      published_at?: string;
+    };
+    const latest = (data.tag_name ?? '').replace(/^v/i, '').trim();
+    if (!latest) {
+      return { status: 'no-release', currentVersion };
+    }
+    const cmp = compareSemver(latest, currentVersion);
+    if (cmp > 0) {
+      return {
+        status: 'update-available',
+        currentVersion,
+        latestVersion: latest,
+        releaseUrl: data.html_url || `${GITHUB_REPO_URL}/releases`,
+        releaseNotes: (data.body || '').trim(),
+        publishedAt: data.published_at,
+      };
+    }
+    return {
+      status: 'up-to-date',
+      currentVersion,
+      latestVersion: latest,
+      releaseUrl: data.html_url || `${GITHUB_REPO_URL}/releases`,
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      currentVersion,
+      errorMessage: err instanceof Error ? err.message : String(err),
+    };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 export async function saveSettings(settings: AppSettings): Promise<void> {
   if (isTauriRuntime()) {
     return invoke('save_settings', { settings });

@@ -1,6 +1,7 @@
 mod clipboard;
 mod db;
 mod image_meta;
+mod logger;
 mod models;
 mod ocr;
 mod rich_paste;
@@ -158,7 +159,22 @@ fn position_image_qa_window(
     }
 }
 
+fn is_main_or_quicklook_visible(app: &AppHandle) -> bool {
+    let main_vis = app
+        .get_webview_window("main")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+    let ql_vis = app
+        .get_webview_window("quicklook")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+    main_vis || ql_vis
+}
+
 pub fn show_image_quick_access(app: &AppHandle, payload: ImageQuickAccessPayload, position: &str) {
+    if is_main_or_quicklook_visible(app) {
+        return;
+    }
     if let Some(smart) = app.get_webview_window("smart_action") {
         let _ = smart.hide();
     }
@@ -195,6 +211,9 @@ pub fn show_image_quick_access(app: &AppHandle, payload: ImageQuickAccessPayload
 }
 
 pub fn show_smart_action(app: &AppHandle, payload: SmartActionPayload, position: &str) {
+    if is_main_or_quicklook_visible(app) {
+        return;
+    }
     if let Some(qa) = app.get_webview_window("image_quick_access") {
         let _ = qa.hide();
     }
@@ -328,6 +347,66 @@ pub fn show_copy_toast(app: &AppHandle, item: ClipboardItem, position: &str) {
             }
         }
     });
+}
+
+pub fn show_system_notice_toast(app: &AppHandle, message: &str) {
+    let Some(toast) = app.get_webview_window("toast") else {
+        return;
+    };
+    if let Some(work) = platform::get_cursor_monitor_work_area() {
+        let w = (360.0 * work.scale_factor).round() as i32;
+        let h = (42.0 * work.scale_factor).round() as i32;
+        let margin = (24.0 * work.scale_factor).round() as i32;
+        let x = work.x + (work.width - w) / 2;
+        let y = work.y + margin;
+        let target_pos = PhysicalPosition::new(x, y);
+        let target_size = PhysicalSize::new(w as u32, h as u32);
+        let _ = toast.set_position(target_pos);
+        let _ = toast.set_size(target_size);
+        let _ = toast.set_position(target_pos);
+    }
+    let _ = toast.emit("system-notice-toast", serde_json::json!({ "message": message }));
+
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(hwnd) = toast.hwnd() {
+            platform::make_window_click_through_no_activate(hwnd.0 as isize);
+            platform::show_window_no_activate(hwnd.0 as isize);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = toast.show();
+    }
+
+    let seq = TOAST_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+    let app_clone = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(2600));
+        if TOAST_SEQ.load(Ordering::SeqCst) == seq {
+            if let Some(t) = app_clone.get_webview_window("toast") {
+                #[cfg(target_os = "windows")]
+                {
+                    if let Ok(hwnd) = t.hwnd() {
+                        platform::hide_window_direct(hwnd.0 as isize);
+                    }
+                }
+                let _ = t.hide();
+            }
+        }
+    });
+}
+
+fn elevated_paste_notice_text(app: &AppHandle) -> &'static str {
+    let is_en = app
+        .try_state::<AppState>()
+        .map(|s| s.db.get_settings().language == "en-US")
+        .unwrap_or(false);
+    if is_en {
+        "Target window runs as Administrator — copied, press Ctrl+V to paste"
+    } else {
+        "目标窗口为管理员权限，已复制到剪贴板，请按 Ctrl+V 手动粘贴"
+    }
 }
 
 struct AppState {
@@ -746,9 +825,16 @@ fn paste_clipboard_item_direct(app: &AppHandle, item: &ClipboardItem, hide_main_
         }
     }
 
-    std::thread::spawn(|| {
-        platform::restore_focus_and_paste();
-    });
+    if platform::is_foreground_elevated_above_self() {
+        show_system_notice_toast(app, elevated_paste_notice_text(app));
+        std::thread::spawn(|| {
+            platform::restore_focus_only();
+        });
+    } else {
+        std::thread::spawn(|| {
+            platform::restore_focus_and_paste();
+        });
+    }
     Ok(())
 }
 
@@ -1235,6 +1321,13 @@ fn get_settings_file_path(state: State<AppState>) -> String {
 }
 
 #[tauri::command]
+fn get_log_file_path() -> String {
+    logger::log_file_path()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
 fn open_settings(app: AppHandle) {
     show_settings_window(&app);
 }
@@ -1508,9 +1601,16 @@ fn paste_item(
     }
 
     if auto_paste {
-        std::thread::spawn(|| {
-            platform::restore_focus_and_paste();
-        });
+        if platform::is_foreground_elevated_above_self() {
+            show_system_notice_toast(&app, elevated_paste_notice_text(&app));
+            std::thread::spawn(|| {
+                platform::restore_focus_only();
+            });
+        } else {
+            std::thread::spawn(|| {
+                platform::restore_focus_and_paste();
+            });
+        }
     }
     Ok(mode.to_string())
 }
@@ -1581,9 +1681,16 @@ fn paste_table_as_markdown(
         hide_shelf_and_quicklook(&app);
     }
     if auto_paste {
-        std::thread::spawn(|| {
-            platform::restore_focus_and_paste();
-        });
+        if platform::is_foreground_elevated_above_self() {
+            show_system_notice_toast(&app, elevated_paste_notice_text(&app));
+            std::thread::spawn(|| {
+                platform::restore_focus_only();
+            });
+        } else {
+            std::thread::spawn(|| {
+                platform::restore_focus_and_paste();
+            });
+        }
     }
     Ok(md)
 }
@@ -1603,9 +1710,16 @@ fn paste_mathml_for_word(
         hide_shelf_and_quicklook(&app);
     }
     if auto_paste {
-        std::thread::spawn(|| {
-            platform::restore_focus_and_paste();
-        });
+        if platform::is_foreground_elevated_above_self() {
+            show_system_notice_toast(&app, elevated_paste_notice_text(&app));
+            std::thread::spawn(|| {
+                platform::restore_focus_only();
+            });
+        } else {
+            std::thread::spawn(|| {
+                platform::restore_focus_and_paste();
+            });
+        }
     }
     Ok(())
 }
@@ -1629,9 +1743,16 @@ fn paste_image_item(
     }
 
     if auto_paste {
-        std::thread::spawn(|| {
-            platform::restore_focus_and_paste();
-        });
+        if platform::is_foreground_elevated_above_self() {
+            show_system_notice_toast(&app, elevated_paste_notice_text(&app));
+            std::thread::spawn(|| {
+                platform::restore_focus_only();
+            });
+        } else {
+            std::thread::spawn(|| {
+                platform::restore_focus_and_paste();
+            });
+        }
     }
     Ok(())
 }
@@ -4022,6 +4143,9 @@ fn guess_image_mime(path: &Path) -> &'static str {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if !platform::acquire_single_instance_lock() {
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .register_uri_scheme_protocol("likepaste-img", |ctx, request| {
@@ -4166,6 +4290,7 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .expect("failed to resolve app data dir");
+            logger::init(&app_data);
             let db_path = app_data.join("likepaste.db");
             let images_dir = app_data.join("images");
             let db = Arc::new(Database::open(&db_path, images_dir).expect("failed to open sqlite db"));
@@ -4531,6 +4656,7 @@ pub fn run() {
             list_running_apps,
             get_settings,
             get_settings_file_path,
+            get_log_file_path,
             save_settings,
             set_keep_open,
             resize_shelf_height,

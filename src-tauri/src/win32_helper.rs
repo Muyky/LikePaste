@@ -59,8 +59,11 @@ pub mod platform {
     use crate::models::RunningAppInfo;
     use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt;
-    use windows::core::PWSTR;
-    use windows::Win32::Foundation::{BOOL, GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, POINT};
+    use windows::core::{w, PWSTR};
+    use windows::Win32::Foundation::{
+        CloseHandle, GetLastError, BOOL, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, GlobalFree,
+        HANDLE, HGLOBAL, HWND, LPARAM, POINT,
+    };
     use windows::Win32::Graphics::Dwm::{
         DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CLOAK, DWMWA_COLOR_NONE,
         DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
@@ -83,9 +86,10 @@ pub mod platform {
         HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_SZ,
     };
     use windows::Win32::System::Threading::{
-        GetCurrentProcess, GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW,
-        PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        CreateMutexW, GetCurrentProcess, GetCurrentProcessId, OpenProcess, OpenProcessToken,
+        QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
+    use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
     use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
@@ -1344,6 +1348,88 @@ pub mod platform {
         }
     }
 
+    pub fn acquire_single_instance_lock() -> bool {
+        unsafe {
+            let Ok(handle) = CreateMutexW(None, false, w!("Local\\LikePaste_SingleInstance_Mutex_v2"))
+            else {
+                return true;
+            };
+            if GetLastError() == ERROR_ALREADY_EXISTS {
+                let _ = CloseHandle(handle);
+                return false;
+            }
+            // Intentionally leak the mutex handle for the lifetime of the process
+            let _ = handle;
+            true
+        }
+    }
+
+    fn is_process_token_elevated(process_handle: HANDLE) -> Option<bool> {
+        unsafe {
+            let mut token = HANDLE::default();
+            if OpenProcessToken(process_handle, TOKEN_QUERY, &mut token).is_err() {
+                return None;
+            }
+            let mut elevation = TOKEN_ELEVATION::default();
+            let mut ret_len = 0u32;
+            let ok = GetTokenInformation(
+                token,
+                TokenElevation,
+                Some(&mut elevation as *mut TOKEN_ELEVATION as *mut core::ffi::c_void),
+                std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+                &mut ret_len,
+            )
+            .is_ok();
+            let _ = CloseHandle(token);
+            if ok {
+                Some(elevation.TokenIsElevated != 0)
+            } else {
+                None
+            }
+        }
+    }
+
+    pub fn is_foreground_elevated_above_self() -> bool {
+        unsafe {
+            let raw = LAST_FOREGROUND_HWND.load(Ordering::SeqCst);
+            let hwnd = if raw != 0 {
+                HWND(raw as *mut core::ffi::c_void)
+            } else {
+                GetForegroundWindow()
+            };
+            if hwnd.0.is_null() {
+                return false;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid == 0 || pid == GetCurrentProcessId() {
+                return false;
+            }
+            let self_elevated = is_process_token_elevated(GetCurrentProcess()).unwrap_or(false);
+            if self_elevated {
+                return false;
+            }
+            match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                Ok(proc_handle) => {
+                    let target_elevated = is_process_token_elevated(proc_handle).unwrap_or(false);
+                    let _ = CloseHandle(proc_handle);
+                    target_elevated
+                }
+                Err(_) => GetLastError() == ERROR_ACCESS_DENIED,
+            }
+        }
+    }
+
+    pub fn restore_focus_only() {
+        let raw = LAST_FOREGROUND_HWND.load(Ordering::SeqCst);
+        if raw != 0 {
+            unsafe {
+                let hwnd = HWND(raw as *mut core::ffi::c_void);
+                let _ = SetForegroundWindow(hwnd);
+            }
+        }
+    }
+
     pub fn restore_focus_and_paste() {
         let raw = LAST_FOREGROUND_HWND.load(Ordering::SeqCst);
         if raw != 0 {
@@ -1486,5 +1572,8 @@ pub mod platform {
     pub fn write_clipboard_raw_formats(_plain_text: &str, _formats: &[(String, Vec<u8>)]) -> Result<(), String> { Ok(()) }
     pub fn read_clipboard_text() -> Option<String> { None }
     pub fn write_clipboard_text(_text: &str) -> Result<(), String> { Ok(()) }
+    pub fn acquire_single_instance_lock() -> bool { true }
+    pub fn is_foreground_elevated_above_self() -> bool { false }
+    pub fn restore_focus_only() {}
     pub fn restore_focus_and_paste() {}
 }

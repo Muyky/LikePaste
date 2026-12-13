@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, PictureInPicture2 } from 'lucide-react';
+import { Check, PictureInPicture2, ShieldAlert } from 'lucide-react';
 import { listen } from '@tauri-apps/api/event';
 import { getSettings, resolveImageSrc } from '../lib/api';
 import { playCopySound } from '../lib/sound';
@@ -35,6 +35,7 @@ export const CopyToastView: React.FC = () => {
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [dragGhost, setDragGhost] = useState<DragGhostState | null>(null);
+  const [systemNotice, setSystemNotice] = useState<string | null>(null);
 
   useEffect(() => {
     const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -51,12 +52,23 @@ export const CopyToastView: React.FC = () => {
     let unToast: (() => void) | undefined;
     let unSettings: (() => void) | undefined;
     let unGhost: (() => void) | undefined;
+    let unNotice: (() => void) | undefined;
 
     void listen<ClipboardItem>('copy-toast', (e) => {
+      setSystemNotice(null);
       setItem(e.payload);
       setSeq((n) => n + 1);
     }).then((fn) => {
       unToast = fn;
+    });
+
+    void listen<{ message?: string }>('system-notice-toast', (e) => {
+      const msg = e.payload?.message?.trim();
+      if (msg) {
+        setSystemNotice(msg);
+      }
+    }).then((fn) => {
+      unNotice = fn;
     });
 
     void listen<AppSettings>('settings-updated', (e) => {
@@ -80,6 +92,7 @@ export const CopyToastView: React.FC = () => {
       unToast?.();
       unSettings?.();
       unGhost?.();
+      unNotice?.();
     };
   }, []);
 
@@ -116,6 +129,17 @@ export const CopyToastView: React.FC = () => {
               {dragGhost.insideMain ? '拖出窗口松手贴图 · Esc 取消' : '松手贴为桌面卡片'}
             </div>
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (systemNotice) {
+    return (
+      <div className="pointer-events-none flex h-screen w-screen items-center justify-center bg-transparent px-1">
+        <div className="animate-toast-pill flex h-8 max-w-full items-center gap-2 rounded-full border border-amber-500/35 bg-amber-50/96 px-3.5 text-[11.5px] font-medium text-amber-900 shadow-md dark:border-amber-400/35 dark:bg-amber-950/95 dark:text-amber-100">
+          <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+          <span className="truncate">{systemNotice}</span>
         </div>
       </div>
     );

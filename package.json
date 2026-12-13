@@ -1,7 +1,7 @@
 {
   "name": "likepaste",
   "private": true,
-  "version": "2.1.4",
+  "version": "2.1.5",
   "description": "LikePaste - Modern Windows clipboard manager inspired by macOS Paste",
   "type": "module",
   "scripts": {
