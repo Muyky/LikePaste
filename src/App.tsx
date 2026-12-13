@@ -199,6 +199,9 @@ export function App() {
 
   const [pinboards, setPinboards] = useState<Pinboard[]>([]);
   const [settings, setSettings] = useState<AppSettings>(() => ({ ...DEFAULT_APP_SETTINGS }));
+  const settingsRef = useRef<AppSettings>(settings);
+  settingsRef.current = settings;
+  const settingsLoadedRef = useRef(false);
 
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -458,7 +461,11 @@ export function App() {
     const loadInitialSettings = async (attempt = 0) => {
       try {
         const s = await getSettings();
-        if (active) setSettings(s);
+        if (active) {
+          settingsLoadedRef.current = true;
+          settingsRef.current = s;
+          setSettings(s);
+        }
       } catch {
         if (active && attempt < 3) {
           window.setTimeout(() => void loadInitialSettings(attempt + 1), 250);
@@ -539,6 +546,8 @@ export function App() {
     });
 
     void subscribeSettingsUpdated((next) => {
+      settingsLoadedRef.current = true;
+      settingsRef.current = next;
       setSettings(next);
     }).then((fn) => {
       if (cancelled) fn();
@@ -634,9 +643,17 @@ export function App() {
       onShown: (incomingSettings) => {
         cancelShowRafs();
         if (incomingSettings) {
+          settingsLoadedRef.current = true;
+          settingsRef.current = incomingSettings;
           setSettings(incomingSettings);
         } else {
-          void getSettings().then(setSettings).catch(() => {});
+          void getSettings()
+            .then((s) => {
+              settingsLoadedRef.current = true;
+              settingsRef.current = s;
+              setSettings(s);
+            })
+            .catch(() => {});
         }
         // Render fresh layout immediately while window is DWM-cloaked (invisible),
         // then uncloak after 2 frames once WebView2 finishes cross-DPI rasterization (zero flash!)
@@ -1401,7 +1418,9 @@ export function App() {
   };
 
   const handleSaveSettings = useCallback(async (next: AppSettings) => {
+    settingsRef.current = next;
     setSettings(next);
+    if (!settingsLoadedRef.current) return;
     await saveSettings(next);
   }, []);
 
@@ -1663,14 +1682,18 @@ export function App() {
         return;
       }
       const delta = e.deltaY < 0 ? 12 : -12;
-      const nextW = Math.max(180, Math.min(420, settings.cardWidth + delta));
-      if (nextW === settings.cardWidth) return;
-      const nextSettings = { ...settings, cardWidth: nextW };
+      const base = settingsRef.current;
+      const nextW = Math.max(180, Math.min(420, base.cardWidth + delta));
+      if (nextW === base.cardWidth) return;
+      const nextSettings = { ...base, cardWidth: nextW };
+      settingsRef.current = nextSettings;
       setSettings(nextSettings);
       showToast(`卡片宽度 ${nextW}px`);
       if (cardWidthSaveTimerRef.current) window.clearTimeout(cardWidthSaveTimerRef.current);
       cardWidthSaveTimerRef.current = window.setTimeout(() => {
-        void saveSettings(nextSettings).catch(() => {});
+        if (settingsLoadedRef.current) {
+          void saveSettings(nextSettings).catch(() => {});
+        }
       }, 320);
       return;
     }

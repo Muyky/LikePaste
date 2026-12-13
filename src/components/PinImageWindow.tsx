@@ -961,14 +961,14 @@ export const PinImageWindow: React.FC = () => {
             stripEdge === 'left' ? 'justify-start' : 'justify-end',
           ].join(' ')}
         >
-          <div
-            className={[
-              'flex h-[52px] w-[7px] items-center justify-center border bg-zinc-900/75 backdrop-blur-xl transition-all hover:w-[9px] hover:bg-zinc-900/92',
-              stripEdge === 'left'
-                ? 'rounded-r-lg border-l-0 border-white/20'
-                : 'rounded-l-lg border-r-0 border-white/20',
-            ].join(' ')}
-          >
+            <div
+              className={[
+                'flex h-[52px] w-[7px] items-center justify-center border bg-zinc-900/86 transition-all hover:w-[9px] hover:bg-zinc-900/96',
+                stripEdge === 'left'
+                  ? 'rounded-r-lg border-l-0 border-white/20'
+                  : 'rounded-l-lg border-r-0 border-white/20',
+              ].join(' ')}
+            >
             <span
               style={{ backgroundColor: contentDotColor }}
               className="h-7 w-[3px] rounded-full shadow-xs"
@@ -995,7 +995,7 @@ export const PinImageWindow: React.FC = () => {
           }
           onDoubleClick={() => void undockToForm('card')}
           onContextMenu={handleContextMenu}
-          className={`flex h-[38px] w-full cursor-grab items-center justify-between gap-1.5 rounded-full border px-2.5 text-[11px] font-medium shadow-lg backdrop-blur-2xl select-none active:cursor-grabbing ${activeTheme.light} ${activeTheme.dark}`}
+          className={`flex h-[38px] w-full cursor-grab items-center justify-between gap-1.5 rounded-full border px-2.5 text-[11px] font-medium shadow-md select-none active:cursor-grabbing ${activeTheme.light} ${activeTheme.dark}`}
         >
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <span
@@ -1450,16 +1450,29 @@ export const PinImageWindow: React.FC = () => {
               : 'pointer-events-none opacity-0',
           ].join(' ')}
         >
-          {isEditable && (
+          {isEditable && editingNote && (
             <button
               type="button"
-              title={editingNote ? t('pin.done') : t('pin.edit')}
-              onClick={() => (editingNote ? void commitNoteEdit() : setEditingNote(true))}
-              className={`rounded-md p-1 transition-colors ${editingNote ? 'bg-blue-500 text-white' : 'opacity-75 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/12'}`}
+              title={t('pin.done')}
+              onClick={() => void commitNoteEdit()}
+              className="rounded-md bg-blue-500 p-1 text-white transition-colors hover:bg-blue-600"
             >
-              {editingNote ? <Check className="h-3 w-3" /> : <Pencil className="h-3 w-3" />}
+              <Check className="h-3 w-3" />
             </button>
           )}
+          <button
+            type="button"
+            title={alwaysOnTop ? t('pin.topmost') : t('pin.normalLayer')}
+            onClick={toggleAlwaysOnTop}
+            className={[
+              'rounded-md p-1 transition-colors',
+              alwaysOnTop
+                ? 'text-sky-500 hover:bg-black/8 dark:text-sky-400 dark:hover:bg-white/12'
+                : 'opacity-55 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/12',
+            ].join(' ')}
+          >
+            {alwaysOnTop ? <Pin className="h-3 w-3" /> : <PinOff className="h-3 w-3" />}
+          </button>
           <button
             type="button"
             title={t('pin.copy')}

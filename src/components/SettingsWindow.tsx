@@ -7,6 +7,7 @@ import {
   BookOpen,
   Check,
   Download,
+  FolderOpen,
   Keyboard,
   Lock,
   Maximize2,
@@ -33,6 +34,7 @@ import {
   closeSettings,
   exportBackupToDesktop,
   getSettings,
+  getSettingsFilePath,
   getStorageInfo,
   importBackupFromJson,
   listPinboards,
@@ -96,6 +98,7 @@ export const SettingsWindow: React.FC = () => {
   const [runningFilter, setRunningFilter] = useState('');
   const [pinboards, setPinboards] = useState<Pinboard[]>([]);
   const [storageInfo, setStorageInfo] = useState<StorageInfo | null>(null);
+  const [settingsFilePath, setSettingsFilePath] = useState<string>('');
   const [backupImportMode, setBackupImportMode] = useState<'merge' | 'replace'>('merge');
   const [backupBusy, setBackupBusy] = useState(false);
   const [lastBackupPath, setLastBackupPath] = useState<string | null>(null);
@@ -128,6 +131,7 @@ export const SettingsWindow: React.FC = () => {
     if (tab === 'privacy') {
       void loadRunningApps();
       void getStorageInfo().then(setStorageInfo);
+      void getSettingsFilePath().then(setSettingsFilePath).catch(() => {});
     } else if (tab === 'rules') {
       void listPinboards().then(setPinboards);
     }
@@ -185,7 +189,7 @@ export const SettingsWindow: React.FC = () => {
   };
 
   const handleSaveAll = async () => {
-    await persist(draft);
+    await persist(draftRef.current);
   };
 
   const normalizeExeRule = (raw: string): string => {
@@ -878,13 +882,15 @@ export const SettingsWindow: React.FC = () => {
                       <input
                         type="text"
                         value={draft.imageSaveDir}
-                        onChange={(e) =>
-                          setDraft((prev) => ({ ...prev, imageSaveDir: e.target.value }))
-                        }
+                        onChange={(e) => {
+                          const next = { ...draftRef.current, imageSaveDir: e.target.value };
+                          draftRef.current = next;
+                          setDraft(next);
+                        }}
                         onBlur={() =>
                           void persist(
-                            draft,
-                            draft.imageSaveDir.trim()
+                            draftRef.current,
+                            draftRef.current.imageSaveDir.trim()
                               ? '已更新图片保存目录'
                               : '已设为默认保存到桌面'
                           )
@@ -896,8 +902,8 @@ export const SettingsWindow: React.FC = () => {
                         type="button"
                         onClick={() =>
                           void persist(
-                            draft,
-                            draft.imageSaveDir.trim()
+                            draftRef.current,
+                            draftRef.current.imageSaveDir.trim()
                               ? '已保存自定义目录'
                               : '已设为默认桌面'
                           )
@@ -1939,6 +1945,27 @@ export const SettingsWindow: React.FC = () => {
                 )}
               </div>
 
+              {settingsFilePath && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-900/8 bg-white/70 px-2.5 py-2 dark:border-white/10 dark:bg-zinc-900/50">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                      独立配置文件（覆盖更新不会重置）
+                    </div>
+                    <div className="truncate font-mono text-[10px] text-slate-500 dark:text-slate-400" title={settingsFilePath}>
+                      {settingsFilePath}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void revealInExplorer(settingsFilePath)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-900/6 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-900/12 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/16"
+                  >
+                    <FolderOpen className="h-3 w-3" />
+                    定位文件
+                  </button>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
@@ -1949,12 +1976,15 @@ export const SettingsWindow: React.FC = () => {
                     min={50}
                     max={5000}
                     value={draft.maxHistory}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
+                    onChange={(e) => {
+                      const next = {
+                        ...draftRef.current,
                         maxHistory: Math.max(50, Number(e.target.value) || 500),
-                      })
-                    }
+                      };
+                      draftRef.current = next;
+                      setDraft(next);
+                    }}
+                    onBlur={() => void persist(draftRef.current, '最大历史条数已保存')}
                     className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-1.5 font-mono text-xs outline-none focus:border-blue-500 dark:border-white/12 dark:bg-zinc-800"
                   />
                 </div>
@@ -2405,7 +2435,7 @@ export const SettingsWindow: React.FC = () => {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => void closeSettings()}
+            onClick={handleCloseSettings}
             className="rounded-xl px-3.5 py-1.5 text-xs text-slate-500 hover:bg-slate-900/6 dark:hover:bg-white/10"
           >
             {t('settings.close')}

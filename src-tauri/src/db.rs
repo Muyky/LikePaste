@@ -840,6 +840,9 @@ impl Database {
         .map_err(|e| e.to_string())?;
 
         tx.commit().map_err(|e| e.to_string())?;
+        if let Ok(pretty) = serde_json::to_string_pretty(&backup.settings) {
+            let _ = self.write_settings_file_atomic(&pretty);
+        }
         Ok((boards_added, items_added))
     }
 
@@ -1151,7 +1154,32 @@ impl Database {
         Ok(())
     }
 
+    pub fn settings_file_path(&self) -> PathBuf {
+        self.settings_backup_path.clone()
+    }
+
+    fn write_settings_file_atomic(&self, json: &str) -> Result<(), String> {
+        use std::io::Write;
+        if let Some(parent) = self.settings_backup_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let tmp_path = self.settings_backup_path.with_extension("json.tmp");
+        let mut file = std::fs::File::create(&tmp_path).map_err(|e| e.to_string())?;
+        file.write_all(json.as_bytes()).map_err(|e| e.to_string())?;
+        let _ = file.sync_all();
+        drop(file);
+        std::fs::rename(&tmp_path, &self.settings_backup_path).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
     pub fn get_settings(&self) -> AppSettings {
+        // 1. Primary Source of Truth: standalone %APPDATA%/com.likepaste.app/settings.json
+        if let Ok(file_raw) = std::fs::read_to_string(&self.settings_backup_path) {
+            if let Some(parsed) = parse_settings_resilient(&file_raw) {
+                return parsed;
+            }
+        }
+        // 2. Fallback: SQLite kv_settings (migrate into settings.json automatically)
         if let Ok(conn) = self.conn.lock() {
             let raw: Option<String> = conn
                 .query_row("SELECT value FROM kv_settings WHERE key = 'app_settings'", [], |r| {
@@ -1161,17 +1189,8 @@ impl Database {
                 .unwrap_or(None);
             if let Some(ref s) = raw {
                 if let Some(parsed) = parse_settings_resilient(s) {
-                    return parsed;
-                }
-            }
-            if let Ok(backup_raw) = std::fs::read_to_string(&self.settings_backup_path) {
-                if let Some(parsed) = parse_settings_resilient(&backup_raw) {
-                    if let Ok(json) = serde_json::to_string(&parsed) {
-                        let _ = conn.execute(
-                            "INSERT INTO kv_settings (key, value) VALUES ('app_settings', ?1)
-                             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                            params![json],
-                        );
+                    if let Ok(pretty) = serde_json::to_string_pretty(&parsed) {
+                        let _ = self.write_settings_file_atomic(&pretty);
                     }
                     return parsed;
                 }
@@ -1181,21 +1200,18 @@ impl Database {
     }
 
     pub fn save_settings(&self, settings: &AppSettings) -> Result<(), String> {
-        let json = serde_json::to_string(settings).map_err(|e| e.to_string())?;
-        {
-            let conn = self.conn.lock().map_err(|e| e.to_string())?;
-            conn.execute(
-                "INSERT INTO kv_settings (key, value) VALUES ('app_settings', ?1)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                params![json],
-            )
-            .map_err(|e| e.to_string())?;
-            let _ = conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE);");
-        }
-        let tmp_path = self.settings_backup_path.with_extension("json.tmp");
-        if std::fs::write(&tmp_path, &json).is_ok() {
-            let _ = std::fs::rename(&tmp_path, &self.settings_backup_path);
-        }
+        let pretty = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+        // Write standalone settings.json atomically FIRST so upgrades/crashes never lose preferences
+        self.write_settings_file_atomic(&pretty)?;
+        let compact = serde_json::to_string(settings).map_err(|e| e.to_string())?;
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO kv_settings (key, value) VALUES ('app_settings', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![compact],
+        )
+        .map_err(|e| e.to_string())?;
+        let _ = conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE);");
         Ok(())
     }
 
@@ -3006,17 +3022,28 @@ mod tests {
         assert_eq!(parsed.card_markdown_mode, "markdown");
         assert_eq!(parsed.shelf_height, 340);
 
-        // Save and verify settings.json backup fallback works
+        // Save and verify settings.json is Primary Source of Truth even if SQLite diverges
         db.save_settings(&parsed).unwrap();
         assert!(dir.join("settings.json").exists());
         {
             let conn = db.conn.lock().unwrap();
-            conn.execute("DELETE FROM kv_settings WHERE key = 'app_settings'", [])
-                .unwrap();
+            let stale_json = serde_json::to_string(&AppSettings::default()).unwrap();
+            conn.execute(
+                "INSERT INTO kv_settings (key, value) VALUES ('app_settings', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![stale_json],
+            )
+            .unwrap();
         }
         let recovered = db.get_settings();
         assert_eq!(recovered.language, "en-US");
         assert_eq!(recovered.capsule_default_width, 300);
+
+        // Also verify SQLite fallback populates settings.json when settings.json is missing
+        std::fs::remove_file(dir.join("settings.json")).unwrap();
+        let from_db = db.get_settings();
+        assert_eq!(from_db.language, "zh-CN");
+        assert!(dir.join("settings.json").exists());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

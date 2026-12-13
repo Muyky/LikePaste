@@ -445,6 +445,13 @@ export async function getSettings(): Promise<AppSettings> {
   return { ...mockSettings };
 }
 
+export async function getSettingsFilePath(): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>('get_settings_file_path');
+  }
+  return 'settings.json (Browser Preview)';
+}
+
 export async function saveSettings(settings: AppSettings): Promise<void> {
   if (isTauriRuntime()) {
     return invoke('save_settings', { settings });

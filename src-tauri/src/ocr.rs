@@ -22,7 +22,7 @@ pub struct OcrLineBox {
     pub words: Vec<OcrWordBox>,
 }
 
-pub const CURRENT_OCR_VERSION: u32 = 2;
+pub const CURRENT_OCR_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -213,8 +213,9 @@ fn preprocess_image_for_ocr(
         if is_dark {
             norm = 1.0 - norm;
         }
-        // Subtle S-curve contrast boost for crisper strokes
-        let boosted = (norm * norm * (3.0 - 2.0 * norm)).clamp(0.0, 1.0);
+        // Gentle S-curve contrast boost (blended 35% so thin Latin strokes like i/l/1/. stay intact)
+        let s_curve = norm * norm * (3.0 - 2.0 * norm);
+        let boosted = (0.65 * norm + 0.35 * s_curve).clamp(0.0, 1.0);
         *px = (boosted * 255.0).round() as u8;
     }
 
@@ -282,6 +283,115 @@ pub fn should_retry_english_ocr(text: &str) -> bool {
         return true;
     }
     total >= 4 && (cjk as f32) / (total as f32) < 0.08
+}
+
+/// Determines whether a layout has mixed Latin/English lines worth running a secondary `en-US` pass for.
+pub fn has_mixed_latin_lines(layout: &OcrLayout) -> bool {
+    let mut total_non_ws = 0usize;
+    let mut total_ascii_alpha = 0usize;
+    for line in &layout.lines {
+        let mut line_cjk = 0usize;
+        let mut line_ascii = 0usize;
+        for c in line.text.chars() {
+            if c.is_whitespace() {
+                continue;
+            }
+            total_non_ws += 1;
+            if is_cjk_char(c) {
+                line_cjk += 1;
+            } else if c.is_ascii_alphabetic() {
+                line_ascii += 1;
+                total_ascii_alpha += 1;
+            }
+        }
+        if line_cjk == 0 && line_ascii >= 3 {
+            return true;
+        }
+    }
+    total_ascii_alpha >= 4 && total_ascii_alpha * 100 >= total_non_ws.max(1) * 15
+}
+
+/// Merges primary (typically CJK) OCR results with an `en-US` secondary pass:
+/// - If the whole image is predominantly non-CJK and `en-US` scores higher, uses `en-US` entirely.
+/// - Otherwise upgrades individual non-CJK lines where `en-US` produces cleaner word boxes & text.
+pub fn merge_bilingual_results(mut primary: OcrResultData, en_res: OcrResultData) -> OcrResultData {
+    if en_res.text.trim().is_empty() {
+        return primary;
+    }
+    if should_retry_english_ocr(&primary.text) {
+        let primary_words: usize = primary.layout.lines.iter().map(|l| l.words.len()).sum();
+        let en_words: usize = en_res.layout.lines.iter().map(|l| l.words.len()).sum();
+        let primary_score = ocr_english_quality_score(&primary.text, primary_words);
+        let en_score = ocr_english_quality_score(&en_res.text, en_words);
+        if primary.text.trim().is_empty() || en_score > primary_score {
+            return en_res;
+        }
+        return primary;
+    }
+
+    let mut changed = false;
+    for line in &mut primary.layout.lines {
+        let mut non_ws = 0usize;
+        let mut cjk = 0usize;
+        let mut ascii_alpha = 0usize;
+        for c in line.text.chars() {
+            if c.is_whitespace() {
+                continue;
+            }
+            non_ws += 1;
+            if is_cjk_char(c) {
+                cjk += 1;
+            } else if c.is_ascii_alphabetic() {
+                ascii_alpha += 1;
+            }
+        }
+        if non_ws == 0 || ascii_alpha < 2 || (cjk > 0 && cjk * 10 >= non_ws) {
+            continue;
+        }
+
+        let mut best_match: Option<(&OcrLineBox, f32)> = None;
+        for en_line in &en_res.layout.lines {
+            let v_inter = (line.y + line.h).min(en_line.y + en_line.h) - line.y.max(en_line.y);
+            if v_inter <= 0.0 {
+                continue;
+            }
+            let v_union = (line.y + line.h).max(en_line.y + en_line.h) - line.y.min(en_line.y);
+            let v_iou = v_inter / v_union.max(1e-5);
+            let v_min_cov = v_inter / line.h.min(en_line.h).max(1e-5);
+            if v_iou < 0.45 && v_min_cov < 0.55 {
+                continue;
+            }
+            let h_inter = (line.x + line.w).min(en_line.x + en_line.x * 0.0 + en_line.w) - line.x.max(en_line.x);
+            let h_ratio = h_inter / line.w.max(1e-5);
+            if h_ratio < 0.5 {
+                continue;
+            }
+            if best_match.map(|(_, best_h)| h_inter > best_h).unwrap_or(true) {
+                best_match = Some((en_line, h_inter));
+            }
+        }
+
+        if let Some((en_line, _)) = best_match {
+            let p_score = ocr_english_quality_score(&line.text, line.words.len());
+            let e_score = ocr_english_quality_score(&en_line.text, en_line.words.len());
+            if !en_line.text.trim().is_empty() && e_score > p_score {
+                *line = en_line.clone();
+                changed = true;
+            }
+        }
+    }
+
+    if changed {
+        let joined = primary
+            .layout
+            .lines
+            .iter()
+            .map(|l| l.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        primary.text = normalize_ocr_text(&joined);
+    }
+    primary
 }
 
 /// Heuristic quality score for comparing two OCR passes on predominantly Latin/code screenshots.
@@ -374,6 +484,7 @@ fn run_ocr_engine_on_bitmap(
                 }
 
                 if !word_boxes.is_empty() && min_x < max_x && min_y < max_y {
+                    word_boxes.sort_by(|a, b| a.x.total_cmp(&b.x));
                     line_boxes.push(OcrLineBox {
                         text: clean_line,
                         x: min_x,
@@ -497,13 +608,16 @@ pub fn recognize_image_with_layout(image_path: &Path) -> Result<OcrResultData, S
 
     // Bilingual smart re-verification (#10):
     // On Chinese/CJK Windows systems, if the primary pass found almost no CJK characters
-    // (or nothing at all), re-verify the same in-memory bitmap with `en-US` and keep whichever scores higher.
+    // OR contains mixed Latin/English lines, re-verify the same in-memory bitmap with `en-US`
+    // and merge/upgrade either the whole result or individual non-CJK lines.
     let primary_lang = engine
         .RecognizerLanguage()
         .and_then(|l| l.LanguageTag())
         .map(|s| s.to_string().to_lowercase())
         .unwrap_or_default();
-    if !primary_lang.starts_with("en") && should_retry_english_ocr(&primary.text) {
+    if !primary_lang.starts_with("en")
+        && (should_retry_english_ocr(&primary.text) || has_mixed_latin_lines(&primary.layout))
+    {
         if let Ok(en_lang) = Language::CreateLanguage(&HSTRING::from("en-US")) {
             if let Ok(en_engine) = OcrEngine::TryCreateFromLanguage(&en_lang) {
                 if let Ok(en_res) = run_ocr_engine_on_bitmap(
@@ -515,16 +629,7 @@ pub fn recognize_image_with_layout(image_path: &Path) -> Result<OcrResultData, S
                     content_h,
                     pad,
                 ) {
-                    let primary_words: usize =
-                        primary.layout.lines.iter().map(|l| l.words.len()).sum();
-                    let en_words: usize = en_res.layout.lines.iter().map(|l| l.words.len()).sum();
-                    let primary_score = ocr_english_quality_score(&primary.text, primary_words);
-                    let en_score = ocr_english_quality_score(&en_res.text, en_words);
-                    if !en_res.text.trim().is_empty()
-                        && (primary.text.trim().is_empty() || en_score > primary_score)
-                    {
-                        return Ok(en_res);
-                    }
+                    return Ok(merge_bilingual_results(primary, en_res));
                 }
             }
         }
@@ -567,5 +672,80 @@ mod tests {
         let clean_en = ocr_english_quality_score("fn main() { println!(\"hello\"); }", 4);
         let noisy_cjk = ocr_english_quality_score("f n m a i n 日 本", 8);
         assert!(clean_en > noisy_cjk);
+    }
+
+    #[test]
+    fn merge_bilingual_results_upgrades_english_lines_and_keeps_cjk() {
+        let mk_word = |text: &str, x: f32, y: f32, w: f32, h: f32| OcrWordBox {
+            text: text.to_string(),
+            x,
+            y,
+            w,
+            h,
+        };
+        let primary = OcrResultData {
+            text: "这是一段中文标题\ni m p o r t R e a c t".to_string(),
+            layout: OcrLayout {
+                width: 800,
+                height: 200,
+                version: CURRENT_OCR_VERSION,
+                lines: vec![
+                    OcrLineBox {
+                        text: "这是一段中文标题".to_string(),
+                        x: 0.05,
+                        y: 0.1,
+                        w: 0.4,
+                        h: 0.15,
+                        words: vec![mk_word("这是一段中文标题", 0.05, 0.1, 0.4, 0.15)],
+                    },
+                    OcrLineBox {
+                        text: "i m p o r t R e a c t".to_string(),
+                        x: 0.05,
+                        y: 0.4,
+                        w: 0.5,
+                        h: 0.15,
+                        words: vec![
+                            mk_word("i", 0.05, 0.4, 0.03, 0.15),
+                            mk_word("m", 0.09, 0.4, 0.03, 0.15),
+                        ],
+                    },
+                ],
+            },
+        };
+        let en_res = OcrResultData {
+            text: "zhe shi\nimport React".to_string(),
+            layout: OcrLayout {
+                width: 800,
+                height: 200,
+                version: CURRENT_OCR_VERSION,
+                lines: vec![
+                    OcrLineBox {
+                        text: "zhe shi".to_string(),
+                        x: 0.05,
+                        y: 0.1,
+                        w: 0.4,
+                        h: 0.15,
+                        words: vec![mk_word("zhe", 0.05, 0.1, 0.15, 0.15)],
+                    },
+                    OcrLineBox {
+                        text: "import React".to_string(),
+                        x: 0.05,
+                        y: 0.4,
+                        w: 0.5,
+                        h: 0.15,
+                        words: vec![
+                            mk_word("import", 0.05, 0.4, 0.2, 0.15),
+                            mk_word("React", 0.27, 0.4, 0.28, 0.15),
+                        ],
+                    },
+                ],
+            },
+        };
+        assert!(has_mixed_latin_lines(&primary.layout));
+        let merged = merge_bilingual_results(primary, en_res);
+        assert_eq!(merged.layout.lines[0].text, "这是一段中文标题");
+        assert_eq!(merged.layout.lines[1].text, "import React");
+        assert_eq!(merged.layout.lines[1].words.len(), 2);
+        assert_eq!(merged.text, "这是一段中文标题\nimport React");
     }
 }

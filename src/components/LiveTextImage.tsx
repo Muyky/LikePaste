@@ -20,6 +20,32 @@ interface LiveTextImageProps {
 const MAX_CACHE_ENTRIES = 80;
 const itemLayoutCache = new Map<number, OcrLayout>();
 const metadataParseCache = new Map<string, OcrLayout | null>();
+const wordWidthRatioCache = new Map<string, number>();
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+
+function measureWordWidthRatio(text: string): number {
+  if (!text) return 0;
+  const cached = wordWidthRatioCache.get(text);
+  if (cached !== undefined) return cached;
+  if (measureCtx === undefined) {
+    try {
+      const canvas = document.createElement('canvas');
+      measureCtx = canvas.getContext('2d');
+      if (measureCtx) {
+        measureCtx.font = '20px "Microsoft YaHei", "Segoe UI", system-ui, sans-serif';
+      }
+    } catch {
+      measureCtx = null;
+    }
+  }
+  const ratio = measureCtx ? measureCtx.measureText(text).width / 20 : text.length * 0.6;
+  if (wordWidthRatioCache.size >= 1000) {
+    const firstKey = wordWidthRatioCache.keys().next().value;
+    if (firstKey !== undefined) wordWidthRatioCache.delete(firstKey);
+  }
+  wordWidthRatioCache.set(text, ratio);
+  return ratio;
+}
 
 export function getCachedOcrLayout(itemId: number): OcrLayout | null {
   return itemLayoutCache.get(itemId) ?? null;
@@ -548,6 +574,13 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
         const el = wordNodes[i];
         try {
           if (range.intersectsNode(el)) {
+            if (el.contains(range.endContainer) && range.endOffset === 0) continue;
+            if (
+              el.contains(range.startContainer) &&
+              range.startOffset >= (range.startContainer.textContent?.length ?? 0)
+            ) {
+              continue;
+            }
             const li = Number(el.dataset.li ?? 0);
             const wi = Number(el.dataset.wi ?? 0);
             const txt = el.textContent ?? '';
@@ -732,10 +765,12 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
             }
           >
             {lines.map((line, li) => {
-              const lineWords: OcrWordBox[] =
+              const rawWords: OcrWordBox[] =
                 line.words && line.words.length > 0
                   ? line.words
                   : [{ text: line.text, x: line.x, y: line.y, w: line.w, h: line.h }];
+              const lineWords =
+                rawWords.length > 1 ? [...rawWords].sort((a, b) => a.x - b.x) : rawWords;
               const hitWordIndices = computeLineWordHits(
                 lineWords,
                 normalizedQuery.raw,
@@ -745,6 +780,13 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
               const lineTop = line.y * coordH;
               const lineW = Math.max(1, line.w * coordW);
               const lineH = Math.max(1, line.h * coordH);
+              const wordHeights = lineWords
+                .map((w) => Math.max(1, w.h * coordH))
+                .sort((a, b) => a - b);
+              const p75H =
+                wordHeights[Math.min(wordHeights.length - 1, Math.floor(wordHeights.length * 0.75))] ??
+                lineH;
+              const lineFontPx = Math.max(4, Math.min(lineH, p75H) * 0.86);
 
               return (
                 <div
@@ -758,11 +800,24 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
                   }}
                 >
                   {lineWords.map((word, wi) => {
-                    const relLeft = (word.x - line.x) * coordW;
-                    const relTop = (word.y - line.y) * coordH;
+                    const relLeft = Math.max(0, (word.x - line.x) * coordW);
                     const wordW = Math.max(1, word.w * coordW);
-                    const wordH = Math.max(1, word.h * coordH);
-                    const fontSize = Math.max(1, wordH * 0.88);
+                    const nextWord = lineWords[wi + 1];
+                    let boxW = wordW;
+                    if (nextWord) {
+                      const nextRelLeft = Math.max(relLeft + wordW, (nextWord.x - line.x) * coordW);
+                      const gap = nextRelLeft - (relLeft + wordW);
+                      if (gap > 0 && gap < lineH * 0.45) {
+                        boxW = nextRelLeft - relLeft;
+                      }
+                    }
+                    let scaleX = 1;
+                    if (word.text.length > 1) {
+                      const measuredW = measureWordWidthRatio(word.text) * lineFontPx;
+                      if (measuredW > 1) {
+                        scaleX = Math.max(0.55, Math.min(1.65, wordW / measuredW));
+                      }
+                    }
                     const isWordHit = hitWordIndices.has(wi);
 
                     return (
@@ -774,11 +829,13 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
                         style={{
                           position: 'absolute',
                           left: `${relLeft}px`,
-                          top: `${relTop}px`,
-                          minWidth: `${wordW}px`,
-                          height: `${wordH}px`,
-                          fontSize: `${fontSize}px`,
-                          lineHeight: `${wordH}px`,
+                          top: 0,
+                          width: `${boxW}px`,
+                          height: `${lineH}px`,
+                          fontSize: `${lineFontPx}px`,
+                          lineHeight: `${lineH}px`,
+                          transformOrigin: 'left center',
+                          transform: Math.abs(scaleX - 1) > 0.03 ? `scaleX(${scaleX.toFixed(3)})` : undefined,
                           whiteSpace: 'pre',
                           color: 'transparent',
                           fontFamily: '"Microsoft YaHei", "Segoe UI", system-ui, sans-serif',

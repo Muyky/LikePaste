@@ -1230,6 +1230,11 @@ fn resize_popover_size(
 }
 
 #[tauri::command]
+fn get_settings_file_path(state: State<AppState>) -> String {
+    state.db.settings_file_path().to_string_lossy().to_string()
+}
+
+#[tauri::command]
 fn open_settings(app: AppHandle) {
     show_settings_window(&app);
 }
@@ -2082,7 +2087,7 @@ fn spawn_pinned_card_window(
             target_ph,
             card.always_on_top,
         );
-        platform::remove_window_border_artifacts(hwnd.0 as isize, true);
+        platform::remove_window_border_artifacts(hwnd.0 as isize, false);
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -3114,6 +3119,7 @@ fn dock_pinned_card_strip(
         #[cfg(target_os = "windows")]
         if let Ok(hwnd) = w.hwnd() {
             platform::set_window_bounds_fast(hwnd.0 as isize, sx, sy, strip_w, strip_h);
+            platform::remove_window_border_artifacts(hwnd.0 as isize, false);
         }
         let _ = app.emit_to(
             &label,
@@ -3240,6 +3246,7 @@ fn peek_pinned_strip(
     #[cfg(target_os = "windows")]
     if let Ok(hwnd) = win.hwnd() {
         platform::set_window_bounds_fast(hwnd.0 as isize, x, y, w, h);
+        platform::remove_window_border_artifacts(hwnd.0 as isize, false);
     }
     Ok(())
 }
@@ -4164,6 +4171,9 @@ pub fn run() {
             let db = Arc::new(Database::open(&db_path, images_dir).expect("failed to open sqlite db"));
 
             let initial_settings = db.get_settings();
+            if !db.settings_file_path().exists() {
+                let _ = db.save_settings(&initial_settings);
+            }
             let initial_keep_open = initial_settings.keep_open;
             if initial_settings.retention_days > 0 {
                 let _ = db.cleanup_old_history(initial_settings.retention_days);
@@ -4520,6 +4530,7 @@ pub fn run() {
             reorder_pinboard_items,
             list_running_apps,
             get_settings,
+            get_settings_file_path,
             save_settings,
             set_keep_open,
             resize_shelf_height,
