@@ -2609,6 +2609,35 @@ impl Database {
         // Old managed images that may become orphaned in replace mode (removed after commit).
         let mut old_image_paths: Vec<String> = Vec::new();
         if replace_mode {
+            if let Some(data_dir) = self.settings_backup_path.parent() {
+                let auto_dir = data_dir.join("auto_backups");
+                std::fs::create_dir_all(&auto_dir)
+                    .map_err(|e| format!("创建覆盖前自动备份目录失败: {e}"))?;
+                let stamp = Local::now().format("%Y%m%d_%H%M%S_%3f");
+                let snap_path = auto_dir.join(format!("pre_replace_{stamp}.db"));
+                let snap_str = snap_path.to_string_lossy().to_string();
+                conn.execute("VACUUM INTO ?1", params![snap_str])
+                    .map_err(|e| format!("覆盖前自动快照失败: {e}"))?;
+
+                if let Ok(entries) = std::fs::read_dir(&auto_dir) {
+                    let mut snaps: Vec<(String, PathBuf)> = entries
+                        .filter_map(Result::ok)
+                        .filter_map(|e| {
+                            let name = e.file_name().to_string_lossy().to_string();
+                            if name.starts_with("pre_replace_") && name.ends_with(".db") {
+                                Some((name, e.path()))
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    snaps.sort_by(|a, b| b.0.cmp(&a.0));
+                    for (_, old_path) in snaps.into_iter().skip(5) {
+                        let _ = std::fs::remove_file(old_path);
+                    }
+                }
+            }
+
             let mut stmt = conn
                 .prepare("SELECT text_content FROM items WHERE content_type = 'image'")
                 .map_err(|e| e.to_string())?;
@@ -3908,6 +3937,80 @@ mod tests {
         let (restored, _) = db.undo_last_delete().unwrap();
         assert_eq!(restored.len(), 1);
         assert_eq!(restored[0].text_content, "user-deleted-undoable");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn import_backup_replace_creates_pre_replace_snapshot() {
+        let dir = std::env::temp_dir().join(format!(
+            "likepaste_replace_snap_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let db = Database::open(&dir.join("test.db"), dir.join("images")).unwrap();
+
+        let item = db
+            .upsert_item(
+                NewClipboardPayload {
+                    content_type: ContentType::Text,
+                    text_content: "keep-in-snapshot".to_string(),
+                    preview_title: None,
+                    metadata_json: None,
+                    source_app: "Test".to_string(),
+                    source_color: "#000000".to_string(),
+                    source_icon: None,
+                    is_favorite: false,
+                    is_sensitive: false,
+                    expires_at: None,
+                    html_content: None,
+                    rtf_content: None,
+                },
+                50,
+            )
+            .unwrap();
+        db.create_pinned_card(
+            Some(item.id),
+            "text",
+            10,
+            10,
+            200,
+            160,
+            160,
+            "card",
+            None,
+            "default",
+        )
+        .unwrap();
+
+        let res = db
+            .import_backup_json(r#"{"pinboards":[],"items":[]}"#, "replace")
+            .unwrap();
+        assert_eq!(res.imported_items, 0);
+
+        let auto_dir = dir.join("auto_backups");
+        let snaps: Vec<PathBuf> = std::fs::read_dir(&auto_dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| n.starts_with("pre_replace_") && n.ends_with(".db"))
+                    .unwrap_or(false)
+            })
+            .collect();
+        assert_eq!(snaps.len(), 1);
+
+        let snap_conn = Connection::open(&snaps[0]).unwrap();
+        let item_count: i64 = snap_conn
+            .query_row("SELECT COUNT(*) FROM items WHERE text_content = 'keep-in-snapshot'", [], |r| r.get(0))
+            .unwrap();
+        let pin_count: i64 = snap_conn
+            .query_row("SELECT COUNT(*) FROM pinned_cards", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(item_count, 1);
+        assert_eq!(pin_count, 1);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

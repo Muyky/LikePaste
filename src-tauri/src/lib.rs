@@ -2641,7 +2641,10 @@ fn paste_image_item(
     auto_paste: bool,
 ) -> Result<(), String> {
     clipboard::suppress_next_event();
-    platform::write_clipboard_image_from_file(Path::new(&image_path))?;
+    if let Err(err) = platform::write_clipboard_image_from_file(Path::new(&image_path)) {
+        clipboard::clear_suppress_event();
+        return Err(err);
+    }
 
     if state.keep_open.load(Ordering::SeqCst) {
         hide_quicklook(&app);

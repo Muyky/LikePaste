@@ -111,6 +111,7 @@ export const ReadOnlyTextPreview: React.FC<ReadOnlyTextPreviewProps> = ({
 interface CodePreviewProps {
   code: string;
   findQuery: string;
+  activeMatchIndex?: number;
   onDoubleClickEdit: () => void;
   onCopied?: (msg: string) => void;
 }
@@ -118,6 +119,7 @@ interface CodePreviewProps {
 export const CodePreview: React.FC<CodePreviewProps> = ({
   code,
   findQuery,
+  activeMatchIndex = 0,
   onDoubleClickEdit,
   onCopied,
 }) => {
@@ -140,7 +142,13 @@ export const CodePreview: React.FC<CodePreviewProps> = ({
     }
   }, [code]);
 
-  const lowerQuery = findQuery.trim().toLowerCase();
+  const trimmedQuery = findQuery.trim();
+  const lowerQuery = trimmedQuery.toLowerCase();
+  const findRegex = useMemo(
+    () => (trimmedQuery ? new RegExp(`(${escapeRegExp(trimmedQuery)})`, 'gi') : null),
+    [trimmedQuery]
+  );
+  let matchCounter = -1;
 
   return (
     <div
@@ -175,17 +183,38 @@ export const CodePreview: React.FC<CodePreviewProps> = ({
             {highlighted.lines.map((rawLine, idx) => {
               const isHit = lowerQuery.length > 0 && rawLine.toLowerCase().includes(lowerQuery);
               const htmlLine = highlighted.htmlLines?.[idx];
+              const parts = isHit && findRegex ? rawLine.split(findRegex) : null;
               return (
                 <tr
                   key={idx}
-                  data-ql-match={isHit ? idx : undefined}
                   className={isHit ? 'bg-amber-400/20 dark:bg-amber-400/18' : undefined}
                 >
                   <td className="w-10 shrink-0 pr-3 text-right align-top text-[11px] text-slate-400/75 select-none">
                     {idx + 1}
                   </td>
                   <td className="whitespace-pre text-slate-800 dark:text-slate-100">
-                    {htmlLine !== undefined && !lowerQuery ? (
+                    {parts ? (
+                      parts.map((part, partIdx) => {
+                        if (partIdx % 2 === 1) {
+                          matchCounter += 1;
+                          const isCurrent = matchCounter === activeMatchIndex;
+                          return (
+                            <mark
+                              key={partIdx}
+                              data-ql-match={matchCounter}
+                              className={
+                                isCurrent
+                                  ? 'rounded bg-amber-400 px-0.5 text-slate-950 ring-2 ring-amber-500/80'
+                                  : 'rounded bg-amber-300/45 px-0.5 text-inherit dark:bg-amber-400/30'
+                              }
+                            >
+                              {part}
+                            </mark>
+                          );
+                        }
+                        return <React.Fragment key={partIdx}>{part}</React.Fragment>;
+                      })
+                    ) : htmlLine !== undefined && !lowerQuery ? (
                       <span
                         className="hljs-code-line"
                         dangerouslySetInnerHTML={{ __html: htmlLine || ' ' }}

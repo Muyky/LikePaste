@@ -2669,8 +2669,8 @@ export const SettingsWindow: React.FC = () => {
                     </div>
                     <p className="mt-1 text-[11px] text-red-600/85 dark:text-red-300/85">
                       {draft.language === 'en-US'
-                        ? 'This will permanently erase all current clipboard history, pinboards, and desktop pinned cards before restoring the backup.'
-                        : '此操作将永久清空当前全部剪贴板历史、看板与桌面贴图并替换为备份内容（不可撤销）。'}
+                        ? 'This will permanently erase current clipboard history, pinboards, desktop pinned cards, rich HTML/RTF formats, OCR layouts, and images over 12MB (not included in JSON backups). An automatic DB snapshot (auto_backups/pre_replace_*.db) will be saved before overwriting.'
+                        : '此操作将永久清空当前全部剪贴板历史、看板、桌面贴图、HTML/RTF 富文本格式、OCR 版式及超过 12MB 的大图（JSON 备份不含这些内容，且不可撤销）。覆盖前会自动在 auto_backups/ 保存一份数据库快照。'}
                     </p>
                     <div className="mt-2.5 flex justify-end gap-2">
                       <button

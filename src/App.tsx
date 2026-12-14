@@ -486,11 +486,12 @@ export function App() {
 
   const patchItemLocally = useCallback(
     (updated: ClipboardItem, changed: string[]) => {
+      const preview = applyItemUpdated(itemsRef.current, updated, changed, filterCtxRef.current);
+      if (preview.needsRefresh) {
+        scheduleDebouncedRefresh();
+      }
       setItems((prev) => {
         const res = applyItemUpdated(prev, updated, changed, filterCtxRef.current);
-        if (res.needsRefresh) {
-          scheduleDebouncedRefresh();
-        }
         return res.changedInPlace ? res.items : prev;
       });
       setQuickLookItem((prev) => (prev && prev.id === updated.id ? updated : prev));
@@ -501,7 +502,9 @@ export function App() {
   const handleSpotlightInlineSave = useCallback(
     async (itemId: number, newText: string) => {
       const target = itemsRef.current.find((it) => it.id === itemId);
-      if (!target) return;
+      if (!target) {
+        throw new Error('Item no longer exists');
+      }
       const updated = await updateItemContent(itemId, target.alias ?? null, newText);
       patchItemLocally(updated, ['content']);
     },
@@ -637,18 +640,18 @@ export function App() {
       const hadPinboardItem = itemsRef.current.some(
         (it) => idSet.has(it.id) && it.pinboardIds.length > 0
       );
-      let removedSelectedIdx: number | null = null;
+      const delPreview = applyItemDeleted(
+        itemsRef.current,
+        deletedIds,
+        selectedIndexRef.current
+      );
       setItems((prev) => {
         const res = applyItemDeleted(prev, deletedIds, selectedIndexRef.current);
-        if (res.removedCount > 0) {
-          removedSelectedIdx = res.selectedIndex;
-          return res.items;
-        }
-        return prev;
+        return res.removedCount > 0 ? res.items : prev;
       });
-      if (removedSelectedIdx !== null) {
-        selectedIndexRef.current = removedSelectedIdx;
-        setSelectedIndex(removedSelectedIdx);
+      if (delPreview.removedCount > 0) {
+        selectedIndexRef.current = delPreview.selectedIndex;
+        setSelectedIndex(delPreview.selectedIndex);
       }
       setSelectedIds((prev) => prev.filter((id) => !idSet.has(id)));
       if (quickLookItemIdRef.current !== null && idSet.has(quickLookItemIdRef.current)) {

@@ -257,9 +257,17 @@ export const QuickLookWindow: React.FC = () => {
   useEffect(() => {
     if (pendingEditRef.current && pendingEditRef.current.item.id !== item?.id) {
       const pending = pendingEditRef.current;
-      pendingEditRef.current = null;
       if (pending.text !== pending.item.textContent) {
-        void flushSave(pending.item, pending.text);
+        void flushSaveWithStatus(pending.item, pending.text).then((res) => {
+          if (!res.ok) {
+            pendingEditRef.current = pending;
+            flashQuickToast(
+              language === 'en-US' ? 'Previous edit failed to save' : '上一条编辑保存失败'
+            );
+          }
+        });
+      } else {
+        pendingEditRef.current = null;
       }
     }
     if (!item) return;
@@ -1318,6 +1326,11 @@ export const QuickLookWindow: React.FC = () => {
           <CodePreview
             code={draftText}
             findQuery={findQuery}
+            activeMatchIndex={
+              findMatchCount > 0
+                ? ((findMatchIdx % findMatchCount) + findMatchCount) % findMatchCount
+                : 0
+            }
             onDoubleClickEdit={enterTextEditMode}
             onCopied={(msg) => flashQuickToast(msg)}
           />
