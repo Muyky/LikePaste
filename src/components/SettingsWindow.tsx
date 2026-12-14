@@ -1698,8 +1698,11 @@ export const SettingsWindow: React.FC = () => {
                   unit: 'px',
                 },
               ].map((s) => {
-                const isCardWidth = s.key === 'cardWidth';
-                const locked = isCardWidth && Boolean(draft.cardWidthLocked);
+                const isWidthLockable =
+                  s.key === 'cardWidth' ||
+                  s.key === 'sideDrawerWidth' ||
+                  s.key === 'popoverWidth';
+                const locked = isWidthLockable && Boolean(draft.cardWidthLocked);
                 return (
                   <div key={s.key} className="space-y-1">
                     <div className="flex items-center justify-between gap-2">
@@ -1707,7 +1710,7 @@ export const SettingsWindow: React.FC = () => {
                         {s.label}
                       </span>
                       <div className="flex items-center gap-1.5">
-                        {isCardWidth && (
+                        {isWidthLockable && (
                           <button
                             type="button"
                             onClick={() =>

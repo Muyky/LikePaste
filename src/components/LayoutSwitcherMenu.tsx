@@ -79,10 +79,29 @@ export const LayoutSwitcherMenu: React.FC<LayoutSwitcherMenuProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [menuPos, setMenuPos] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    maxHeight: number;
+  }>({ top: 44, left: 8, width: 272, maxHeight: 320 });
   const CurrentIcon = getLayoutIcon(currentMode);
 
   useEffect(() => {
     if (!open) return;
+    const updatePos = () => {
+      const rect = buttonRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const vw = window.innerWidth || 800;
+      const vh = window.innerHeight || 600;
+      const width = Math.min(272, Math.max(200, vw - 16));
+      const left = Math.max(8, Math.min(rect.right - width, vw - width - 8));
+      const top = Math.max(8, Math.min(rect.bottom + 6, vh - 160));
+      const maxHeight = Math.max(120, vh - top - 8);
+      setMenuPos({ top, left, width, maxHeight });
+    };
+    updatePos();
     const onMouseDown = (e: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -93,15 +112,18 @@ export const LayoutSwitcherMenu: React.FC<LayoutSwitcherMenuProps> = ({
     };
     window.addEventListener('mousedown', onMouseDown);
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', updatePos);
     return () => {
       window.removeEventListener('mousedown', onMouseDown);
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', updatePos);
     };
   }, [open]);
 
   return (
     <div ref={rootRef} className="relative">
       <button
+        ref={buttonRef}
         type="button"
         title={`切换显示与排列模式 · 当前：${LAYOUT_MODE_OPTIONS.find((o) => o.id === currentMode)?.label ?? '默认'} (Ctrl+L)`}
         onClick={() => setOpen((v) => !v)}
@@ -116,14 +138,22 @@ export const LayoutSwitcherMenu: React.FC<LayoutSwitcherMenuProps> = ({
       </button>
 
       {open && (
-        <div className="animate-menu-pop absolute top-10 right-0 z-50 w-56 rounded-2xl border border-slate-900/12 bg-white/96 p-1.5 text-xs shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/96">
-          <div className="flex items-center justify-between px-2.5 py-1 text-[10px] font-medium text-slate-400">
+        <div
+          style={{
+            top: menuPos.top,
+            left: menuPos.left,
+            width: menuPos.width,
+            maxHeight: menuPos.maxHeight,
+          }}
+          className="animate-menu-pop shelf-scroll-y fixed z-[70] overflow-y-auto rounded-2xl border border-slate-900/12 bg-white/96 p-1.5 text-xs shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/96"
+        >
+          <div className="flex items-center justify-between px-2 py-1 text-[10px] font-medium text-slate-400">
             <span>显示与排列模式</span>
             <span className="rounded bg-slate-900/6 px-1.5 py-0.5 font-mono text-[9.5px] dark:bg-white/10">
               Ctrl+L
             </span>
           </div>
-          <div className="mt-0.5 space-y-0.5">
+          <div className="mt-1 grid grid-cols-2 gap-1">
             {LAYOUT_MODE_OPTIONS.map((opt) => {
               const active = opt.id === currentMode;
               const OptIcon = getLayoutIcon(opt.id);
@@ -136,20 +166,20 @@ export const LayoutSwitcherMenu: React.FC<LayoutSwitcherMenuProps> = ({
                     setOpen(false);
                   }}
                   className={[
-                    'flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left transition-colors',
+                    'flex w-full items-center justify-between gap-1.5 rounded-xl px-2 py-1.5 text-left transition-colors',
                     active
                       ? 'bg-blue-500/12 text-blue-600 dark:text-blue-400'
                       : 'text-slate-700 hover:bg-slate-900/6 dark:text-slate-200 dark:hover:bg-white/10',
                   ].join(' ')}
                 >
-                  <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
                     <OptIcon className="h-3.5 w-3.5 shrink-0 opacity-80" />
                     <div className="min-w-0">
-                      <div className="truncate font-medium">{opt.label}</div>
-                      <div className="truncate text-[10px] opacity-65">{opt.group}</div>
+                      <div className="truncate text-[11px] font-medium">{opt.label}</div>
+                      <div className="truncate text-[9.5px] opacity-65">{opt.group}</div>
                     </div>
                   </div>
-                  {active && <Check className="h-3.5 w-3.5 shrink-0 text-blue-500" />}
+                  {active && <Check className="h-3 w-3 shrink-0 text-blue-500" />}
                 </button>
               );
             })}

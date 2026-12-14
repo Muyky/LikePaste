@@ -919,6 +919,10 @@ export function App() {
     (e: React.MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      if (settingsRef.current.cardWidthLocked) {
+        showToast('卡片宽度已锁定（可在设置中解锁）');
+        return;
+      }
       const startScreenX = e.screenX;
       const startScreenY = e.screenY;
       const startW = settings.popoverWidth || 340;
@@ -2074,29 +2078,55 @@ export function App() {
 
   const cardWidthSaveTimerRef = useRef<number | null>(null);
 
-  const handleShelfWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (e.ctrlKey || e.metaKey) {
-      e.preventDefault();
-      if (settings.cardWidthLocked) {
-        showToast('卡片宽度已锁定（可在设置中解锁）');
-        return;
-      }
-      const delta = e.deltaY < 0 ? 12 : -12;
-      const base = settingsRef.current;
-      const nextW = Math.max(180, Math.min(420, base.cardWidth + delta));
-      if (nextW === base.cardWidth) return;
-      const nextSettings = { ...base, cardWidth: nextW };
-      settingsRef.current = nextSettings;
-      setSettings(nextSettings);
-      showToast(`卡片宽度 ${nextW}px`);
-      if (cardWidthSaveTimerRef.current) window.clearTimeout(cardWidthSaveTimerRef.current);
-      cardWidthSaveTimerRef.current = window.setTimeout(() => {
-        if (settingsLoadedRef.current) {
-          void saveSettings(nextSettings).catch(() => {});
-        }
-      }, 320);
-      return;
+  const handleCtrlWheelWidthAdjust = (e: React.WheelEvent<HTMLDivElement>): boolean => {
+    if (!(e.ctrlKey || e.metaKey)) return false;
+    e.preventDefault();
+    if (settingsRef.current.cardWidthLocked) {
+      showToast('卡片宽度已锁定（可在设置中解锁）');
+      return true;
     }
+    const dir = e.deltaY < 0 ? 1 : -1;
+    const base = settingsRef.current;
+    let nextSettings: AppSettings | null = null;
+    let nextW = 0;
+
+    if (layoutMode === 'side-left' || layoutMode === 'side-right') {
+      nextW = Math.max(320, Math.min(520, (base.sideDrawerWidth || 380) + dir * 16));
+      if (nextW !== base.sideDrawerWidth) {
+        nextSettings = { ...base, sideDrawerWidth: nextW };
+      }
+    } else if (layoutMode === 'cursor-popover') {
+      nextW = Math.max(280, Math.min(620, (base.popoverWidth || 340) + dir * 16));
+      if (nextW !== base.popoverWidth) {
+        nextSettings = { ...base, popoverWidth: nextW };
+      }
+    } else if (layoutMode === 'center-spotlight') {
+      nextW = Math.max(220, Math.min(420, (base.cardWidth || 312) + dir * 12));
+      if (nextW !== base.cardWidth) {
+        nextSettings = { ...base, cardWidth: nextW };
+      }
+    } else {
+      nextW = Math.max(180, Math.min(420, (base.cardWidth || 252) + dir * 12));
+      if (nextW !== base.cardWidth) {
+        nextSettings = { ...base, cardWidth: nextW };
+      }
+    }
+
+    if (!nextSettings) return true;
+    settingsRef.current = nextSettings;
+    setSettings(nextSettings);
+    showToast(`卡片宽度 ${nextW}px`);
+    if (cardWidthSaveTimerRef.current) window.clearTimeout(cardWidthSaveTimerRef.current);
+    cardWidthSaveTimerRef.current = window.setTimeout(() => {
+      if (settingsLoadedRef.current && nextSettings) {
+        void saveSettings(nextSettings).catch(() => {});
+      }
+    }, 320);
+    return true;
+  };
+
+  const handleShelfWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (handleCtrlWheelWidthAdjust(e)) return;
     if (!shelfRef.current) return;
     if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
       shelfRef.current.scrollLeft += e.deltaY * 1.1;
@@ -2717,6 +2747,9 @@ export function App() {
   const renderVerticalCardList = (variant: 'drawer' | 'row') => (
     <div
       ref={vShelfRef}
+      onWheel={(e) => {
+        handleCtrlWheelWidthAdjust(e);
+      }}
       onScroll={handleVerticalScroll}
       role="listbox"
       aria-label="剪贴板历史列表"
@@ -3157,7 +3190,10 @@ export function App() {
 
           <div className="flex min-h-0 flex-1 overflow-hidden">
             {/* Left High-Density Compact List */}
-            <div className="flex w-[312px] shrink-0 flex-col border-r border-slate-900/8 dark:border-white/10">
+            <div
+              style={{ width: `${Math.max(220, Math.min(420, settings.cardWidth || 312))}px` }}
+              className="flex shrink-0 flex-col border-r border-slate-900/8 dark:border-white/10"
+            >
               {renderVerticalCardList('row')}
             </div>
 
