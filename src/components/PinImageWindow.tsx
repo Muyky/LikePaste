@@ -50,7 +50,9 @@ import { TYPE_META } from '../lib/itemUtils';
 import { useTheme } from '../hooks/useTheme';
 import type { AppLanguage, ClipboardItem, PinnedCard, ThemeMode } from '../types';
 import { LiveTextImage } from './LiveTextImage';
-import { WysiwygMarkdownEditor } from './WysiwygMarkdownEditor';
+const LazyWysiwygMarkdownEditor = React.lazy(() =>
+  import('./WysiwygMarkdownEditor').then((m) => ({ default: m.WysiwygMarkdownEditor }))
+);
 
 const STICKY_THEMES = [
   { id: 'default', dot: '#64748B', light: 'bg-white/94 text-slate-800 border-slate-900/12', dark: 'dark:bg-zinc-900/94 dark:text-slate-100 dark:border-white/14' },
@@ -1693,14 +1695,22 @@ export const PinImageWindow: React.FC = () => {
             }`}
           />
         ) : mdRender && markdownPreviewEnabled ? (
-          <WysiwygMarkdownEditor
-            key={item.id}
-            value={noteDraft}
-            compact
-            fontSize={noteFontSize}
-            onChange={handleWysiwygNoteChange}
-            onBlurFlush={() => void commitNoteEdit()}
-          />
+          <React.Suspense
+            fallback={
+              <div className="whitespace-pre-wrap break-words font-sans leading-relaxed select-text">
+                {noteDraft}
+              </div>
+            }
+          >
+            <LazyWysiwygMarkdownEditor
+              key={item.id}
+              value={noteDraft}
+              compact
+              fontSize={noteFontSize}
+              onChange={handleWysiwygNoteChange}
+              onBlurFlush={() => void commitNoteEdit()}
+            />
+          </React.Suspense>
         ) : (
           <div
             data-user-content="1"

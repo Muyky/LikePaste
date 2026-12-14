@@ -2,6 +2,24 @@
 
 All notable changes to **LikePaste** will be documented in this file.
 
+## [2.3.0] - 2026-12-14
+
+### Added & Improved
+- **Memory & Startup Footprint**:
+  - Converted 8 auxiliary windows (`quicklook`, `settings`, `newcard`, `stack`, `scratchpad`, `smart_action`, `image_quick_access`, `popup_menu`) from always-resident startup WebViews to on-demand creation with single-flight guards, ready handshakes, `flush-and-destroy` lifecycle cleanup, and generation-guarded idle reapers (reducing resident WebView2 processes from 10 to 2 and settled Private Memory by ~72%).
+  - Added `ICoreWebView2_19::SetMemoryUsageTargetLevel(LOW/NORMAL)` and delayed `ICoreWebView2_3::TrySuspend`/`Resume` for hidden windows, unmounted main-panel card lists while hidden, coalesced `Ctrl+L` layout switching, and lazy-loaded KaTeX & TipTap `WysiwygMarkdownEditor` chunks only when Markdown preview/editing is entered.
+  - Graded `?max=` thumbnail sizes across card/popover/Spotlight/QuickLook views and capped `APP_ICON_CACHE` at 64 entries.
+- **Real-Time Event Semantics & Zero-Jitter UX**:
+  - Replaced coarse `clipboard-updated` / `clipboard-cleared` broadcasts with semantic `item-created`, `item-updated` (`changed` field tags), `item-deleted` (batched `ids`), and `shelf-refresh` events backed by a pure, unit-tested `itemListReducer`.
+  - Stabilized main-panel event subscriptions (`filterCtxRef` / `refreshDataRef`) and switched self-triggered actions (rename, delete, favorite, OCR, sensitive toggle, pinboard assignment) to local incremental patching without full-table reloads.
+- **ImageStage & Async Image Protocol**:
+  - Added unified `ImageStage` (`Ctrl+0` fit / `Ctrl+1` 100% native pixels / clamped pan / progressive thumbnail-first loading) for QuickLook and Spotlight, and kept QuickLook window bounds steady across `←/→` navigation.
+  - Upgraded `likepaste-img` to `register_asynchronous_uri_scheme_protocol` with `spawn_blocking` background decode, `SingleFlight` deduplication, an `mtime`-keyed 64-entry / 16 MB LRU cache, and `Cache-Control: no-cache`.
+- **Data Integrity & Architecture**:
+  - Replaced startup `Database::open` `.expect()` with a native recovery prompt (`.db.corrupt.<timestamp>` backup + clean DB recreation).
+  - `undo_last_delete` now restores desktop `pinned_cards` inside the SQLite transaction, remaps multi-image `extra_item_ids` across restored and live cards, and rolls back atomically on card insert failure.
+  - Unified `ClipboardCard` across `'card' | 'drawer' | 'row'` variants, aligned single-source default settings across Rust and frontend, and added edit-sequence save protection in `SettingsWindow`.
+
 ## [2.2.3] - 2026-12-14
 
 ### Added

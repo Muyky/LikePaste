@@ -47,7 +47,9 @@ import {
   parseOcrLayout,
   setCachedOcrLayout,
 } from './LiveTextImage';
-import { WysiwygMarkdownEditor } from './WysiwygMarkdownEditor';
+const LazyWysiwygMarkdownEditor = React.lazy(() =>
+  import('./WysiwygMarkdownEditor').then((m) => ({ default: m.WysiwygMarkdownEditor }))
+);
 import { translate } from '../lib/i18n';
 import { useTheme } from '../hooks/useTheme';
 import { QrCodeModal } from './QrCodeModal';
@@ -1243,22 +1245,30 @@ export const QuickLookWindow: React.FC = () => {
             onCopiedText={(txt) => flashQuickToast(`已复制 ${txt.length} 字`)}
           />
         ) : mdMode && markdownPreviewEnabled ? (
-          <WysiwygMarkdownEditor
-            key={item.id}
-            value={draftText}
-            sourceMode={mdSourceMode}
-            placeholder={
-              language === 'en-US'
-                ? 'Type Markdown here — live WYSIWYG formatting...'
-                : '输入内容，支持 Markdown 实时所见即所得排版...'
+          <React.Suspense
+            fallback={
+              <div className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-slate-700 dark:text-slate-200">
+                {draftText}
+              </div>
             }
-            onChange={handleDraftChange}
-            onBlurFlush={() => {
-              if (item && draftText !== item.textContent) {
-                void flushSave(item, draftText);
+          >
+            <LazyWysiwygMarkdownEditor
+              key={item.id}
+              value={draftText}
+              sourceMode={mdSourceMode}
+              placeholder={
+                language === 'en-US'
+                  ? 'Type Markdown here — live WYSIWYG formatting...'
+                  : '输入内容，支持 Markdown 实时所见即所得排版...'
               }
-            }}
-          />
+              onChange={handleDraftChange}
+              onBlurFlush={() => {
+                if (item && draftText !== item.textContent) {
+                  void flushSave(item, draftText);
+                }
+              }}
+            />
+          </React.Suspense>
         ) : isEditableText && textEditMode ? (
           <textarea
             autoFocus

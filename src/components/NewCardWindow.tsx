@@ -12,7 +12,9 @@ import {
 } from '../lib/api';
 import { translate } from '../lib/i18n';
 import type { AppLanguage, Pinboard, ThemeMode } from '../types';
-import { WysiwygMarkdownEditor } from './WysiwygMarkdownEditor';
+const LazyWysiwygMarkdownEditor = React.lazy(() =>
+  import('./WysiwygMarkdownEditor').then((m) => ({ default: m.WysiwygMarkdownEditor }))
+);
 
 export const NewCardWindow: React.FC = () => {
   const [language, setLanguage] = useState<AppLanguage>('zh-CN');
@@ -198,13 +200,21 @@ export const NewCardWindow: React.FC = () => {
 
         {contentType === 'text' && markdownEnabled ? (
           <div className="shelf-scroll-y min-h-0 flex-1 overflow-auto rounded-xl border border-slate-900/12 bg-slate-900/[0.03] p-3 dark:border-white/12 dark:bg-white/[0.04]">
-            <WysiwygMarkdownEditor
-              value={textContent}
-              sourceMode={sourceMode}
-              compact
-              placeholder={t('newCard.contentPlaceholder')}
-              onChange={setTextContent}
-            />
+            <React.Suspense
+              fallback={
+                <div className="whitespace-pre-wrap break-words font-md-editor text-[13.5px] text-slate-700 dark:text-slate-200">
+                  {textContent}
+                </div>
+              }
+            >
+              <LazyWysiwygMarkdownEditor
+                value={textContent}
+                sourceMode={sourceMode}
+                compact
+                placeholder={t('newCard.contentPlaceholder')}
+                onChange={setTextContent}
+              />
+            </React.Suspense>
           </div>
         ) : (
           <textarea
