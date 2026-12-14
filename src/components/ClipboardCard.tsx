@@ -43,6 +43,7 @@ export interface ClipboardCardProps {
   index: number;
   variant?: ClipboardCardVariant;
   cardWidth?: number;
+  cardHeight?: number;
   colorMode: CardColorMode;
   language?: AppLanguage;
   renderMarkdown?: boolean;
@@ -240,6 +241,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
   index,
   variant = 'card',
   cardWidth = 252,
+  cardHeight,
   colorMode,
   language,
   renderMarkdown = false,
@@ -337,11 +339,15 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
   };
 
   if (variant === 'row') {
+    const rowH = Math.max(44, Math.min(84, cardHeight ?? 54));
+    const badgeSize = rowH < 50 ? 28 : rowH >= 68 ? 40 : 32;
+    const badgeIconClass = rowH < 50 ? 'h-3.5 w-3.5' : rowH >= 68 ? 'h-4.5 w-4.5' : 'h-4 w-4';
     return (
       <div
         {...rootDragAndClickProps}
+        style={{ height: `${rowH}px` }}
         className={[
-          'group relative flex h-[54px] w-full select-none cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 transition-all duration-120',
+          'group relative flex w-full select-none cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 transition-all duration-120',
           isDragging ? 'scale-[0.98] opacity-45' : '',
           multiSelected
             ? 'border-blue-600 bg-blue-500/18 ring-1 ring-blue-500/50'
@@ -359,19 +365,23 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
 
         {/* Left Color / Thumbnail / App Icon Badge */}
         {item.isSensitive ? (
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-500/25 bg-amber-500/12 text-amber-500">
-            <Lock className="h-4 w-4" />
+          <div
+            style={{ width: `${badgeSize}px`, height: `${badgeSize}px` }}
+            className="flex shrink-0 items-center justify-center rounded-lg border border-amber-500/25 bg-amber-500/12 text-amber-500"
+          >
+            <Lock className={badgeIconClass} />
           </div>
         ) : isColor ? (
           <div
-            style={{ backgroundColor: item.textContent.trim() }}
-            className="h-8 w-8 shrink-0 rounded-lg border border-black/10 shadow-xs dark:border-white/15"
+            style={{ backgroundColor: item.textContent.trim(), width: `${badgeSize}px`, height: `${badgeSize}px` }}
+            className="shrink-0 rounded-lg border border-black/10 shadow-xs dark:border-white/15"
           />
         ) : isImage ? (
           <div
             title="Alt+拖出图片可直接粘贴/发送到外部软件"
             {...nativeImgDragHandlers}
-            className="h-8 w-8 shrink-0 cursor-grab overflow-hidden rounded-lg border border-slate-900/10 bg-slate-900/5 active:cursor-grabbing dark:border-white/10"
+            style={{ width: `${badgeSize}px`, height: `${badgeSize}px` }}
+            className="shrink-0 cursor-grab overflow-hidden rounded-lg border border-slate-900/10 bg-slate-900/5 active:cursor-grabbing dark:border-white/10"
           >
             <img
               src={resolveImageSrc(item.textContent, 480)}
@@ -383,8 +393,8 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
           </div>
         ) : (
           <div
-            style={{ backgroundColor: accentColor }}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white shadow-xs"
+            style={{ backgroundColor: accentColor, width: `${badgeSize}px`, height: `${badgeSize}px` }}
+            className="flex shrink-0 items-center justify-center rounded-lg text-white shadow-xs"
           >
             {showAppIcon ? (
               <img
@@ -396,7 +406,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
                 className="h-4.5 w-4.5 object-contain"
               />
             ) : (
-              <Icon className="h-4 w-4 text-white" />
+              <Icon className={`${badgeIconClass} text-white`} />
             )}
           </div>
         )}
@@ -471,18 +481,33 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
   }
 
   if (variant === 'drawer') {
+    const drawerH = Math.max(80, Math.min(220, cardHeight ?? 112));
+    const isUltraCompact = drawerH < 96;
+    const headerH = isUltraCompact ? 24 : 28;
+    const footerH = isUltraCompact ? 20 : 24;
+    const thumbH = Math.max(28, Math.min(120, drawerH - (isUltraCompact ? 50 : 62)));
+    const thumbW = Math.round(thumbH * 1.55);
+    const clampLines = drawerH < 96 ? 1 : drawerH < 136 ? 2 : drawerH < 176 ? 4 : 6;
+    const clampStyle: React.CSSProperties = {
+      display: '-webkit-box',
+      WebkitLineClamp: clampLines,
+      WebkitBoxOrient: 'vertical',
+      overflow: 'hidden',
+    };
+
     return (
       <div
         {...rootDragAndClickProps}
         onMouseLeave={() => setPinMenuOpen(false)}
         style={{
+          height: `${drawerH}px`,
           backgroundColor: 'var(--card-bg)',
           boxShadow: selected
             ? '0 0 0 2px #3B82F6, 0 8px 20px -6px rgba(59, 130, 246, 0.32)'
             : 'var(--card-shadow)',
         }}
         className={[
-          'group relative flex h-[112px] w-full select-none cursor-grab active:cursor-grabbing flex-col overflow-hidden rounded-xl border transition-all duration-150',
+          'group relative flex w-full select-none cursor-grab active:cursor-grabbing flex-col overflow-hidden rounded-xl border transition-all duration-150',
           isDragging ? 'scale-[0.97] opacity-45 ring-2 ring-blue-400/60' : '',
           selected
             ? 'border-blue-500'
@@ -497,8 +522,8 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
 
         {/* Compact Colored Header Strip */}
         <div
-          style={{ backgroundColor: accentColor }}
-          className="flex h-[28px] shrink-0 items-center justify-between px-2.5 text-white"
+          style={{ backgroundColor: accentColor, height: `${headerH}px` }}
+          className="flex shrink-0 items-center justify-between px-2.5 text-white"
         >
           <div className="flex min-w-0 items-center gap-1.5">
             {showAppIcon ? (
@@ -538,7 +563,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
             !item.isSensitive && item.contentType === 'text' && renderMarkdown
               ? 'items-start'
               : 'items-center'
-          } gap-2.5 px-3 py-1.5`}
+          } gap-2.5 px-3 ${isUltraCompact ? 'py-1' : 'py-1.5'}`}
         >
           {item.isSensitive ? (
             <div className="flex flex-1 items-center gap-2 text-amber-600 dark:text-amber-400">
@@ -568,7 +593,8 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
               <div
                 title="Alt+拖出图片可直接粘贴/发送到外部软件"
                 {...nativeImgDragHandlers}
-                className="h-12 w-20 shrink-0 cursor-grab overflow-hidden rounded-lg bg-slate-900/5 active:cursor-grabbing dark:bg-black/35"
+                style={{ width: `${thumbW}px`, height: `${thumbH}px` }}
+                className="shrink-0 cursor-grab overflow-hidden rounded-lg bg-slate-900/5 active:cursor-grabbing dark:bg-black/35"
               >
                 <img
                   src={resolveImageSrc(item.textContent, 480)}
@@ -585,13 +611,15 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
                 >
                   {item.previewTitle || (en ? 'PNG Image' : 'PNG 图片')}
                 </div>
-                <div className="text-[10.5px] text-slate-400">双击粘贴 · Space 大图</div>
+                {!isUltraCompact && (
+                  <div className="text-[10.5px] text-slate-400">双击粘贴 · Space 大图</div>
+                )}
               </div>
             </div>
           ) : item.contentType === 'files' ? (
             <div className="flex min-w-0 flex-1 items-center gap-2 text-[11.5px] text-slate-700 dark:text-slate-200">
               <FolderOpen className="h-4 w-4 shrink-0 text-amber-500" />
-              <span data-user-content="1" className="line-clamp-2 break-all">
+              <span data-user-content="1" style={clampStyle} className="break-all">
                 {summaryText}
               </span>
             </div>
@@ -600,7 +628,8 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
               <Globe className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-500" />
               <p
                 data-user-content="1"
-                className="line-clamp-2 break-all text-[11.5px] leading-snug text-blue-600 dark:text-blue-300"
+                style={clampStyle}
+                className="break-all text-[11.5px] leading-snug text-blue-600 dark:text-blue-300"
               >
                 {item.textContent}
               </p>
@@ -608,7 +637,8 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
           ) : item.contentType === 'code' ? (
             <pre
               data-user-content="1"
-              className="line-clamp-2 w-full overflow-hidden whitespace-pre-wrap break-all rounded-lg bg-slate-900/[0.04] px-2 py-1 font-mono text-[11px] leading-snug text-slate-800 dark:bg-black/30 dark:text-slate-200"
+              style={clampStyle}
+              className="w-full overflow-hidden whitespace-pre-wrap break-all rounded-lg bg-slate-900/[0.04] px-2 py-1 font-mono text-[11px] leading-snug text-slate-800 dark:bg-black/30 dark:text-slate-200"
             >
               {item.textContent}
             </pre>
@@ -619,7 +649,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
             >
               <React.Suspense
                 fallback={
-                  <p className="line-clamp-2 w-full whitespace-pre-wrap break-words text-[12px] leading-snug text-slate-700 dark:text-slate-200">
+                  <p style={clampStyle} className="w-full whitespace-pre-wrap break-words text-[12px] leading-snug text-slate-700 dark:text-slate-200">
                     {item.textContent}
                   </p>
                 }
@@ -630,7 +660,8 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
           ) : (
             <p
               data-user-content="1"
-              className="line-clamp-2 w-full whitespace-pre-wrap break-words text-[12px] leading-snug text-slate-700 dark:text-slate-200"
+              style={clampStyle}
+              className="w-full whitespace-pre-wrap break-words text-[12px] leading-snug text-slate-700 dark:text-slate-200"
             >
               {item.textContent}
             </p>
@@ -638,7 +669,10 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
         </div>
 
         {/* Compact Footer */}
-        <div className="relative flex h-[24px] shrink-0 items-center justify-between border-t border-slate-900/[0.05] px-2.5 text-[10px] text-slate-400 dark:border-white/[0.06]">
+        <div
+          style={{ height: `${footerH}px` }}
+          className="relative flex shrink-0 items-center justify-between border-t border-slate-900/[0.05] px-2.5 text-[10px] text-slate-400 dark:border-white/[0.06]"
+        >
           <div className="flex items-center gap-1.5">
             <span>
               {isImage

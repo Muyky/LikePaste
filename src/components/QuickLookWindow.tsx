@@ -40,7 +40,9 @@ import {
   saveItemImageToDesktop,
   updateItemContent,
 } from '../lib/api';
-import { ImageEditorPane } from './ImageStudioWindow';
+const LazyImageEditorPane = React.lazy(() =>
+  import('./ImageStudioWindow').then((m) => ({ default: m.ImageEditorPane }))
+);
 import { ImageStage } from './ImageStage';
 import {
   getCachedOcrLayout,
@@ -50,7 +52,9 @@ import {
 import { LazyMarkdownEditor } from './LazyMarkdownEditor';
 import { translate } from '../lib/i18n';
 import { useTheme } from '../hooks/useTheme';
-import { QrCodeModal } from './QrCodeModal';
+const LazyQrCodeModal = React.lazy(() =>
+  import('./QrCodeModal').then((m) => ({ default: m.QrCodeModal }))
+);
 import { QuickLookContextMenu } from './QuickLookContextMenu';
 import {
   CodePreview,
@@ -1150,22 +1154,30 @@ export const QuickLookWindow: React.FC = () => {
 
       {/* Main Preview / Integrated Image Editor Area */}
       {isImage && imageEditMode ? (
-        <ImageEditorPane
-          item={item}
-          onItemUpdated={(updated) => setItem(updated)}
-          onExitEdit={() => {
-            setImageEditMode(false);
-            void resizeQuickLookForMode('preview');
-          }}
-          onOverwriteDone={() => {
-            setImageEditMode(false);
-            void closeQuickLook();
-          }}
-          onCopiedDone={() => {
-            setImageEditMode(false);
-            void resizeQuickLookForMode('preview');
-          }}
-        />
+        <React.Suspense
+          fallback={
+            <div className="flex flex-1 items-center justify-center text-xs text-slate-400">
+              Loading editor...
+            </div>
+          }
+        >
+          <LazyImageEditorPane
+            item={item}
+            onItemUpdated={(updated) => setItem(updated)}
+            onExitEdit={() => {
+              setImageEditMode(false);
+              void resizeQuickLookForMode('preview');
+            }}
+            onOverwriteDone={() => {
+              setImageEditMode(false);
+              void closeQuickLook();
+            }}
+            onCopiedDone={() => {
+              setImageEditMode(false);
+              void resizeQuickLookForMode('preview');
+            }}
+          />
+        </React.Suspense>
       ) : (
       <div
         onContextMenu={(e) => {
@@ -1494,11 +1506,15 @@ export const QuickLookWindow: React.FC = () => {
       )}
       </div>
 
-      <QrCodeModal
-        text={qrOpen ? (isEditableText ? draftText : item.textContent) : null}
-        title={language === 'en-US' ? 'Scan QR Code' : '手机扫码获取内容'}
-        onClose={() => setQrOpen(false)}
-      />
+      {qrOpen && (
+        <React.Suspense fallback={null}>
+          <LazyQrCodeModal
+            text={isEditableText ? draftText : item.textContent}
+            title={language === 'en-US' ? 'Scan QR Code' : '手机扫码获取内容'}
+            onClose={() => setQrOpen(false)}
+          />
+        </React.Suspense>
+      )}
 
       {contextMenu && (
         <QuickLookContextMenu

@@ -120,6 +120,14 @@ import {
 import { playCopySound, playPasteSound } from './lib/sound';
 import { ClipboardCard } from './components/ClipboardCard';
 import { DEFAULT_APP_SETTINGS } from './lib/defaultSettings';
+import {
+  clampCardWidth,
+  clampDrawerCardHeight,
+  clampListRowHeight,
+  clampSpotlightListWidth,
+  computeWheelSizingUpdate,
+  normalizeSizingSettings,
+} from './lib/cardSizing';
 import { translate } from './lib/i18n';
 import { setGlobalLanguage } from './lib/i18nDomBridge';
 import { ContextMenu, type TextTransformKind } from './components/ContextMenu';
@@ -196,9 +204,7 @@ const IMAGE_ASPECT_FILTERS = [
 
 // Horizontal & Vertical Virtualization constants
 const CARD_GAP = 14;
-const DRAWER_ROW_HEIGHT = 112;
 const DRAWER_ROW_GAP = 10;
-const LIST_ROW_HEIGHT = 54;
 const LIST_ROW_GAP = 6;
 const OVERSCAN_COUNT = 3;
 const PAGE_SIZE = 40;
@@ -556,7 +562,7 @@ export function App() {
     let active = true;
     const loadInitialSettings = async (attempt = 0) => {
       try {
-        const s = await getSettings();
+        const s = normalizeSizingSettings(await getSettings());
         if (active) {
           settingsLoadedRef.current = true;
           setSettingsLoaded(true);
@@ -666,7 +672,8 @@ export function App() {
       else unDeleted = fn;
     });
 
-    void subscribeSettingsUpdated((next) => {
+    void subscribeSettingsUpdated((rawNext) => {
+      const next = normalizeSizingSettings(rawNext);
       settingsLoadedRef.current = true;
       setSettingsLoaded(true);
       settingsRef.current = next;
@@ -797,7 +804,8 @@ export function App() {
           setSettings(incomingSettings);
         } else {
           void getSettings()
-            .then((s) => {
+            .then((rawS) => {
+              const s = normalizeSizingSettings(rawS);
               settingsLoadedRef.current = true;
               setSettingsLoaded(true);
               settingsRef.current = s;
@@ -839,10 +847,12 @@ export function App() {
     };
   }, [inTauri]);
 
-  const cardWidth = Math.max(200, Math.min(360, settings.cardWidth || 252));
+  const cardWidth = clampCardWidth(settings.cardWidth);
   const cardStride = cardWidth + CARD_GAP;
   const isDrawerLayout = layoutMode === 'side-right' || layoutMode === 'side-left';
-  const rowHeight = isDrawerLayout ? DRAWER_ROW_HEIGHT : LIST_ROW_HEIGHT;
+  const rowHeight = isDrawerLayout
+    ? clampDrawerCardHeight(settings.drawerCardHeight)
+    : clampListRowHeight(settings.listRowHeight);
   const rowGap = isDrawerLayout ? DRAWER_ROW_GAP : LIST_ROW_GAP;
   const rowStride = rowHeight + rowGap;
 
@@ -919,10 +929,6 @@ export function App() {
     (e: React.MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      if (settingsRef.current.cardWidthLocked) {
-        showToast('卡片宽度已锁定（可在设置中解锁）');
-        return;
-      }
       const startScreenX = e.screenX;
       const startScreenY = e.screenY;
       const startW = settings.popoverWidth || 340;
@@ -2081,41 +2087,24 @@ export function App() {
   const handleCtrlWheelWidthAdjust = (e: React.WheelEvent<HTMLDivElement>): boolean => {
     if (!(e.ctrlKey || e.metaKey)) return false;
     e.preventDefault();
-    if (settingsRef.current.cardWidthLocked) {
-      showToast('卡片宽度已锁定（可在设置中解锁）');
+    const dir: 1 | -1 = e.deltaY < 0 ? 1 : -1;
+    const base = settingsRef.current;
+    const res = computeWheelSizingUpdate(base, layoutMode, dir, e.shiftKey);
+    if (!res) return true;
+    if (res.kind === 'locked') {
+      showToast('卡片尺寸已锁定（可在设置中解锁）');
       return true;
     }
-    const dir = e.deltaY < 0 ? 1 : -1;
-    const base = settingsRef.current;
-    let nextSettings: AppSettings | null = null;
-    let nextW = 0;
 
-    if (layoutMode === 'side-left' || layoutMode === 'side-right') {
-      nextW = Math.max(320, Math.min(520, (base.sideDrawerWidth || 380) + dir * 16));
-      if (nextW !== base.sideDrawerWidth) {
-        nextSettings = { ...base, sideDrawerWidth: nextW };
-      }
-    } else if (layoutMode === 'cursor-popover') {
-      nextW = Math.max(280, Math.min(620, (base.popoverWidth || 340) + dir * 16));
-      if (nextW !== base.popoverWidth) {
-        nextSettings = { ...base, popoverWidth: nextW };
-      }
-    } else if (layoutMode === 'center-spotlight') {
-      nextW = Math.max(220, Math.min(420, (base.cardWidth || 312) + dir * 12));
-      if (nextW !== base.cardWidth) {
-        nextSettings = { ...base, cardWidth: nextW };
-      }
-    } else {
-      nextW = Math.max(180, Math.min(420, (base.cardWidth || 252) + dir * 12));
-      if (nextW !== base.cardWidth) {
-        nextSettings = { ...base, cardWidth: nextW };
-      }
-    }
-
-    if (!nextSettings) return true;
+    const { nextSettings, label, value, resizeTarget } = res;
     settingsRef.current = nextSettings;
     setSettings(nextSettings);
-    showToast(`卡片宽度 ${nextW}px`);
+    if (resizeTarget === 'sideDrawer') {
+      void resizeSideWidth(value, false);
+    } else if (resizeTarget === 'popover') {
+      void resizePopoverSize(value, nextSettings.popoverHeight, false);
+    }
+    showToast(`${label} ${value}px`);
     if (cardWidthSaveTimerRef.current) window.clearTimeout(cardWidthSaveTimerRef.current);
     cardWidthSaveTimerRef.current = window.setTimeout(() => {
       if (settingsLoadedRef.current && nextSettings) {
@@ -2792,6 +2781,7 @@ export function App() {
                   item={item}
                   index={index}
                   variant={variant}
+                  cardHeight={rowHeight}
                   colorMode={settings.cardColorMode || 'app'}
                   language={settings.language}
                   renderMarkdown={
@@ -3191,7 +3181,7 @@ export function App() {
           <div className="flex min-h-0 flex-1 overflow-hidden">
             {/* Left High-Density Compact List */}
             <div
-              style={{ width: `${Math.max(220, Math.min(420, settings.cardWidth || 312))}px` }}
+              style={{ width: `${clampSpotlightListWidth(settings.cardWidth)}px` }}
               className="flex shrink-0 flex-col border-r border-slate-900/8 dark:border-white/10"
             >
               {renderVerticalCardList('row')}

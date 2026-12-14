@@ -29,6 +29,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   popoverWidth: 340,
   popoverHeight: 420,
   cardWidth: 252,
+  drawerCardHeight: 112,
+  listRowHeight: 54,
   cardWidthLocked: false,
   quickLookWidth: 760,
   quickLookHeight: 520,

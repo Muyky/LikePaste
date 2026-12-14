@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ImageQuickAccessPayload } from '../types';
 import {
   applyPinAllOutcome,
+  computeQaStackLayout,
   formatPinErrorMessage,
   mergeQaBatch,
   type QaStackCard,
@@ -53,5 +54,34 @@ describe('imageQuickAccessState', () => {
     expect(formatPinErrorMessage(new Error('MAX_PINNED_CARDS'), 'en-US')).toBe(
       'Max 10 pinned cards reached'
     );
+  });
+
+  it('never enables scroll for a single image and only scrolls when multi-card stack exceeds screen budget', () => {
+    const single = computeQaStackLayout([{ width: 1920, height: 1080 }], 1, false, 900);
+    expect(single.needsScroll).toBe(false);
+    expect(single.compactMode).toBe(false);
+    expect(single.height).toBeGreaterThan(140);
+
+    const threeNormal = computeQaStackLayout(
+      [
+        { width: 800, height: 600 },
+        { width: 800, height: 600 },
+        { width: 800, height: 600 },
+      ],
+      3,
+      false,
+      900
+    );
+    expect(threeNormal.compactMode).toBe(true);
+    expect(threeNormal.needsScroll).toBe(false);
+
+    const eightTallSmallScreen = computeQaStackLayout(
+      Array.from({ length: 8 }, () => ({ width: 400, height: 900 })),
+      8,
+      false,
+      600
+    );
+    expect(eightTallSmallScreen.needsScroll).toBe(true);
+    expect(eightTallSmallScreen.height).toBe(480);
   });
 });

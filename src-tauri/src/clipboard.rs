@@ -70,9 +70,25 @@ fn now_millis() -> u64 {
         .unwrap_or(0)
 }
 
-fn is_recent_duplicate_sig(sig: &str) -> bool {
+fn should_skip_duplicate_payload(
+    last_sig: &str,
+    last_ms: u64,
+    sig: &str,
+    now_ms: u64,
+    external_owner: bool,
+) -> bool {
+    if last_sig != sig {
+        return false;
+    }
+    if now_ms.saturating_sub(last_ms) < PAYLOAD_DEDUP_WINDOW_MS {
+        return true;
+    }
+    !external_owner
+}
+
+fn is_recent_duplicate_sig(sig: &str, external_owner: bool) -> bool {
     if let Ok(last) = LAST_PAYLOAD_SIG.lock() {
-        return last.0 == sig && now_millis().saturating_sub(last.1) < PAYLOAD_DEDUP_WINDOW_MS;
+        return should_skip_duplicate_payload(&last.0, last.1, sig, now_millis(), external_owner);
     }
     false
 }
@@ -706,6 +722,8 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
         return;
     }
 
+    let external_owner = platform::is_clipboard_event_from_external_owner();
+
     let app_info = platform::get_clipboard_source_app_info(db.images_dir());
     let exe_lower = app_info.process_exe.to_lowercase();
     let exe_stem = exe_lower.trim_end_matches(".exe");
@@ -777,7 +795,7 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
             && files.iter().all(|f| is_supported_image_file(std::path::Path::new(f)))
         {
             let sig = format!("images-batch::{}", files.join("\n"));
-            if is_recent_duplicate_sig(&sig) {
+            if is_recent_duplicate_sig(&sig, external_owner) {
                 return;
             }
             batch_sig = Some(sig);
@@ -933,7 +951,7 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
         // while intentional re-copy after the window refreshes & re-opens overlays.
         let sig = if total_payloads == 1 {
             let s = format!("{}::{}", p.content_type.as_str(), p.text_content);
-            if is_recent_duplicate_sig(&s) {
+            if is_recent_duplicate_sig(&s, external_owner) {
                 return;
             }
             Some(s)
@@ -1203,5 +1221,17 @@ mod tests {
             "OPENAI_API_KEY=sk-proj-1234567890abcdef12345678"
         ));
         assert!(super::detect_sensitive_text("AKIAIOSFODNN7EXAMPLE"));
+    }
+
+    #[test]
+    fn duplicate_payload_blocks_phantom_replays_but_allows_intentional_external_recopy() {
+        // Different signature always allowed
+        assert!(!super::should_skip_duplicate_payload("a", 1000, "b", 1100, false));
+        // Same signature within 800ms burst window always skipped
+        assert!(super::should_skip_duplicate_payload("a", 1000, "a", 1500, true));
+        // Same signature after 5s WITHOUT external owner (delayed render / desktop / cbdhsvc) skipped!
+        assert!(super::should_skip_duplicate_payload("a", 1000, "a", 6000, false));
+        // Same signature after 5s WITH genuine external owner allowed
+        assert!(!super::should_skip_duplicate_payload("a", 1000, "a", 6000, true));
     }
 }

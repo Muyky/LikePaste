@@ -261,6 +261,8 @@ export interface AppSettings {
   popoverWidth: number;
   popoverHeight: number;
   cardWidth: number;
+  drawerCardHeight?: number;
+  listRowHeight?: number;
   cardWidthLocked: boolean;
   quickLookWidth: number;
   quickLookHeight: number;

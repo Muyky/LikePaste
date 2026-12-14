@@ -135,6 +135,14 @@ fn default_image_qa_max_cards() -> u32 {
     3
 }
 
+fn default_drawer_card_height() -> u32 {
+    112
+}
+
+fn default_list_row_height() -> u32 {
+    54
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
@@ -163,6 +171,10 @@ pub struct AppSettings {
     pub popover_width: u32,
     pub popover_height: u32,
     pub card_width: u32,
+    #[serde(default = "default_drawer_card_height")]
+    pub drawer_card_height: u32,
+    #[serde(default = "default_list_row_height")]
+    pub list_row_height: u32,
     #[serde(default)]
     pub card_width_locked: bool,
     pub quick_look_width: u32,
@@ -234,6 +246,8 @@ impl Default for AppSettings {
             popover_width: 340,
             popover_height: 420,
             card_width: 252,
+            drawer_card_height: default_drawer_card_height(),
+            list_row_height: default_list_row_height(),
             card_width_locked: false,
             quick_look_width: 760,
             quick_look_height: 520,

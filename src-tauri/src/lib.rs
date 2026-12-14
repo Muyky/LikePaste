@@ -3015,6 +3015,9 @@ fn copy_text_only(text: String) -> Result<(), String> {
 
 #[tauri::command]
 fn hide_image_quick_access(app: AppHandle) {
+    if let Ok(mut pending) = PENDING_IMAGE_QA.lock() {
+        *pending = None;
+    }
     if let Some(win) = app.get_webview_window("image_quick_access") {
         #[cfg(target_os = "windows")]
         if let Ok(hwnd) = win.hwnd() {
@@ -5343,6 +5346,10 @@ fn window_ready(app: AppHandle, label: String) {
             }
         }
         "image_quick_access" => {
+            if is_main_or_quicklook_visible(&app) {
+                let _ = win.hide();
+                return;
+            }
             #[cfg(target_os = "windows")]
             if let Ok(hwnd) = win.hwnd() {
                 platform::remove_window_border_artifacts(hwnd.0 as isize, false);

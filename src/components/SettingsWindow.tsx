@@ -1667,10 +1667,26 @@ export const SettingsWindow: React.FC = () => {
                 },
                 {
                   key: 'cardWidth' as const,
-                  label: '横向单张卡片宽度',
+                  label: '横向单张卡片宽度（底部/顶部模式）',
                   min: 180,
                   max: 420,
                   step: 4,
+                  unit: 'px',
+                },
+                {
+                  key: 'drawerCardHeight' as const,
+                  label: '侧边抽屉卡片高度（左/右侧边模式）',
+                  min: 80,
+                  max: 220,
+                  step: 4,
+                  unit: 'px',
+                },
+                {
+                  key: 'listRowHeight' as const,
+                  label: '紧凑列表卡片高度（聚焦/就近模式）',
+                  min: 44,
+                  max: 84,
+                  step: 2,
                   unit: 'px',
                 },
                 {
@@ -1700,9 +1716,10 @@ export const SettingsWindow: React.FC = () => {
               ].map((s) => {
                 const isWidthLockable =
                   s.key === 'cardWidth' ||
-                  s.key === 'sideDrawerWidth' ||
-                  s.key === 'popoverWidth';
+                  s.key === 'drawerCardHeight' ||
+                  s.key === 'listRowHeight';
                 const locked = isWidthLockable && Boolean(draft.cardWidthLocked);
+                const curVal = Number(draft[s.key] ?? s.min);
                 return (
                   <div key={s.key} className="space-y-1">
                     <div className="flex items-center justify-between gap-2">
@@ -1716,10 +1733,10 @@ export const SettingsWindow: React.FC = () => {
                             onClick={() =>
                               void persist(
                                 { ...draft, cardWidthLocked: !draft.cardWidthLocked },
-                                !draft.cardWidthLocked ? '已锁定卡片宽度' : '已解锁卡片宽度'
+                                !draft.cardWidthLocked ? '已锁定卡片尺寸' : '已解锁卡片尺寸'
                               )
                             }
-                            title={locked ? '点击解锁卡片宽度' : '点击锁定当前卡片宽度'}
+                            title={locked ? '点击解锁卡片尺寸' : '点击锁定当前卡片尺寸'}
                             className={[
                               'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium transition-colors',
                               locked
@@ -1731,9 +1748,32 @@ export const SettingsWindow: React.FC = () => {
                             {locked ? '已锁定' : '锁定'}
                           </button>
                         )}
-                        <span className="rounded-md bg-slate-900/6 px-2 py-0.5 font-mono text-[11px] font-semibold text-blue-600 dark:bg-white/10 dark:text-blue-400">
-                          {draft[s.key]} {s.unit}
-                        </span>
+                        <div className="flex items-center gap-1 rounded-md bg-slate-900/6 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-blue-600 dark:bg-white/10 dark:text-blue-400">
+                          <input
+                            type="number"
+                            min={s.min}
+                            max={s.max}
+                            step={s.step}
+                            disabled={locked}
+                            value={curVal}
+                            onChange={(e) => {
+                              const raw = Number(e.target.value);
+                              if (!Number.isFinite(raw)) return;
+                              updateDraft((prev) => ({ ...prev, [s.key]: raw }));
+                            }}
+                            onBlur={(e) => {
+                              const raw = Number(e.target.value);
+                              const clamped = Number.isFinite(raw)
+                                ? Math.max(s.min, Math.min(s.max, Math.round(raw)))
+                                : s.min;
+                              const next = { ...draftRef.current, [s.key]: clamped };
+                              updateDraft(() => next);
+                              void persist(next, '窗口尺寸已实时更新');
+                            }}
+                            className="w-11 bg-transparent text-right outline-none disabled:cursor-not-allowed disabled:opacity-45"
+                          />
+                          <span>{s.unit}</span>
+                        </div>
                       </div>
                     </div>
                     <input
@@ -1742,7 +1782,7 @@ export const SettingsWindow: React.FC = () => {
                       max={s.max}
                       step={s.step}
                       disabled={locked}
-                      value={draft[s.key]}
+                      value={Math.max(s.min, Math.min(s.max, curVal))}
                       onChange={(e) => {
                         const val = Number(e.target.value);
                         updateDraft((prev) => ({ ...prev, [s.key]: val }));

@@ -22,6 +22,8 @@ import type { ImageQuickAccessPayload, ThemeMode } from '../types';
 import { useTheme } from '../hooks/useTheme';
 import {
   applyPinAllOutcome,
+  computeCardDisplaySize,
+  computeQaStackLayout,
   formatPinErrorMessage,
   mergeQaBatch,
   type QaStackCard,
@@ -32,39 +34,6 @@ type StackCard = QaStackCard;
 const RING_R = 9;
 const RING_C = 2 * Math.PI * RING_R;
 
-const CARD_GAP = 12;
-const SHADOW_PAD = 32; // 16px transparent margin on each side so soft outer shadow never clips
-
-function computeCardDisplaySize(
-  imgW: number,
-  imgH: number,
-  compact = false,
-  scale = 1
-): { w: number; h: number } {
-  const s = Math.max(0.58, Math.min(1, scale));
-  if (!imgW || !imgH) {
-    return compact
-      ? { w: Math.round(220 * s), h: Math.round(132 * s) }
-      : { w: Math.round(240 * s), h: Math.round(152 * s) };
-  }
-  const maxW = Math.round((compact ? 260 : 300) * s);
-  const maxH = Math.round((compact ? 156 : 240) * s);
-  const minW = Math.round((compact ? 156 : 184) * s);
-  const minH = Math.round((compact ? 88 : 112) * s);
-  const fit = Math.min(maxW / imgW, maxH / imgH, 1);
-  let w = imgW * fit;
-  let h = imgH * fit;
-  if (w < minW && h < minH) {
-    const up = Math.min(Math.max(minW / w, minH / h), Math.min(maxW / w, maxH / h));
-    w *= up;
-    h *= up;
-  }
-  return {
-    w: Math.round(Math.max(minW, Math.min(maxW, w))),
-    h: Math.round(Math.max(minH, Math.min(maxH, h))),
-  };
-}
-
 interface QuickAccessCardProps {
   card: StackCard;
   compact: boolean;
@@ -72,6 +41,7 @@ interface QuickAccessCardProps {
   busy?: boolean;
   stackPaused: boolean;
   syncResetNonce: number;
+  blurResetNonce: number;
   syncTimer: boolean;
   registerCardEl: (uid: string, el: HTMLDivElement | null) => void;
   onDismiss: (uid: string) => void;
@@ -89,6 +59,7 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
   busy = false,
   stackPaused,
   syncResetNonce,
+  blurResetNonce,
   syncTimer,
   registerCardEl,
   onDismiss,
@@ -129,6 +100,11 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
     },
     [clearTimer, onDismiss, card.uid]
   );
+
+  useEffect(() => {
+    if (blurResetNonce === 0) return;
+    setHovered(false);
+  }, [blurResetNonce]);
 
   useEffect(() => {
     if (!syncTimer || syncResetNonce === 0 || card.closing) return;
@@ -370,6 +346,7 @@ export const ImageQuickAccessWindow: React.FC = () => {
   const [maxCards, setMaxCards] = useState(3);
   const maxCardsRef = useRef(3);
   const [syncResetNonce, setSyncResetNonce] = useState(0);
+  const [blurResetNonce, setBlurResetNonce] = useState(0);
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const [language, setLanguage] = useState<'zh-CN' | 'en-US'>('zh-CN');
   const [pinningUids, setPinningUids] = useState<Set<string>>(() => new Set());
@@ -402,18 +379,18 @@ export const ImageQuickAccessWindow: React.FC = () => {
   useTheme(theme);
 
   const activeCards = cards.filter((c) => !c.closing);
-  const compactMode = activeCards.length >= 3;
-  const stackScale = React.useMemo(() => {
-    if (cards.length === 0) return 1;
-    const baseSizes = cards.map((c) => computeCardDisplaySize(c.width, c.height, compactMode, 1));
-    const headerExtra = activeCards.length >= 2 || bannerError ? 40 : 0;
-    const gapsH = Math.max(0, baseSizes.length - 1) * CARD_GAP;
-    const rawCardsH = baseSizes.reduce((acc, s) => acc + s.h, 0);
-    const availH = Math.max(360, Math.floor((window.screen?.availHeight || 900) * 0.8));
-    const maxCardsBudget = availH - SHADOW_PAD - headerExtra - gapsH;
-    if (rawCardsH <= maxCardsBudget || rawCardsH <= 0) return 1;
-    return Math.max(0.62, Math.min(1, maxCardsBudget / rawCardsH));
-  }, [cards, activeCards.length, compactMode, bannerError]);
+  const stackLayout = React.useMemo(
+    () =>
+      computeQaStackLayout(
+        cards,
+        activeCards.length,
+        Boolean(bannerError),
+        window.screen?.availHeight || 900
+      ),
+    [cards, activeCards.length, bannerError]
+  );
+  const compactMode = stackLayout.compactMode;
+  const stackScale = stackLayout.scale;
 
   // Keep native window tightly sized to exact aspect-ratio card stack + soft shadow margin
   useEffect(() => {
@@ -422,18 +399,18 @@ export const ImageQuickAccessWindow: React.FC = () => {
       setStackHovered(false);
       void hideImageQuickAccess();
     } else {
-      const sizes = cards.map((c) =>
-        computeCardDisplaySize(c.width, c.height, compactMode, stackScale)
-      );
-      const maxW = Math.max(...sizes.map((s) => s.w));
-      const headerExtra = activeCards.length >= 2 || bannerError ? 40 : 0;
-      const sumH =
-        sizes.reduce((acc, s) => acc + s.h, 0) +
-        Math.max(0, sizes.length - 1) * CARD_GAP +
-        headerExtra;
-      void resizeImageQuickAccessStack(cards.length, maxW + SHADOW_PAD, sumH + SHADOW_PAD);
+      void resizeImageQuickAccessStack(cards.length, stackLayout.width, stackLayout.height);
     }
-  }, [initialized, cards, activeCards.length, compactMode, stackScale, bannerError]);
+  }, [initialized, cards.length, stackLayout.width, stackLayout.height]);
+
+  useEffect(() => {
+    const onBlur = () => {
+      setStackHovered(false);
+      setBlurResetNonce((n) => n + 1);
+    };
+    window.addEventListener('blur', onBlur);
+    return () => window.removeEventListener('blur', onBlur);
+  }, []);
 
   useEffect(() => {
     document.documentElement.style.background = 'transparent';
@@ -542,6 +519,8 @@ export const ImageQuickAccessWindow: React.FC = () => {
       pinningUidsRef.current.add(card.uid);
       setPinningUids(new Set(pinningUidsRef.current));
       const sz = computeCardDisplaySize(card.width, card.height, compactMode, stackScale);
+      setStackHovered(false);
+      setBlurResetNonce((n) => n + 1);
       try {
         await openPinImageWindow(card.itemId, isCapsule, sz.w, sz.h, undefined, rect?.top);
         removeCard(card.uid);
@@ -578,6 +557,8 @@ export const ImageQuickAccessWindow: React.FC = () => {
 
     pinningAllRef.current = true;
     setPinningAll(true);
+    setStackHovered(false);
+    setBlurResetNonce((n) => n + 1);
     const succeededUids = new Set<string>();
     const failedUids = new Set<string>();
     let firstErr: string | null = null;
@@ -594,7 +575,9 @@ export const ImageQuickAccessWindow: React.FC = () => {
       }
       const failBadge = firstErr ?? (language === 'en-US' ? 'Pin failed' : '贴图失败');
       setCards((prev) => applyPinAllOutcome(prev, succeededUids, failedUids, failBadge));
-      if (failedUids.size > 0) {
+      if (failedUids.size === 0 && succeededUids.size >= cards.length) {
+        void hideImageQuickAccess();
+      } else if (failedUids.size > 0) {
         showBannerError(firstErr ?? (language === 'en-US' ? 'Some images failed to pin' : '部分图片贴图失败'));
         window.setTimeout(() => {
           setCards((prev) =>
@@ -676,10 +659,12 @@ export const ImageQuickAccessWindow: React.FC = () => {
     <div
       onMouseEnter={() => setStackHovered(true)}
       onMouseLeave={() => setStackHovered(false)}
-      className="shelf-scroll-y h-screen w-screen overflow-x-hidden overflow-y-auto bg-transparent p-4 select-none"
+      className={[
+        'h-screen w-screen overflow-x-hidden bg-transparent p-4 select-none',
+        stackLayout.needsScroll ? 'shelf-scroll-y overflow-y-auto' : 'overflow-y-hidden',
+      ].join(' ')}
     >
-      <div className="flex min-h-full w-full flex-col items-end gap-3">
-        <div className="mt-auto" />
+      <div className="flex min-h-full w-full flex-col items-end justify-end gap-3">
         {(activeCards.length >= 2 || bannerError) && (
           <div className="sticky top-0 z-20 flex max-w-full shrink-0 items-center gap-2 rounded-full border border-white/16 bg-zinc-900/86 px-2.5 py-1 text-[11px] font-medium text-white shadow-lg ring-1 ring-inset ring-white/10 backdrop-blur-2xl">
             {bannerError ? (
@@ -718,6 +703,7 @@ export const ImageQuickAccessWindow: React.FC = () => {
             busy={pinningAll || pinningUids.has(card.uid)}
             stackPaused={syncTimer ? stackHovered : false}
             syncResetNonce={syncResetNonce}
+            blurResetNonce={blurResetNonce}
             syncTimer={syncTimer}
             registerCardEl={registerCardEl}
             onDismiss={handleDismiss}

@@ -97,7 +97,7 @@ pub mod platform {
     };
     use windows::Win32::UI::Shell::{DragQueryFileW, ExtractIconExW, ShellExecuteW, HDROP};
     use windows::Win32::UI::WindowsAndMessaging::{
-        BringWindowToTop, DestroyIcon, DrawIconEx, EnumWindows, GetCursorPos, GetForegroundWindow,
+        BringWindowToTop, DestroyIcon, DrawIconEx, EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow,
         GetWindowLongW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
         IsWindowVisible, MessageBoxW, SetForegroundWindow, SetWindowLongW, ShowWindow, DI_NORMAL,
         GWL_EXSTYLE, HICON, IDYES, MB_ICONERROR, MB_ICONWARNING, MB_OK, MB_YESNO, SW_HIDE,
@@ -934,6 +934,34 @@ pub mod platform {
         }
     }
 
+    /// Returns true only when the clipboard currently has an external non-desktop owner window
+    /// (blocks delayed-rendering / cbdhsvc / desktop / self-triggered phantom WM_CLIPBOARDUPDATE replays).
+    pub fn is_clipboard_event_from_external_owner() -> bool {
+        unsafe {
+            let owner = GetClipboardOwner().unwrap_or_default();
+            if owner.0.is_null() {
+                return false;
+            }
+            let mut owner_pid: u32 = 0;
+            GetWindowThreadProcessId(owner, Some(&mut owner_pid));
+            if owner_pid == 0 || owner_pid == std::process::id() {
+                return false;
+            }
+            let fg = GetForegroundWindow();
+            if !fg.0.is_null() {
+                let mut cls_buf = [0u16; 64];
+                let len = GetClassNameW(fg, &mut cls_buf);
+                if len > 0 {
+                    let cls = String::from_utf16_lossy(&cls_buf[..len as usize]);
+                    if cls == "Progman" || cls == "WorkerW" {
+                        return false;
+                    }
+                }
+            }
+            true
+        }
+    }
+
     pub fn is_clipboard_private() -> bool {
         unsafe {
             let exclude_name: Vec<u16> = "ExcludeClipboardContentFromMonitorProcessing\0"
@@ -1691,6 +1719,7 @@ pub mod platform {
     pub fn start_native_file_drag(_file_path: &Path) -> Result<(), String> { Ok(()) }
     pub fn get_monitor_work_area_at_point(_x: i32, _y: i32) -> Option<MonitorRect> { None }
     pub fn get_cursor_monitor_work_area() -> Option<MonitorRect> { None }
+    pub fn is_clipboard_event_from_external_owner() -> bool { true }
     pub fn is_clipboard_private() -> bool { false }
     pub fn read_clipboard_files() -> Option<Vec<String>> { None }
     pub fn read_clipboard_png() -> Option<Vec<u8>> { None }
