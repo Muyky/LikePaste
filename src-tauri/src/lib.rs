@@ -255,6 +255,25 @@ fn destroy_window_now(app: &AppHandle, label: &str) {
         } else {
             clear_window_slot(&lbl);
         }
+        if lbl == "image_quick_access" {
+            let taken = PENDING_IMAGE_QA
+                .lock()
+                .ok()
+                .and_then(|mut guard| guard.take());
+            if let Some((payloads, pos)) = taken {
+                if !payloads.is_empty() {
+                    show_image_quick_access_batch(&app_c, payloads, &pos);
+                }
+            }
+        } else if lbl == "smart_action" {
+            let taken = PENDING_SMART_ACTION
+                .lock()
+                .ok()
+                .and_then(|mut guard| guard.take());
+            if let Some((payload, pos)) = taken {
+                show_smart_action(&app_c, payload, &pos);
+            }
+        }
     });
 }
 
@@ -3036,6 +3055,8 @@ async fn start_native_file_drag(app: AppHandle, file_path: String) -> Result<(),
 }
 
 const MAX_PINNED_CARDS: usize = 10;
+static PIN_OPEN_MUTEX: std::sync::LazyLock<Mutex<()>> =
+    std::sync::LazyLock::new(|| Mutex::new(()));
 
 fn spawn_pinned_card_window(
     app: &AppHandle,
@@ -3051,7 +3072,11 @@ fn spawn_pinned_card_window(
         return Ok(());
     }
 
-    let work_opt = platform::get_cursor_monitor_work_area();
+    let work_opt = platform::get_monitor_work_area_at_point(
+        card.x + card.w.max(160) / 2,
+        card.y + card.h.max(100) / 2,
+    )
+    .or_else(platform::get_cursor_monitor_work_area);
     let scale = work_opt
         .as_ref()
         .map(|w| w.scale_factor.max(1.0))
@@ -3288,13 +3313,12 @@ fn compute_non_overlapping_pin_pos(
     let margin = (8.0 * scale).round() as i32;
 
     if let Some((qax, qay, qaw, qah)) = qa_rect {
-        let pad = (16.0 * scale).round() as i32;
-        let qa_left = qax + pad;
-        let qa_right = (qax + qaw - pad).max(qa_left + 1);
-        let qa_top = qay + pad;
-        let qa_bottom = (qay + qah - pad).max(qa_top + 1);
-        let qa_vis_w = qa_right - qa_left;
-        let qa_vis_h = qa_bottom - qa_top;
+        let qa_left = qax;
+        let qa_right = qax + qaw;
+        let qa_top = qay;
+        let qa_bottom = qay + qah;
+        let qa_vis_w = qaw.max(1);
+        let qa_vis_h = qah.max(1);
 
         let gap = (12.0 * scale).round() as i32;
         let on_right_half = qa_left + qa_vis_w / 2 >= wx + ww / 2;
@@ -3355,7 +3379,29 @@ fn compute_non_overlapping_pin_pos(
             }
         }
 
-        let cascade = ((existing_count as i32) % 6 + 1) * (28.0 * scale).round() as i32;
+        let step = (28.0 * scale).round() as i32;
+        for pass in 0..2 {
+            for k in 1..=12_i32 {
+                let cx = (col0_x.clamp(min_x, max_x) + dir_x * (k * step)).clamp(min_x, max_x);
+                let cy = (default_y + dir_y * (k * step)).clamp(min_y, max_y);
+                let hit_qa =
+                    rects_overlap(cx, cy, pw, ph, qa_left, qa_top, qa_vis_w, qa_vis_h, 0);
+                if hit_qa {
+                    continue;
+                }
+                if pass == 0 {
+                    let hit_pin = existing_pin_rects
+                        .iter()
+                        .any(|&(ex, ey, ew, eh)| rects_overlap(cx, cy, pw, ph, ex, ey, ew, eh, margin));
+                    if hit_pin {
+                        continue;
+                    }
+                }
+                return (cx, cy);
+            }
+        }
+
+        let cascade = ((existing_count as i32) % 6 + 1) * step;
         (
             (col0_x.clamp(min_x, max_x) + dir_x * cascade).clamp(min_x, max_x),
             (default_y + dir_y * cascade).clamp(min_y, max_y),
@@ -3394,8 +3440,27 @@ fn open_pin_card_internal(
     _anchor_x: Option<f64>,
     anchor_y: Option<f64>,
 ) -> Result<models::PinnedCard, String> {
+    let _pin_guard = PIN_OPEN_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+    let target_form = if start_as_capsule { "capsule" } else { "card" };
     let all_pins = db.list_pinned_cards()?;
     if let Some(existing) = all_pins.iter().find(|c| c.item_id == Some(item_id)).cloned() {
+        if existing.form != target_form {
+            let updated = db
+                .update_pinned_card(
+                    existing.id,
+                    models::PinnedCardPatch {
+                        form: Some(target_form.to_string()),
+                        ..Default::default()
+                    },
+                )?
+                .ok_or_else(|| "更新桌面卡片失败".to_string())?;
+            let label = format!("pin_card_{}", updated.id);
+            if let Some(w) = app.get_webview_window(&label) {
+                let _ = w.destroy();
+            }
+            spawn_pinned_card_window(app, db, &updated, None, None)?;
+            return Ok(updated);
+        }
         spawn_pinned_card_window(app, db, &existing, None, None)?;
         return Ok(existing);
     }
@@ -3412,7 +3477,27 @@ fn open_pin_card_internal(
         .ok_or_else(|| "未找到该记录".to_string())?;
     let settings = db.get_settings();
 
-    let work_opt = platform::get_cursor_monitor_work_area();
+    let qa_rect = if item.content_type == ContentType::Image {
+        app.get_webview_window("image_quick_access").and_then(|qa| {
+            if qa.is_visible().unwrap_or(false) {
+                let pos = qa.outer_position().ok()?;
+                let sz = qa.outer_size().ok()?;
+                if sz.width > 0 && sz.height > 0 {
+                    return Some((pos.x, pos.y, sz.width as i32, sz.height as i32));
+                }
+            }
+            None
+        })
+    } else {
+        None
+    };
+
+    let work_opt = qa_rect
+        .and_then(|(qx, qy, qw, qh)| platform::get_monitor_work_area_at_point(qx + qw / 2, qy + qh / 2))
+        .or_else(|| {
+            at_pos.and_then(|(px, py)| platform::get_monitor_work_area_at_point(px, py))
+        })
+        .or_else(platform::get_cursor_monitor_work_area);
     let scale = work_opt
         .as_ref()
         .map(|w| w.scale_factor.max(1.0))
@@ -3514,31 +3599,40 @@ fn open_pin_card_internal(
             (raw_x, raw_y)
         }
     } else if let Some(ref work) = work_opt {
-        let qa_rect = if item.content_type == ContentType::Image {
-            app.get_webview_window("image_quick_access").and_then(|qa| {
-                if qa.is_visible().unwrap_or(false) {
-                    let pos = qa.outer_position().ok()?;
-                    let sz = qa.outer_size().ok()?;
-                    if sz.width > 0 && sz.height > 0 {
-                        return Some((pos.x, pos.y, sz.width as i32, sz.height as i32));
-                    }
-                }
-                None
-            })
-        } else {
-            None
-        };
-
-        let existing_pin_rects: Vec<(i32, i32, i32, i32)> = app
+        let mut seen_pin_ids = std::collections::HashSet::new();
+        let mut existing_pin_rects: Vec<(i32, i32, i32, i32)> = app
             .webview_windows()
             .into_iter()
             .filter(|(label, w)| label.starts_with("pin_card_") && w.is_visible().unwrap_or(false))
-            .filter_map(|(_, w)| {
+            .filter_map(|(label, w)| {
+                if let Ok(cid) = label.trim_start_matches("pin_card_").parse::<i64>() {
+                    seen_pin_ids.insert(cid);
+                }
                 let p = w.outer_position().ok()?;
                 let s = w.outer_size().ok()?;
                 Some((p.x, p.y, s.width as i32, s.height as i32))
             })
             .collect();
+
+        for c in &all_pins {
+            if seen_pin_ids.contains(&c.id) {
+                continue;
+            }
+            let (cw, ch) = if c.form == "strip" {
+                (
+                    (STRIP_RETRACTED_W * scale).round() as i32,
+                    (STRIP_RETRACTED_H * scale).round() as i32,
+                )
+            } else if c.form == "capsule" {
+                (
+                    ((c.capsule_w as f64) * scale).round() as i32,
+                    ((c.capsule_h as f64) * scale).round() as i32,
+                )
+            } else {
+                (c.w.max(160), c.h.max(100))
+            };
+            existing_pin_rects.push((c.x, c.y, cw, ch));
+        }
 
         compute_non_overlapping_pin_pos(
             (work.x, work.y, work.width, work.height),
@@ -5922,11 +6016,10 @@ mod tests {
             );
             assert!(px >= 12 && px + pw <= 1908, "pin {i} x={px} out of bounds");
             assert!(py >= 12 && py + ph <= 1028, "pin {i} y={py} out of bounds");
-            // Must not overlap visible inner overlay rect
-            let qa_inner = (qa_rect.0 + 16, qa_rect.1 + 16, qa_rect.2 - 32, qa_rect.3 - 32);
+            // Must not overlap full outer overlay rect (transparent Win32 window eats mouse events)
             assert!(
-                !rects_overlap(px, py, pw, ph, qa_inner.0, qa_inner.1, qa_inner.2, qa_inner.3, 4),
-                "pin {i} ({px},{py}) overlaps overlay {qa_inner:?}"
+                !rects_overlap(px, py, pw, ph, qa_rect.0, qa_rect.1, qa_rect.2, qa_rect.3, 0),
+                "pin {i} ({px},{py}) overlaps outer overlay {qa_rect:?}"
             );
             for (j, &(ex, ey, ew, eh)) in placed.iter().enumerate() {
                 assert!(
@@ -5934,6 +6027,34 @@ mod tests {
                     "pin {i} ({px},{py}) overlaps pin {j} ({ex},{ey})"
                 );
             }
+            placed.push((px, py, pw, ph));
+        }
+    }
+
+    #[test]
+    fn pin_placement_cramped_and_hidpi_never_overlaps_qa_outer_rect() {
+        let work = (1920, 0, 1920, 1040);
+        let qa_rect = (3360, 320, 460, 700);
+        let (pw, ph) = (360, 240);
+        let mut placed: Vec<(i32, i32, i32, i32)> = Vec::new();
+
+        for i in 0..10 {
+            let (px, py) = compute_non_overlapping_pin_pos(
+                work,
+                pw,
+                ph,
+                1.5,
+                Some(qa_rect),
+                &placed,
+                None,
+                placed.len(),
+            );
+            assert!(px >= work.0 + 12 && px + pw <= work.0 + work.2 - 12);
+            assert!(py >= work.1 + 12 && py + ph <= work.1 + work.3 - 12);
+            assert!(
+                !rects_overlap(px, py, pw, ph, qa_rect.0, qa_rect.1, qa_rect.2, qa_rect.3, 0),
+                "cramped hidpi pin {i} ({px},{py}) overlaps outer overlay {qa_rect:?}"
+            );
             placed.push((px, py, pw, ph));
         }
     }

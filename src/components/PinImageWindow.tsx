@@ -319,11 +319,24 @@ export const PinImageWindow: React.FC = () => {
     [cardId, flashHint]
   );
 
-  const closeWindow = useCallback(() => {
+  const closeWindow = useCallback(async () => {
+    if (noteSaveTimerRef.current) {
+      window.clearTimeout(noteSaveTimerRef.current);
+      noteSaveTimerRef.current = null;
+    }
+    const curItem = itemRef.current;
+    const curDraft = noteDraftRef.current;
+    if (curItem && curDraft !== curItem.textContent) {
+      try {
+        await updateItemContent(curItem.id, curItem.alias ?? null, curDraft);
+      } catch {
+        // Best-effort flush before destroying window
+      }
+    }
     if (cardId > 0) {
-      void closePinnedCard(cardId);
+      await closePinnedCard(cardId);
     } else {
-      void getCurrentWindow().close();
+      await getCurrentWindow().close();
     }
   }, [cardId]);
 

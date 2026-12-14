@@ -643,6 +643,7 @@ const ZH_TO_EN_EXACT: Record<string, string> = {
   '全部关闭': 'Clear',
   '贴图失败': 'Pin failed',
   '部分图片贴图失败': 'Some images failed to pin',
+  '最多同时钉住 10 张卡片': 'Max 10 pinned cards reached',
   '已在鼠标落点生成桌面贴图卡片': 'Pinned card at cursor',
 
   // Card, List, QuickLook, Studio, Pin, Stack, Scratchpad & Settings tooltips/labels

@@ -20,12 +20,14 @@ import {
 } from '../lib/api';
 import type { ImageQuickAccessPayload, ThemeMode } from '../types';
 import { useTheme } from '../hooks/useTheme';
+import {
+  applyPinAllOutcome,
+  formatPinErrorMessage,
+  mergeQaBatch,
+  type QaStackCard,
+} from '../lib/imageQuickAccessState';
 
-interface StackCard extends ImageQuickAccessPayload {
-  uid: string;
-  closing?: boolean;
-  statusMsg?: string | null;
-}
+type StackCard = QaStackCard;
 
 const RING_R = 9;
 const RING_C = 2 * Math.PI * RING_R;
@@ -366,11 +368,19 @@ export const ImageQuickAccessWindow: React.FC = () => {
   const maxCardsRef = useRef(3);
   const [syncResetNonce, setSyncResetNonce] = useState(0);
   const [theme, setTheme] = useState<ThemeMode>('dark');
+  const [language, setLanguage] = useState<'zh-CN' | 'en-US'>('zh-CN');
   const [pinningUids, setPinningUids] = useState<Set<string>>(() => new Set());
   const [pinningAll, setPinningAll] = useState(false);
+  const pinningUidsRef = useRef<Set<string>>(new Set());
+  const pinningAllRef = useRef(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const bannerTimerRef = useRef<number | null>(null);
   const cardElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
+
+  const formatPinError = useCallback(
+    (err: unknown): string => formatPinErrorMessage(err, language),
+    [language]
+  );
 
   const showBannerError = useCallback((msg: string) => {
     setBannerError(msg);
@@ -431,67 +441,66 @@ export const ImageQuickAccessWindow: React.FC = () => {
     const pushQaBatch = (batch: ImageQuickAccessPayload[]) => {
       if (batch.length === 0) return;
       const now = Date.now();
-      setCards((prev) => {
-        const batchIds = new Set(batch.map((b) => b.itemId));
-        const filtered = prev.filter((c) => !c.closing && !batchIds.has(c.itemId));
-        const additions: StackCard[] = batch.map((next, idx) => ({
-          ...next,
-          uid: `${next.itemId}-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-        }));
-        return [...filtered, ...additions].slice(-maxCardsRef.current);
-      });
+      setCards((prev) => mergeQaBatch(prev, batch, maxCardsRef.current, now));
       setBannerError(null);
       setSyncResetNonce((n) => n + 1);
     };
 
     void (async () => {
-      const [settingsRes, unSettings, unShow, unBatch, unClear, unDeleted] = await Promise.all([
-        getSettings().catch(() => null),
-        subscribeSettingsUpdated((s) => {
-          setTheme(s.theme);
-          setSyncTimer(s.imageQuickAccessSyncTimer === true);
-          const cap = Math.max(1, Math.min(8, s.imageQuickAccessMaxCards ?? 3));
+      try {
+        const [settingsRes, unSettings, unShow, unBatch, unClear, unDeleted] = await Promise.all([
+          getSettings().catch(() => null),
+          subscribeSettingsUpdated((s) => {
+            setTheme(s.theme);
+            setLanguage(s.language === 'en-US' ? 'en-US' : 'zh-CN');
+            setSyncTimer(s.imageQuickAccessSyncTimer === true);
+            const cap = Math.max(1, Math.min(8, s.imageQuickAccessMaxCards ?? 3));
+            maxCardsRef.current = cap;
+            setMaxCards(cap);
+            setCards((prev) => (prev.length > cap ? prev.slice(-cap) : prev));
+          }).catch(() => () => {}),
+          subscribeImageQuickAccessShow((next) => pushQaBatch([next])).catch(() => () => {}),
+          subscribeImageQuickAccessShowBatch(pushQaBatch).catch(() => () => {}),
+          subscribeImageQuickAccessClear(() => {
+            setCards([]);
+            setStackHovered(false);
+            setBannerError(null);
+          }).catch(() => () => {}),
+          subscribeItemDeleted((deletedIds) => {
+            const idSet = new Set(deletedIds);
+            setCards((prev) => prev.filter((c) => !idSet.has(c.itemId)));
+          }).catch(() => () => {}),
+        ]);
+
+        if (cancelled) {
+          unSettings();
+          unShow();
+          unBatch();
+          unClear();
+          unDeleted();
+          return;
+        }
+        unsubs.push(unSettings, unShow, unBatch, unClear, unDeleted);
+
+        if (settingsRes) {
+          setTheme(settingsRes.theme);
+          setLanguage(settingsRes.language === 'en-US' ? 'en-US' : 'zh-CN');
+          setSyncTimer(settingsRes.imageQuickAccessSyncTimer === true);
+          const cap = Math.max(1, Math.min(8, settingsRes.imageQuickAccessMaxCards ?? 3));
           maxCardsRef.current = cap;
           setMaxCards(cap);
-          setCards((prev) => (prev.length > cap ? prev.slice(-cap) : prev));
-        }),
-        subscribeImageQuickAccessShow((next) => pushQaBatch([next])),
-        subscribeImageQuickAccessShowBatch(pushQaBatch),
-        subscribeImageQuickAccessClear(() => {
-          setCards([]);
-          setStackHovered(false);
-          setBannerError(null);
-        }),
-        subscribeItemDeleted((deletedIds) => {
-          const idSet = new Set(deletedIds);
-          setCards((prev) => prev.filter((c) => !idSet.has(c.itemId)));
-        }),
-      ]);
+        }
 
-      if (cancelled) {
-        unSettings();
-        unShow();
-        unBatch();
-        unClear();
-        unDeleted();
-        return;
+        const pendingList = await takePendingImageQa().catch(() => []);
+        if (cancelled) return;
+        if (pendingList.length > 0) {
+          pushQaBatch(pendingList);
+        }
+      } finally {
+        if (!cancelled) {
+          await notifyWindowReady('image_quick_access').catch(() => {});
+        }
       }
-      unsubs.push(unSettings, unShow, unBatch, unClear, unDeleted);
-
-      if (settingsRes) {
-        setTheme(settingsRes.theme);
-        setSyncTimer(settingsRes.imageQuickAccessSyncTimer === true);
-        const cap = Math.max(1, Math.min(8, settingsRes.imageQuickAccessMaxCards ?? 3));
-        maxCardsRef.current = cap;
-        setMaxCards(cap);
-      }
-
-      const pendingList = await takePendingImageQa();
-      if (cancelled) return;
-      if (pendingList.length > 0) {
-        pushQaBatch(pendingList);
-      }
-      await notifyWindowReady('image_quick_access');
     })();
 
     return () => {
@@ -524,21 +533,18 @@ export const ImageQuickAccessWindow: React.FC = () => {
 
   const launchPin = useCallback(
     async (card: StackCard, isCapsule: boolean, rect?: { left: number; top: number }) => {
-      if (pinningAll || pinningUids.has(card.uid)) return;
-      setPinningUids((prev) => {
-        const next = new Set(prev);
-        next.add(card.uid);
-        return next;
-      });
+      if (pinningAllRef.current || pinningUidsRef.current.has(card.uid)) return;
+      pinningUidsRef.current.add(card.uid);
+      setPinningUids(new Set(pinningUidsRef.current));
       const sz = computeCardDisplaySize(card.width, card.height, compactMode, stackScale);
       try {
         await openPinImageWindow(card.itemId, isCapsule, sz.w, sz.h, undefined, rect?.top);
         removeCard(card.uid);
       } catch (e) {
-        const errText = String(e);
-        showBannerError(errText);
+        const msg = formatPinError(e);
+        showBannerError(msg);
         setCards((prev) =>
-          prev.map((c) => (c.uid === card.uid ? { ...c, statusMsg: '贴图失败' } : c))
+          prev.map((c) => (c.uid === card.uid ? { ...c, statusMsg: msg } : c))
         );
         window.setTimeout(() => {
           setCards((prev) =>
@@ -546,14 +552,11 @@ export const ImageQuickAccessWindow: React.FC = () => {
           );
         }, 2000);
       } finally {
-        setPinningUids((prev) => {
-          const next = new Set(prev);
-          next.delete(card.uid);
-          return next;
-        });
+        pinningUidsRef.current.delete(card.uid);
+        setPinningUids(new Set(pinningUidsRef.current));
       }
     },
-    [pinningAll, pinningUids, compactMode, stackScale, removeCard, showBannerError]
+    [compactMode, stackScale, removeCard, showBannerError, formatPinError]
   );
 
   const handlePin = useCallback(
@@ -564,41 +567,44 @@ export const ImageQuickAccessWindow: React.FC = () => {
   );
 
   const handlePinAll = useCallback(async () => {
-    if (pinningAll) return;
-    const snapshot = cards
-      .filter((c) => !c.closing)
-      .map((c) => {
-        const rect = cardElsRef.current.get(c.uid)?.getBoundingClientRect();
-        return { card: c, top: rect?.top };
-      });
+    if (pinningAllRef.current || pinningUidsRef.current.size > 0) return;
+    const snapshot = cards.filter((c) => !c.closing);
     if (snapshot.length === 0) return;
 
+    pinningAllRef.current = true;
     setPinningAll(true);
+    const succeededUids = new Set<string>();
+    const failedUids = new Set<string>();
     let firstErr: string | null = null;
     try {
-      for (const entry of snapshot) {
-        const sz = computeCardDisplaySize(
-          entry.card.width,
-          entry.card.height,
-          compactMode,
-          stackScale
-        );
+      for (const card of snapshot) {
+        const sz = computeCardDisplaySize(card.width, card.height, compactMode, stackScale);
         try {
-          await openPinImageWindow(entry.card.itemId, false, sz.w, sz.h, undefined, entry.top);
-          removeCard(entry.card.uid);
+          await openPinImageWindow(card.itemId, false, sz.w, sz.h);
+          succeededUids.add(card.uid);
         } catch (e) {
-          if (!firstErr) firstErr = String(e);
+          failedUids.add(card.uid);
+          if (!firstErr) firstErr = formatPinError(e);
         }
       }
-      if (firstErr) {
-        showBannerError('部分图片贴图失败');
+      const failBadge = firstErr ?? (language === 'en-US' ? 'Pin failed' : '贴图失败');
+      setCards((prev) => applyPinAllOutcome(prev, succeededUids, failedUids, failBadge));
+      if (failedUids.size > 0) {
+        showBannerError(firstErr ?? (language === 'en-US' ? 'Some images failed to pin' : '部分图片贴图失败'));
+        window.setTimeout(() => {
+          setCards((prev) =>
+            prev.map((c) => (failedUids.has(c.uid) ? { ...c, statusMsg: null } : c))
+          );
+        }, 2200);
       }
     } finally {
+      pinningAllRef.current = false;
       setPinningAll(false);
     }
-  }, [pinningAll, cards, compactMode, stackScale, removeCard, showBannerError]);
+  }, [cards, compactMode, stackScale, showBannerError, formatPinError, language]);
 
   const handleClearAll = useCallback(() => {
+    if (pinningAllRef.current || pinningUidsRef.current.size > 0) return;
     setCards([]);
     setBannerError(null);
   }, []);
@@ -681,7 +687,7 @@ export const ImageQuickAccessWindow: React.FC = () => {
             {activeCards.length >= 2 && (
               <button
                 type="button"
-                disabled={pinningAll}
+                disabled={pinningAll || pinningUids.size > 0}
                 onClick={() => void handlePinAll()}
                 className="shrink-0 rounded-full bg-sky-500/25 px-2 py-0.5 text-[10.5px] font-semibold text-sky-300 transition-colors hover:bg-sky-500/40 hover:text-white disabled:pointer-events-none disabled:opacity-45"
               >
@@ -690,8 +696,9 @@ export const ImageQuickAccessWindow: React.FC = () => {
             )}
             <button
               type="button"
+              disabled={pinningAll || pinningUids.size > 0}
               onClick={handleClearAll}
-              className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10.5px] text-white/75 transition-colors hover:bg-white/20 hover:text-white"
+              className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10.5px] text-white/75 transition-colors hover:bg-white/20 hover:text-white disabled:pointer-events-none disabled:opacity-45"
             >
               全部关闭
             </button>
