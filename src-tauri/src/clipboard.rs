@@ -13,13 +13,28 @@ use crate::win32_helper::platform;
 static SUPPRESS_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 const SUPPRESS_WINDOW_MS: u64 = 1500;
 static LAST_CLIPBOARD_SEQ: AtomicU32 = AtomicU32::new(0);
-static LAST_PAYLOAD_SIG: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(String::new()));
+const PAYLOAD_DEDUP_WINDOW_MS: u64 = 800;
+static LAST_PAYLOAD_SIG: LazyLock<Mutex<(String, u64)>> =
+    LazyLock::new(|| Mutex::new((String::new(), 0)));
 
 fn now_millis() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+fn is_recent_duplicate_sig(sig: &str) -> bool {
+    if let Ok(last) = LAST_PAYLOAD_SIG.lock() {
+        return last.0 == sig && now_millis().saturating_sub(last.1) < PAYLOAD_DEDUP_WINDOW_MS;
+    }
+    false
+}
+
+fn record_payload_sig(sig: String) {
+    if let Ok(mut last) = LAST_PAYLOAD_SIG.lock() {
+        *last = (sig, now_millis());
+    }
 }
 
 pub fn suppress_next_event() {
@@ -40,7 +55,8 @@ fn take_suppression() -> bool {
 /// clearing / deleting history is recorded again.
 pub fn reset_payload_signature() {
     if let Ok(mut last) = LAST_PAYLOAD_SIG.lock() {
-        last.clear();
+        last.0.clear();
+        last.1 = 0;
     }
 }
 
@@ -712,10 +728,8 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
             && files.iter().all(|f| is_supported_image_file(std::path::Path::new(f)))
         {
             let sig = format!("images-batch::{}", files.join("\n"));
-            if let Ok(last) = LAST_PAYLOAD_SIG.lock() {
-                if *last == sig {
-                    return;
-                }
+            if is_recent_duplicate_sig(&sig) {
+                return;
             }
             batch_sig = Some(sig);
 
@@ -863,15 +877,15 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
     }
 
     let mut stored_batch_sig = false;
+    let mut qa_batch: Vec<crate::models::ImageQuickAccessPayload> = Vec::new();
     for (idx, mut p) in payloads.into_iter().enumerate() {
         // Ignore redundant delayed-rendering WM_CLIPBOARDUPDATE for identical content
-        // so switching to another window never overwrites the original source app!
+        // within the short dedup window so switching windows never overwrites source app,
+        // while intentional re-copy after the window refreshes & re-opens overlays.
         let sig = if total_payloads == 1 {
             let s = format!("{}::{}", p.content_type.as_str(), p.text_content);
-            if let Ok(last) = LAST_PAYLOAD_SIG.lock() {
-                if *last == s {
-                    return;
-                }
+            if is_recent_duplicate_sig(&s) {
+                return;
             }
             Some(s)
         } else {
@@ -902,14 +916,10 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
 
         if let Ok((mut item, is_new)) = db.upsert_item_with_status(p, settings.max_history) {
             if let Some(s) = sig {
-                if let Ok(mut last) = LAST_PAYLOAD_SIG.lock() {
-                    *last = s;
-                }
+                record_payload_sig(s);
             } else if !stored_batch_sig {
                 if let Some(ref bs) = batch_sig {
-                    if let Ok(mut last) = LAST_PAYLOAD_SIG.lock() {
-                        *last = bs.clone();
-                    }
+                    record_payload_sig(bs.clone());
                 }
                 stored_batch_sig = true;
             }
@@ -995,7 +1005,7 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                         source_app: item.source_app.clone(),
                         duration_ms: settings.image_quick_access_duration_ms.clamp(2000, 15000),
                     };
-                    crate::show_image_quick_access(&app, qa_payload, &settings.image_quick_access_position);
+                    qa_batch.push(qa_payload);
                     smart_shown = true;
                 }
             } else if settings.smart_action_enabled
@@ -1015,6 +1025,14 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                 crate::show_copy_toast(&app, item, &settings.copy_toast_position);
             }
         }
+    }
+
+    if !qa_batch.is_empty() {
+        crate::show_image_quick_access_batch(
+            &app,
+            qa_batch,
+            &settings.image_quick_access_position,
+        );
     }
 }
 

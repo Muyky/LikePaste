@@ -1160,6 +1160,22 @@ export async function subscribeImageQuickAccessShow(
   return listen<ImageQuickAccessPayload>('image-quick-access-show', (e) => onShow(e.payload));
 }
 
+export async function subscribeImageQuickAccessShowBatch(
+  onBatch: (payloads: ImageQuickAccessPayload[]) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<ImageQuickAccessPayload[]>('image-quick-access-show-batch', (e) =>
+    onBatch(Array.isArray(e.payload) ? e.payload : [])
+  );
+}
+
+export async function subscribeImageQuickAccessClear(
+  onClear: () => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen('image-quick-access-clear', () => onClear());
+}
+
 export async function createManualItem(
   contentType: string,
   title: string | null,

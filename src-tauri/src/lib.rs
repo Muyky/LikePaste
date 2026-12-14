@@ -454,6 +454,7 @@ fn position_image_qa_window(
     logical_w_override: Option<f64>,
     logical_h_override: Option<f64>,
     position: &str,
+    anchor_to_current_monitor: bool,
 ) {
     let count = card_count.clamp(1, 8);
     let logical_w = logical_w_override
@@ -465,7 +466,21 @@ fn position_image_qa_window(
             + ((count.saturating_sub(1)) as f64) * IMAGE_QA_CARD_GAP
     });
 
-    if let Some(work) = platform::get_cursor_monitor_work_area() {
+    let current_rect = if anchor_to_current_monitor {
+        win.outer_position().ok().zip(win.outer_size().ok()).map(|(p, s)| {
+            (p.x, p.y, s.width as i32, s.height as i32)
+        })
+    } else {
+        None
+    };
+
+    let work_opt = current_rect
+        .and_then(|(cx, cy, cw, ch)| {
+            platform::get_monitor_work_area_at_point(cx + cw / 2, cy + ch / 2)
+        })
+        .or_else(platform::get_cursor_monitor_work_area);
+
+    if let Some(work) = work_opt {
         let sf = work.scale_factor.max(1.0);
         let max_w = ((work.width as f64) * 0.34).round() as i32;
         let max_h = ((work.height as f64) * 0.85).round() as i32;
@@ -480,7 +495,12 @@ fn position_image_qa_window(
             "bottom-left" => (work.x + margin, work.y + work.height - h - margin),
             "bottom-center" => (work.x + (work.width - w) / 2, work.y + work.height - h - margin),
             "near-cursor" => {
-                if let Some((cx, cy)) = platform::get_cursor_position() {
+                if let Some((cur_x, cur_y, _, _)) = current_rect.filter(|_| anchor_to_current_monitor) {
+                    (
+                        cur_x.clamp(work.x + 8, (work.x + work.width - w - 8).max(work.x + 8)),
+                        cur_y.clamp(work.y + 8, (work.y + work.height - h - 8).max(work.y + 8)),
+                    )
+                } else if let Some((cx, cy)) = platform::get_cursor_position() {
                     let offset = (16.0 * sf).round() as i32;
                     let raw_x = if cx + offset + w > work.x + work.width - margin {
                         cx - w - offset
@@ -529,8 +549,12 @@ fn is_main_or_quicklook_visible(app: &AppHandle) -> bool {
     main_vis || ql_vis
 }
 
-pub fn show_image_quick_access(app: &AppHandle, payload: ImageQuickAccessPayload, position: &str) {
-    if is_main_or_quicklook_visible(app) {
+pub fn show_image_quick_access_batch(
+    app: &AppHandle,
+    payloads: Vec<ImageQuickAccessPayload>,
+    position: &str,
+) {
+    if payloads.is_empty() || is_main_or_quicklook_visible(app) {
         return;
     }
     if let Some(smart) = app.get_webview_window("smart_action") {
@@ -546,16 +570,16 @@ pub fn show_image_quick_access(app: &AppHandle, payload: ImageQuickAccessPayload
             bump_window_gen("image_quick_access");
             set_webview_low_memory(&win, false);
             if !win.is_visible().unwrap_or(false) {
-                let (cw, ch) = compute_single_image_qa_card_size(payload.width, payload.height);
-                position_image_qa_window(
-                    &win,
-                    1,
-                    Some(cw + IMAGE_QA_SHADOW_PAD),
-                    Some(ch + IMAGE_QA_SHADOW_PAD),
-                    position,
-                );
+                let first = &payloads[0];
+                let (cw, ch) = compute_single_image_qa_card_size(first.width, first.height);
+                let (lw, lh) = if payloads.len() == 1 {
+                    (Some(cw + IMAGE_QA_SHADOW_PAD), Some(ch + IMAGE_QA_SHADOW_PAD))
+                } else {
+                    (None, None)
+                };
+                position_image_qa_window(&win, payloads.len(), lw, lh, position, false);
             }
-            let _ = win.emit("image-quick-access-show", payload);
+            let _ = win.emit("image-quick-access-show-batch", &payloads);
             #[cfg(target_os = "windows")]
             {
                 if let Ok(hwnd) = win.hwnd() {
@@ -574,7 +598,7 @@ pub fn show_image_quick_access(app: &AppHandle, payload: ImageQuickAccessPayload
 
     if let Ok(mut pending) = PENDING_IMAGE_QA.lock() {
         let entry = pending.get_or_insert_with(|| (Vec::new(), position.to_string()));
-        entry.0.push(payload);
+        entry.0.extend(payloads);
         entry.1 = position.to_string();
     }
     if mark_window_creating("image_quick_access") {
@@ -611,11 +635,16 @@ pub fn show_image_quick_access(app: &AppHandle, payload: ImageQuickAccessPayload
     }
 }
 
+pub fn show_image_quick_access(app: &AppHandle, payload: ImageQuickAccessPayload, position: &str) {
+    show_image_quick_access_batch(app, vec![payload], position);
+}
+
 pub fn show_smart_action(app: &AppHandle, payload: SmartActionPayload, position: &str) {
     if is_main_or_quicklook_visible(app) {
         return;
     }
     if let Some(qa) = app.get_webview_window("image_quick_access") {
+        let _ = qa.emit("image-quick-access-clear", ());
         let _ = qa.hide();
         set_webview_low_memory(&qa, true);
         schedule_idle_reaper(app, "image_quick_access", 30);
@@ -1800,7 +1829,7 @@ fn close_pinned_card_windows(app: &AppHandle, card_ids: &[i64]) {
         for cid in ids {
             let label = format!("pin_card_{cid}");
             if let Some(win) = app_handle.get_webview_window(&label) {
-                let _ = win.close();
+                let _ = win.destroy();
             }
         }
     });
@@ -2987,7 +3016,7 @@ fn resize_image_quick_access_stack(
         return;
     }
     let pos = state.db.get_settings().image_quick_access_position;
-    position_image_qa_window(&win, count, width, height, &pos);
+    position_image_qa_window(&win, count, width, height, &pos, true);
 }
 
 #[tauri::command]
@@ -3241,6 +3270,120 @@ fn rects_overlap(
         && ay + ah + margin > by
 }
 
+fn compute_non_overlapping_pin_pos(
+    work: (i32, i32, i32, i32),
+    pw: i32,
+    ph: i32,
+    scale: f64,
+    qa_rect: Option<(i32, i32, i32, i32)>,
+    existing_pin_rects: &[(i32, i32, i32, i32)],
+    anchor_y: Option<f64>,
+    existing_count: usize,
+) -> (i32, i32) {
+    let (wx, wy, ww, wh) = work;
+    let min_x = wx + 12;
+    let max_x = (wx + ww - pw - 12).max(min_x);
+    let min_y = wy + 12;
+    let max_y = (wy + wh - ph - 12).max(min_y);
+    let margin = (8.0 * scale).round() as i32;
+
+    if let Some((qax, qay, qaw, qah)) = qa_rect {
+        let pad = (16.0 * scale).round() as i32;
+        let qa_left = qax + pad;
+        let qa_right = (qax + qaw - pad).max(qa_left + 1);
+        let qa_top = qay + pad;
+        let qa_bottom = (qay + qah - pad).max(qa_top + 1);
+        let qa_vis_w = qa_right - qa_left;
+        let qa_vis_h = qa_bottom - qa_top;
+
+        let gap = (12.0 * scale).round() as i32;
+        let on_right_half = qa_left + qa_vis_w / 2 >= wx + ww / 2;
+        let on_bottom_half = qa_top + qa_vis_h / 2 >= wy + wh / 2;
+        let dir_x = if on_right_half { -1 } else { 1 };
+        let dir_y = if on_bottom_half { -1 } else { 1 };
+
+        let col0_x = if on_right_half {
+            qa_left - pw - gap
+        } else {
+            qa_right + gap
+        };
+        let default_y = if on_bottom_half {
+            (qa_bottom - ph).clamp(min_y, max_y)
+        } else {
+            qa_top.clamp(min_y, max_y)
+        };
+        let base_y = anchor_y
+            .map(|ay| (qay + (ay * scale).round() as i32).clamp(min_y, max_y))
+            .unwrap_or(default_y);
+
+        for col in 0..6 {
+            let raw_cx = col0_x + col * dir_x * (pw + gap);
+            if col > 0 && (raw_cx < min_x || raw_cx > max_x) {
+                continue;
+            }
+            let cx = raw_cx.clamp(min_x, max_x);
+            let mut cy = if col == 0 { base_y } else { default_y };
+
+            for _ in 0..10 {
+                let hit_pin = existing_pin_rects
+                    .iter()
+                    .copied()
+                    .find(|&(ex, ey, ew, eh)| rects_overlap(cx, cy, pw, ph, ex, ey, ew, eh, margin));
+                let hit_qa =
+                    rects_overlap(cx, cy, pw, ph, qa_left, qa_top, qa_vis_w, qa_vis_h, margin);
+
+                if hit_pin.is_none() && !hit_qa {
+                    return (cx, cy);
+                }
+
+                let next_y = if let Some((_, ey, _, eh)) = hit_pin {
+                    if dir_y < 0 {
+                        ey - ph - gap
+                    } else {
+                        ey + eh + gap
+                    }
+                } else if dir_y < 0 {
+                    cy - (ph + gap)
+                } else {
+                    cy + (ph + gap)
+                };
+
+                if next_y < min_y || next_y > max_y || next_y == cy {
+                    break;
+                }
+                cy = next_y;
+            }
+        }
+
+        let cascade = ((existing_count as i32) % 6 + 1) * (28.0 * scale).round() as i32;
+        (
+            (col0_x.clamp(min_x, max_x) + dir_x * cascade).clamp(min_x, max_x),
+            (default_y + dir_y * cascade).clamp(min_y, max_y),
+        )
+    } else {
+        let offset = ((existing_count as i32) % 6) * (26.0 * scale).round() as i32;
+        let mut cand_x = (wx + (ww - pw) / 2 + offset).clamp(min_x, max_x);
+        let mut cand_y = (wy + (wh - ph) / 2 + offset).clamp(min_y, max_y);
+        let step = (30.0 * scale).round() as i32;
+        for _ in 0..8 {
+            let collides = existing_pin_rects
+                .iter()
+                .any(|&(ex, ey, ew, eh)| rects_overlap(cand_x, cand_y, pw, ph, ex, ey, ew, eh, margin));
+            if !collides {
+                break;
+            }
+            let next_x = (cand_x + step).clamp(min_x, max_x);
+            let next_y = (cand_y - step).clamp(min_y, max_y);
+            if next_x == cand_x && next_y == cand_y {
+                break;
+            }
+            cand_x = next_x;
+            cand_y = next_y;
+        }
+        (cand_x, cand_y)
+    }
+}
+
 fn open_pin_card_internal(
     app: &AppHandle,
     db: Arc<db::Database>,
@@ -3248,10 +3391,16 @@ fn open_pin_card_internal(
     start_as_capsule: bool,
     at_pos: Option<(i32, i32)>,
     floating_size: Option<(f64, f64)>,
-    anchor_x: Option<f64>,
+    _anchor_x: Option<f64>,
     anchor_y: Option<f64>,
 ) -> Result<models::PinnedCard, String> {
-    let count = db.count_pinned_cards()?;
+    let all_pins = db.list_pinned_cards()?;
+    if let Some(existing) = all_pins.iter().find(|c| c.item_id == Some(item_id)).cloned() {
+        spawn_pinned_card_window(app, db, &existing, None, None)?;
+        return Ok(existing);
+    }
+
+    let count = all_pins.len();
     if count >= MAX_PINNED_CARDS {
         return Err(format!(
             "桌面最多同时钉住 {MAX_PINNED_CARDS} 张卡片，请先关闭部分卡片"
@@ -3391,165 +3540,16 @@ fn open_pin_card_internal(
             })
             .collect();
 
-        let (min_x, max_x) = (work.x + 12, (work.x + work.width - pw - 12).max(work.x + 12));
-        let (min_y, max_y) = (work.y + 12, (work.y + work.height - ph - 12).max(work.y + 12));
-        let margin = (8.0 * scale).round() as i32;
-
-        if let Some((qax, qay, qaw, qah)) = qa_rect {
-            let pad = (16.0 * scale).round() as i32;
-            let qa_left = qax + pad;
-            let qa_right = (qax + qaw - pad).max(qa_left + 1);
-            let qa_top = qay + pad;
-            let qa_bottom = (qay + qah - pad).max(qa_top + 1);
-            let qa_vis_w = qa_right - qa_left;
-            let qa_vis_h = qa_bottom - qa_top;
-
-            let gap = (12.0 * scale).round() as i32;
-            let on_right_half = qa_left + qa_vis_w / 2 >= work.x + work.width / 2;
-            let on_bottom_half = qa_top + qa_vis_h / 2 >= work.y + work.height / 2;
-            let dir_x = if on_right_half { -1 } else { 1 };
-            let dir_y = if on_bottom_half { -1 } else { 1 };
-
-            if let (Some(ax), Some(ay)) = (anchor_x, anchor_y) {
-                // Replace-in-place: anchor the new pin directly over the source overlay card's slot
-                let slot_x = qax + (ax * scale).round() as i32;
-                let slot_y = qay + (ay * scale).round() as i32;
-                let (slot_w, slot_h) = floating_size
-                    .map(|(fw, fh)| ((fw * scale).round() as i32, (fh * scale).round() as i32))
-                    .unwrap_or((pw, ph));
-                let target_x = if on_right_half {
-                    (slot_x + slot_w - pw).clamp(min_x, max_x)
-                } else {
-                    slot_x.clamp(min_x, max_x)
-                };
-                let target_y = if on_bottom_half {
-                    (slot_y + slot_h - ph).clamp(min_y, max_y)
-                } else {
-                    slot_y.clamp(min_y, max_y)
-                };
-
-                let cx = target_x;
-                let mut cy = target_y;
-                let mut found: Option<(i32, i32)> = None;
-                for _ in 0..8 {
-                    let hit_pin = existing_pin_rects
-                        .iter()
-                        .copied()
-                        .find(|&(ex, ey, ew, eh)| rects_overlap(cx, cy, pw, ph, ex, ey, ew, eh, margin));
-                    if hit_pin.is_none() {
-                        found = Some((cx, cy));
-                        break;
-                    }
-                    let next_x = (cx + dir_x * (pw + gap)).clamp(min_x, max_x);
-                    if next_x != cx
-                        && !existing_pin_rects
-                            .iter()
-                            .any(|&(ex, ey, ew, eh)| rects_overlap(next_x, cy, pw, ph, ex, ey, ew, eh, margin))
-                    {
-                        found = Some((next_x, cy));
-                        break;
-                    }
-                    let next_y = if let Some((_, ey, _, eh)) = hit_pin {
-                        if dir_y < 0 { ey - ph - gap } else { ey + eh + gap }
-                    } else {
-                        cy + dir_y * (ph + gap)
-                    };
-                    if next_y < min_y || next_y > max_y || next_y == cy {
-                        break;
-                    }
-                    cy = next_y;
-                }
-                found.unwrap_or((target_x, target_y))
-            } else {
-                let col0_x = if on_right_half {
-                    qa_left - pw - gap
-                } else {
-                    qa_right + gap
-                };
-                let default_y = if on_bottom_half {
-                    (qa_bottom - ph).clamp(min_y, max_y)
-                } else {
-                    qa_top.clamp(min_y, max_y)
-                };
-                let base_y = anchor_y
-                    .map(|ay| (qay + (ay * scale).round() as i32).clamp(min_y, max_y))
-                    .unwrap_or(default_y);
-
-                let mut found: Option<(i32, i32)> = None;
-                for col in 0..4 {
-                    let raw_cx = col0_x + col * dir_x * (pw + gap);
-                    if col > 0 && (raw_cx < min_x || raw_cx > max_x) {
-                        continue;
-                    }
-                    let cx = raw_cx.clamp(min_x, max_x);
-                    let mut cy = if col == 0 { base_y } else { default_y };
-
-                    for _ in 0..8 {
-                        let hit_pin = existing_pin_rects
-                            .iter()
-                            .copied()
-                            .find(|&(ex, ey, ew, eh)| rects_overlap(cx, cy, pw, ph, ex, ey, ew, eh, margin));
-                        let hit_qa = rects_overlap(cx, cy, pw, ph, qa_left, qa_top, qa_vis_w, qa_vis_h, margin);
-
-                        if hit_pin.is_none() && !hit_qa {
-                            found = Some((cx, cy));
-                            break;
-                        }
-
-                        let next_y = if let Some((_, ey, _, eh)) = hit_pin {
-                            if dir_y < 0 {
-                                ey - ph - gap
-                            } else {
-                                ey + eh + gap
-                            }
-                        } else if dir_y < 0 {
-                            cy - (ph + gap)
-                        } else {
-                            cy + (ph + gap)
-                        };
-
-                        if next_y < min_y || next_y > max_y || next_y == cy {
-                            break;
-                        }
-                        cy = next_y;
-                    }
-                    if found.is_some() {
-                        break;
-                    }
-                }
-
-                if let Some((fx, fy)) = found {
-                    (fx, fy)
-                } else {
-                    let cascade = ((count as i32) % 5) * (24.0 * scale).round() as i32;
-                    (
-                        (col0_x.clamp(min_x, max_x) + dir_x * cascade).clamp(min_x, max_x),
-                        (base_y + dir_y * cascade).clamp(min_y, max_y),
-                    )
-                }
-            }
-        } else {
-            let offset = ((count as i32) % 6) * (26.0 * scale).round() as i32;
-            let mut cand_x = (work.x + (work.width - pw) / 2 + offset).clamp(min_x, max_x);
-            let mut cand_y = (work.y + (work.height - ph) / 2 + offset).clamp(min_y, max_y);
-            let step = (30.0 * scale).round() as i32;
-            for _ in 0..8 {
-                let collides = existing_pin_rects
-                    .iter()
-                    .any(|&(ex, ey, ew, eh)| rects_overlap(cand_x, cand_y, pw, ph, ex, ey, ew, eh, margin));
-                if !collides {
-                    break;
-                }
-                let next_x = (cand_x + step).clamp(min_x, max_x);
-                let next_y = (cand_y - step).clamp(min_y, max_y);
-                if next_x == cand_x && next_y == cand_y {
-                    break;
-                }
-                cand_x = next_x;
-                cand_y = next_y;
-            }
-            (cand_x, cand_y)
-        }
+        compute_non_overlapping_pin_pos(
+            (work.x, work.y, work.width, work.height),
+            pw,
+            ph,
+            scale,
+            qa_rect,
+            &existing_pin_rects,
+            anchor_y,
+            count,
+        )
     } else {
         (120, 120)
     };
@@ -5899,6 +5899,42 @@ mod tests {
                 assert!(x >= mon.x && x + w <= mon.x + mon.width, "x {x}..{} out of bounds for {mode}", x + w);
                 assert!(y >= mon.y && y + h <= mon.y + mon.height, "y {y}..{} out of bounds for {mode}", y + h);
             }
+        }
+    }
+
+    #[test]
+    fn pin_placement_avoids_overlay_and_existing_pins_for_multi_image_batch() {
+        let work = (0, 0, 1920, 1040);
+        let qa_rect = (1600, 520, 300, 500);
+        let (pw, ph) = (240, 160);
+        let mut placed: Vec<(i32, i32, i32, i32)> = Vec::new();
+
+        for i in 0..5 {
+            let (px, py) = compute_non_overlapping_pin_pos(
+                work,
+                pw,
+                ph,
+                1.0,
+                Some(qa_rect),
+                &placed,
+                Some((i as f64) * 90.0),
+                placed.len(),
+            );
+            assert!(px >= 12 && px + pw <= 1908, "pin {i} x={px} out of bounds");
+            assert!(py >= 12 && py + ph <= 1028, "pin {i} y={py} out of bounds");
+            // Must not overlap visible inner overlay rect
+            let qa_inner = (qa_rect.0 + 16, qa_rect.1 + 16, qa_rect.2 - 32, qa_rect.3 - 32);
+            assert!(
+                !rects_overlap(px, py, pw, ph, qa_inner.0, qa_inner.1, qa_inner.2, qa_inner.3, 4),
+                "pin {i} ({px},{py}) overlaps overlay {qa_inner:?}"
+            );
+            for (j, &(ex, ey, ew, eh)) in placed.iter().enumerate() {
+                assert!(
+                    !rects_overlap(px, py, pw, ph, ex, ey, ew, eh, 4),
+                    "pin {i} ({px},{py}) overlaps pin {j} ({ex},{ey})"
+                );
+            }
+            placed.push((px, py, pw, ph));
         }
     }
 }

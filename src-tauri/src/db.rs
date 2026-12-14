@@ -2912,6 +2912,7 @@ impl Database {
         Self::get_item_by_id_locked(&conn, new_id)?.ok_or_else(|| "创建卡片失败".to_string())
     }
 
+    #[allow(dead_code)]
     pub fn count_pinned_cards(&self) -> Result<usize, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let c: i64 = conn
