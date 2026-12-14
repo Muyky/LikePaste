@@ -151,9 +151,23 @@ export const SettingsWindow: React.FC = () => {
     }
   }, [tab]);
 
+  const dirtyRef = useRef(false);
+
+  const updateDraft = (updater: AppSettings | ((prev: AppSettings) => AppSettings)) => {
+    dirtyRef.current = true;
+    setDraft((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      draftRef.current = next;
+      return next;
+    });
+  };
+
   useEffect(() => {
+    let cancelled = false;
     void getSettings().then((s) => {
+      if (cancelled) return;
       loadedRef.current = true;
+      dirtyRef.current = false;
       draftRef.current = s;
       setDraft(s);
     });
@@ -161,17 +175,32 @@ export const SettingsWindow: React.FC = () => {
     let unlisten: (() => void) | undefined;
     let unFlush: (() => void) | undefined;
     void subscribeSettingsUpdated((s) => {
+      if (cancelled) return;
       loadedRef.current = true;
-      draftRef.current = s;
-      setDraft(s);
+      if (!dirtyRef.current) {
+        draftRef.current = s;
+        setDraft(s);
+      } else {
+        // Preserve unsaved local edits; only sync external runtime flags
+        const merged: AppSettings = {
+          ...draftRef.current,
+          paused: s.paused,
+          keepOpen: s.keepOpen,
+          layoutMode: s.layoutMode,
+        };
+        draftRef.current = merged;
+        setDraft(merged);
+      }
     }).then((fn) => {
-      unlisten = fn;
+      if (cancelled) fn();
+      else unlisten = fn;
     });
 
     void import('@tauri-apps/api/event')
       .then(({ listen }) =>
         listen('flush-and-destroy', () => {
-          if (loadedRef.current) {
+          if (loadedRef.current && dirtyRef.current) {
+            dirtyRef.current = false;
             void saveSettings(draftRef.current)
               .catch(() => {})
               .finally(() => {
@@ -183,7 +212,8 @@ export const SettingsWindow: React.FC = () => {
         })
       )
       .then((fn) => {
-        unFlush = fn;
+        if (cancelled) fn();
+        else unFlush = fn;
       })
       .catch(() => {});
 
@@ -191,7 +221,8 @@ export const SettingsWindow: React.FC = () => {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (loadedRef.current) {
+        if (loadedRef.current && dirtyRef.current) {
+          dirtyRef.current = false;
           void saveSettings(draftRef.current).catch(() => {}).finally(() => {
             void closeSettings();
           });
@@ -202,6 +233,7 @@ export const SettingsWindow: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
+      cancelled = true;
       unlisten?.();
       unFlush?.();
       window.removeEventListener('keydown', onKeyDown);
@@ -219,6 +251,7 @@ export const SettingsWindow: React.FC = () => {
     setDraft(next);
     try {
       await saveSettings(next);
+      dirtyRef.current = false;
       setStatusMsg({ type: 'ok', text: successText });
     } catch (err) {
       setStatusMsg({ type: 'err', text: String(err) });
@@ -651,9 +684,7 @@ export const SettingsWindow: React.FC = () => {
                         value={Math.max(2000, Math.min(15000, draft.smartActionDurationMs || 4000))}
                         onChange={(e) => {
                           const ms = Number(e.target.value);
-                          const next = { ...draftRef.current, smartActionDurationMs: ms };
-                          draftRef.current = next;
-                          setDraft(next);
+                          updateDraft((prev) => ({ ...prev, smartActionDurationMs: ms }));
                         }}
                         onMouseUp={() => {
                           const cur = draftRef.current;
@@ -905,9 +936,7 @@ export const SettingsWindow: React.FC = () => {
                       value={Math.max(2000, Math.min(15000, draft.imageQuickAccessDurationMs || 5000))}
                       onChange={(e) => {
                         const ms = Number(e.target.value);
-                        const next = { ...draftRef.current, imageQuickAccessDurationMs: ms };
-                        draftRef.current = next;
-                        setDraft(next);
+                        updateDraft((prev) => ({ ...prev, imageQuickAccessDurationMs: ms }));
                       }}
                       onMouseUp={() => {
                         const cur = draftRef.current;
@@ -1008,9 +1037,7 @@ export const SettingsWindow: React.FC = () => {
                       value={Math.max(1, Math.min(8, draft.imageQuickAccessMaxCards ?? 3))}
                       onChange={(e) => {
                         const val = Number(e.target.value);
-                        const next = { ...draftRef.current, imageQuickAccessMaxCards: val };
-                        draftRef.current = next;
-                        setDraft(next);
+                        updateDraft((prev) => ({ ...prev, imageQuickAccessMaxCards: val }));
                       }}
                       onMouseUp={() => {
                         const cur = draftRef.current;
@@ -1084,9 +1111,7 @@ export const SettingsWindow: React.FC = () => {
                         type="text"
                         value={draft.imageSaveDir}
                         onChange={(e) => {
-                          const next = { ...draftRef.current, imageSaveDir: e.target.value };
-                          draftRef.current = next;
-                          setDraft(next);
+                          updateDraft((prev) => ({ ...prev, imageSaveDir: e.target.value }));
                         }}
                         onBlur={() =>
                           void persist(
@@ -1165,9 +1190,7 @@ export const SettingsWindow: React.FC = () => {
                             value={Math.max(25, Math.min(200, draft.pinImageScalePercent || 100))}
                             onChange={(e) => {
                               const pct = Number(e.target.value);
-                              const next = { ...draftRef.current, pinImageScalePercent: pct };
-                              draftRef.current = next;
-                              setDraft(next);
+                              updateDraft((prev) => ({ ...prev, pinImageScalePercent: pct }));
                             }}
                             onMouseUp={() => {
                               const cur = draftRef.current;
@@ -1705,9 +1728,7 @@ export const SettingsWindow: React.FC = () => {
                       value={draft[s.key]}
                       onChange={(e) => {
                         const val = Number(e.target.value);
-                        const next = { ...draftRef.current, [s.key]: val };
-                        draftRef.current = next;
-                        setDraft(next);
+                        updateDraft((prev) => ({ ...prev, [s.key]: val }));
                       }}
                       onMouseUp={() => void persist(draftRef.current, '窗口尺寸已实时更新')}
                       onTouchEnd={() => void persist(draftRef.current, '窗口尺寸已实时更新')}
@@ -2243,12 +2264,10 @@ export const SettingsWindow: React.FC = () => {
                     max={5000}
                     value={draft.maxHistory}
                     onChange={(e) => {
-                      const next = {
-                        ...draftRef.current,
+                      updateDraft((prev) => ({
+                        ...prev,
                         maxHistory: Math.max(50, Number(e.target.value) || 500),
-                      };
-                      draftRef.current = next;
-                      setDraft(next);
+                      }));
                     }}
                     onBlur={() => void persist(draftRef.current, '最大历史条数已保存')}
                     className="w-full rounded-xl border border-slate-900/12 bg-white px-3 py-1.5 font-mono text-xs outline-none focus:border-blue-500 dark:border-white/12 dark:bg-zinc-800"
@@ -2574,6 +2593,8 @@ export const SettingsWindow: React.FC = () => {
                             getSettings(),
                             getStorageInfo(),
                           ]);
+                          dirtyRef.current = false;
+                          draftRef.current = reloaded;
                           setDraft(reloaded);
                           setStorageInfo(info);
                           setStatusMsg({
@@ -2659,7 +2680,9 @@ export const SettingsWindow: React.FC = () => {
                               getSettings(),
                               getStorageInfo(),
                             ]);
-                            setDraft(reloaded);
+                            dirtyRef.current = false;
+                          draftRef.current = reloaded;
+                          setDraft(reloaded);
                             setStorageInfo(info);
                             setStatusMsg({
                               type: 'ok',

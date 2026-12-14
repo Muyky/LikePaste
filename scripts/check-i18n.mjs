@@ -165,6 +165,7 @@ function walkSrc(dir, out = []) {
     if (e.isDirectory()) walkSrc(p, out);
     else if (
       /\.(tsx|ts)$/.test(e.name) &&
+      !/\.test\.(tsx|ts)$/.test(e.name) &&
       !e.name.endsWith('i18nDomBridge.ts') &&
       !e.name.endsWith('mockData.ts')
     ) {
