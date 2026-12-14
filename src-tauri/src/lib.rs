@@ -664,9 +664,12 @@ pub fn show_smart_action(app: &AppHandle, payload: SmartActionPayload, position:
     }
     if let Some(qa) = app.get_webview_window("image_quick_access") {
         let _ = qa.emit("image-quick-access-clear", ());
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = qa.hwnd() {
+            platform::hide_window_direct(hwnd.0 as isize);
+        }
         let _ = qa.hide();
-        set_webview_low_memory(&qa, true);
-        schedule_idle_reaper(app, "image_quick_access", 30);
+        destroy_window_now(app, "image_quick_access");
     }
     if let Ok(mut p) = SMART_ACTION_LAST_POS.lock() {
         *p = position.to_string();
@@ -3013,10 +3016,13 @@ fn copy_text_only(text: String) -> Result<(), String> {
 #[tauri::command]
 fn hide_image_quick_access(app: AppHandle) {
     if let Some(win) = app.get_webview_window("image_quick_access") {
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = win.hwnd() {
+            platform::hide_window_direct(hwnd.0 as isize);
+        }
         let _ = win.hide();
-        set_webview_low_memory(&win, true);
-        schedule_idle_reaper(&app, "image_quick_access", 30);
     }
+    destroy_window_now(&app, "image_quick_access");
 }
 
 #[tauri::command]
@@ -3027,13 +3033,16 @@ fn resize_image_quick_access_stack(
     width: Option<f64>,
     height: Option<f64>,
 ) {
+    if count == 0 {
+        hide_image_quick_access(app);
+        return;
+    }
+    if get_window_status("image_quick_access") == Some(WindowStatus::Destroying) {
+        return;
+    }
     let Some(win) = app.get_webview_window("image_quick_access") else {
         return;
     };
-    if count == 0 {
-        let _ = win.hide();
-        return;
-    }
     let pos = state.db.get_settings().image_quick_access_position;
     position_image_qa_window(&win, count, width, height, &pos, true);
 }

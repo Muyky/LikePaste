@@ -116,6 +116,8 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
     }
   }, []);
 
+  useEffect(() => () => clearTimer(), [clearTimer]);
+
   const startTimer = useCallback(
     (ms: number) => {
       clearTimer();
@@ -221,7 +223,7 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
         transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
       }}
       className={[
-        'group relative flex shrink-0 flex-col overflow-hidden rounded-2xl bg-zinc-950/92 shadow-[0_14px_34px_rgba(0,0,0,0.46),0_2px_8px_rgba(0,0,0,0.28)] ring-1 ring-inset ring-white/18 backdrop-blur-2xl transition-all duration-250',
+        'group relative flex shrink-0 flex-col overflow-hidden rounded-2xl bg-zinc-950/95 shadow-[0_14px_34px_rgba(0,0,0,0.46),0_2px_8px_rgba(0,0,0,0.28)] ring-1 ring-inset ring-white/18 transition-all duration-250',
         card.closing
           ? 'translate-x-5 scale-95 opacity-0'
           : 'translate-x-0 scale-100 opacity-100',
@@ -240,7 +242,7 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
         className="relative flex h-full w-full cursor-grab items-center justify-center overflow-hidden active:cursor-grabbing"
       >
         <img
-          src={fallbackRawSrc ? resolveImageSrc(card.imagePath) : resolveImageSrc(card.imagePath, 640)}
+          src={fallbackRawSrc ? resolveImageSrc(card.imagePath) : resolveImageSrc(card.imagePath, 480)}
           alt="剪贴板图片"
           draggable={false}
           onError={() => {
@@ -362,6 +364,7 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
 
 export const ImageQuickAccessWindow: React.FC = () => {
   const [cards, setCards] = useState<StackCard[]>([]);
+  const [initialized, setInitialized] = useState(false);
   const [stackHovered, setStackHovered] = useState(false);
   const [syncTimer, setSyncTimer] = useState(false);
   const [maxCards, setMaxCards] = useState(3);
@@ -414,6 +417,7 @@ export const ImageQuickAccessWindow: React.FC = () => {
 
   // Keep native window tightly sized to exact aspect-ratio card stack + soft shadow margin
   useEffect(() => {
+    if (!initialized) return;
     if (cards.length === 0) {
       setStackHovered(false);
       void hideImageQuickAccess();
@@ -429,7 +433,7 @@ export const ImageQuickAccessWindow: React.FC = () => {
         headerExtra;
       void resizeImageQuickAccessStack(cards.length, maxW + SHADOW_PAD, sumH + SHADOW_PAD);
     }
-  }, [cards, activeCards.length, compactMode, stackScale, bannerError]);
+  }, [initialized, cards, activeCards.length, compactMode, stackScale, bannerError]);
 
   useEffect(() => {
     document.documentElement.style.background = 'transparent';
@@ -498,6 +502,7 @@ export const ImageQuickAccessWindow: React.FC = () => {
         }
       } finally {
         if (!cancelled) {
+          setInitialized(true);
           await notifyWindowReady('image_quick_access').catch(() => {});
         }
       }

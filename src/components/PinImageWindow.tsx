@@ -1296,10 +1296,10 @@ export const PinImageWindow: React.FC = () => {
         ) : (
           <img
             key={`${item.textContent}-${imgVersion}`}
-            src={resolveImageSrc(item.textContent, 2048)}
+            src={resolveImageSrc(item.textContent, Math.max(card?.w ?? 0, card?.h ?? 0) > 640 ? 2048 : 1024)}
             alt={item.previewTitle || '悬浮贴图'}
             draggable={false}
-            decoding="sync"
+            decoding="async"
             onLoad={(e) => {
               const img = e.currentTarget;
               if (img.naturalWidth > 0 && img.naturalHeight > 0) {

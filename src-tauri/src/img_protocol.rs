@@ -1,7 +1,35 @@
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
+
+const MAX_CONCURRENT_DECODES: usize = 2;
+static DECODE_SEMAPHORE: LazyLock<(Mutex<usize>, Condvar)> =
+    LazyLock::new(|| (Mutex::new(0), Condvar::new()));
+
+struct DecodePermit;
+
+impl DecodePermit {
+    fn acquire() -> Self {
+        let (lock, cvar) = &*DECODE_SEMAPHORE;
+        let mut active = lock.lock().unwrap_or_else(|e| e.into_inner());
+        while *active >= MAX_CONCURRENT_DECODES {
+            active = cvar.wait(active).unwrap_or_else(|e| e.into_inner());
+        }
+        *active += 1;
+        Self
+    }
+}
+
+impl Drop for DecodePermit {
+    fn drop(&mut self) {
+        let (lock, cvar) = &*DECODE_SEMAPHORE;
+        if let Ok(mut active) = lock.lock() {
+            *active = active.saturating_sub(1);
+            cvar.notify_one();
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct CachedImage {
@@ -173,6 +201,7 @@ pub fn load_protocol_image(
         if dims_opt.map(|(iw, ih)| iw.max(ih) > limit).unwrap_or(false) {
             let cache_key = format!("{file_name}@{mtime_ms}@{limit}");
             if let Some(cached) = cache.get_or_decode(&cache_key, || {
+                let _permit = DecodePermit::acquire();
                 let dyn_img = image::open(path).ok()?;
                 let scaled = dyn_img.resize(limit, limit, image::imageops::FilterType::Triangle);
                 let has_alpha = scaled.color().has_alpha();
@@ -291,5 +320,30 @@ mod tests {
 
         assert_ne!(*bytes1, *bytes2);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn decode_permit_caps_concurrency() {
+        let active = Arc::new(AtomicUsize::new(0));
+        let max_seen = Arc::new(AtomicUsize::new(0));
+        let mut handles = Vec::new();
+
+        for _ in 0..6 {
+            let active_c = active.clone();
+            let max_c = max_seen.clone();
+            handles.push(std::thread::spawn(move || {
+                let _permit = DecodePermit::acquire();
+                let cur = active_c.fetch_add(1, Ordering::SeqCst) + 1;
+                max_c.fetch_max(cur, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(25));
+                active_c.fetch_sub(1, Ordering::SeqCst);
+            }));
+        }
+
+        for h in handles {
+            h.join().unwrap();
+        }
+
+        assert!(max_seen.load(Ordering::SeqCst) <= MAX_CONCURRENT_DECODES);
     }
 }

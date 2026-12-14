@@ -12,6 +12,52 @@ use crate::win32_helper::platform;
 /// self-write can never swallow the user's next genuine copy.
 static SUPPRESS_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 const SUPPRESS_WINDOW_MS: u64 = 1500;
+struct ImageBgJob {
+    db: Arc<Database>,
+    app: AppHandle,
+    item_id: i64,
+    img_path: String,
+    existing_meta: Option<String>,
+    need_ocr: bool,
+}
+
+static IMAGE_BG_WORKER_TX: LazyLock<std::sync::mpsc::Sender<ImageBgJob>> = LazyLock::new(|| {
+    let (tx, rx) = std::sync::mpsc::channel::<ImageBgJob>();
+    std::thread::spawn(move || {
+        while let Ok(job) = rx.recv() {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if let Some(analysis) =
+                    crate::image_meta::analyze_image_file(std::path::Path::new(&job.img_path))
+                {
+                    let merged = crate::image_meta::merge_analysis_into_metadata(
+                        job.existing_meta.as_deref(),
+                        &analysis,
+                    );
+                    if let Ok(updated) = job.db.update_item_metadata_json(job.item_id, merged) {
+                        crate::emit_item_updated(&job.app, updated, &["metadata"]);
+                    }
+                }
+                if job.need_ocr {
+                    if let Ok(ocr_res) =
+                        crate::ocr::recognize_image_with_layout(std::path::Path::new(&job.img_path))
+                    {
+                        if !ocr_res.text.trim().is_empty() || !ocr_res.layout.lines.is_empty() {
+                            if let Ok(updated) = job.db.update_item_ocr_result(
+                                job.item_id,
+                                ocr_res.text,
+                                Some(&ocr_res.layout),
+                            ) {
+                                crate::emit_item_updated(&job.app, updated, &["ocr"]);
+                            }
+                        }
+                    }
+                }
+            }));
+        }
+    });
+    tx
+});
+
 static LAST_CLIPBOARD_SEQ: AtomicU32 = AtomicU32::new(0);
 const PAYLOAD_DEDUP_WINDOW_MS: u64 = 800;
 static LAST_PAYLOAD_SIG: LazyLock<Mutex<(String, u64)>> =
@@ -944,40 +990,15 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
 
             // Background Image Analysis (dominant colors + aspect ratio + 64-bit dHash) & Windows Offline OCR
             if item.content_type == ContentType::Image {
-                let db_clone = db.clone();
-                let app_clone = app.clone();
-                let item_id = item.id;
-                let img_path = item.text_content.clone();
-                let existing_meta = item.metadata_json.clone();
                 // Guard: skip persisting background OCR for sensitive images (they can still be OCR'd in-memory on preview)
                 let need_ocr = settings.ocr_enabled && item.ocr_text.is_none() && !item.is_sensitive;
-                std::thread::spawn(move || {
-                    if let Some(analysis) =
-                        crate::image_meta::analyze_image_file(std::path::Path::new(&img_path))
-                    {
-                        let merged = crate::image_meta::merge_analysis_into_metadata(
-                            existing_meta.as_deref(),
-                            &analysis,
-                        );
-                        if let Ok(updated) = db_clone.update_item_metadata_json(item_id, merged) {
-                            crate::emit_item_updated(&app_clone, updated, &["metadata"]);
-                        }
-                    }
-                    if need_ocr {
-                        if let Ok(ocr_res) =
-                            crate::ocr::recognize_image_with_layout(std::path::Path::new(&img_path))
-                        {
-                            if !ocr_res.text.trim().is_empty() || !ocr_res.layout.lines.is_empty() {
-                                if let Ok(updated) = db_clone.update_item_ocr_result(
-                                    item_id,
-                                    ocr_res.text,
-                                    Some(&ocr_res.layout),
-                                ) {
-                                    crate::emit_item_updated(&app_clone, updated, &["ocr"]);
-                                }
-                            }
-                        }
-                    }
+                let _ = IMAGE_BG_WORKER_TX.send(ImageBgJob {
+                    db: db.clone(),
+                    app: app.clone(),
+                    item_id: item.id,
+                    img_path: item.text_content.clone(),
+                    existing_meta: item.metadata_json.clone(),
+                    need_ocr,
                 });
             }
 
