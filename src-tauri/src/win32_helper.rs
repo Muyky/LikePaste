@@ -1004,7 +1004,11 @@ pub mod platform {
                 let len = GetClassNameW(fg, &mut cls_buf);
                 if len > 0 {
                     let cls = String::from_utf16_lossy(&cls_buf[..len as usize]);
-                    if cls == "Progman" || cls == "WorkerW" {
+                    if cls == "Progman"
+                        || cls == "WorkerW"
+                        || cls == "Shell_TrayWnd"
+                        || cls == "Shell_SecondaryTrayWnd"
+                    {
                         return false;
                     }
                 }

@@ -12,6 +12,8 @@ use crate::win32_helper::platform;
 /// self-write can never swallow the user's next genuine copy.
 static SUPPRESS_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 const SUPPRESS_WINDOW_MS: u64 = 1500;
+static LAST_QA_HIDE_MS: AtomicU64 = AtomicU64::new(0);
+const QA_POST_DISMISS_COOLDOWN_MS: u64 = 5000;
 struct ImageBgJob {
     db: Arc<Database>,
     app: AppHandle,
@@ -81,6 +83,28 @@ fn is_recent_duplicate_sig(sig: &str) -> bool {
 
 fn should_allow_recopy_overlay(is_new: bool, external_owner: bool) -> bool {
     is_new || external_owner
+}
+
+pub fn mark_image_qa_dismissed() {
+    LAST_QA_HIDE_MS.store(now_millis(), Ordering::SeqCst);
+}
+
+fn should_show_image_qa_item(
+    is_new: bool,
+    external_owner: bool,
+    already_pinned: bool,
+    ms_since_qa_hide: u64,
+) -> bool {
+    if is_new {
+        return true;
+    }
+    if already_pinned {
+        return false;
+    }
+    if !external_owner {
+        return false;
+    }
+    ms_since_qa_hide >= QA_POST_DISMISS_COOLDOWN_MS
 }
 
 fn record_payload_sig(sig: String) {
@@ -1028,29 +1052,43 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
             let allow_overlay = should_allow_recopy_overlay(is_new, external_owner);
             let mut smart_shown = false;
             if allow_overlay && item.content_type == ContentType::Image && settings.image_quick_access_enabled {
-                let qa_cap = (settings.image_quick_access_max_cards as usize).clamp(1, 8);
-                if total_payloads == 1 || idx + qa_cap >= total_payloads {
-                    let (w, h) = item
-                        .metadata_json
-                        .as_deref()
-                        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
-                        .map(|v| {
-                            (
-                                v.get("width").and_then(|n| n.as_u64()).unwrap_or(0) as u32,
-                                v.get("height").and_then(|n| n.as_u64()).unwrap_or(0) as u32,
-                            )
-                        })
-                        .unwrap_or((0, 0));
-                    let qa_payload = crate::models::ImageQuickAccessPayload {
-                        item_id: item.id,
-                        image_path: item.text_content.clone(),
-                        width: w,
-                        height: h,
-                        source_app: item.source_app.clone(),
-                        duration_ms: settings.image_quick_access_duration_ms.clamp(2000, 15000),
-                    };
-                    qa_batch.push(qa_payload);
-                    smart_shown = true;
+                let already_pinned = !is_new
+                    && db
+                        .list_pinned_cards()
+                        .unwrap_or_default()
+                        .iter()
+                        .any(|c| c.item_id == Some(item.id));
+                let last_hide = LAST_QA_HIDE_MS.load(Ordering::SeqCst);
+                let ms_since_qa_hide = if last_hide == 0 {
+                    QA_POST_DISMISS_COOLDOWN_MS
+                } else {
+                    now_millis().saturating_sub(last_hide)
+                };
+                if should_show_image_qa_item(is_new, external_owner, already_pinned, ms_since_qa_hide) {
+                    let qa_cap = (settings.image_quick_access_max_cards as usize).clamp(1, 8);
+                    if total_payloads == 1 || idx + qa_cap >= total_payloads {
+                        let (w, h) = item
+                            .metadata_json
+                            .as_deref()
+                            .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+                            .map(|v| {
+                                (
+                                    v.get("width").and_then(|n| n.as_u64()).unwrap_or(0) as u32,
+                                    v.get("height").and_then(|n| n.as_u64()).unwrap_or(0) as u32,
+                                )
+                            })
+                            .unwrap_or((0, 0));
+                        let qa_payload = crate::models::ImageQuickAccessPayload {
+                            item_id: item.id,
+                            image_path: item.text_content.clone(),
+                            width: w,
+                            height: h,
+                            source_app: item.source_app.clone(),
+                            duration_ms: settings.image_quick_access_duration_ms.clamp(2000, 15000),
+                        };
+                        qa_batch.push(qa_payload);
+                        smart_shown = true;
+                    }
                 }
             } else if allow_overlay
                 && settings.smart_action_enabled
@@ -1234,5 +1272,12 @@ mod tests {
         assert!(!super::should_allow_recopy_overlay(false, false));
         // Identical recopy with genuine external owner allows overlay
         assert!(super::should_allow_recopy_overlay(false, true));
+
+        // Image QA specific guards:
+        assert!(super::should_show_image_qa_item(true, false, false, 0));
+        assert!(!super::should_show_image_qa_item(false, true, true, 10_000));
+        assert!(!super::should_show_image_qa_item(false, false, false, 10_000));
+        assert!(!super::should_show_image_qa_item(false, true, false, 1_500));
+        assert!(super::should_show_image_qa_item(false, true, false, 6_000));
     }
 }

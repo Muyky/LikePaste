@@ -657,6 +657,7 @@ pub fn show_image_quick_access_batch(
     if payloads.is_empty() || is_main_or_quicklook_visible(app) {
         return;
     }
+    logger::log_line("INFO", &format!("show_image_quick_access_batch count={} pos={}", payloads.len(), position));
     if let Some(smart) = app.get_webview_window("smart_action") {
         let _ = smart.hide();
         set_webview_low_memory(&smart, true);
@@ -3245,6 +3246,8 @@ fn copy_text_only(text: String) -> Result<(), String> {
 
 #[tauri::command]
 fn hide_image_quick_access(app: AppHandle) {
+    clipboard::mark_image_qa_dismissed();
+    logger::log_line("INFO", "hide_image_quick_access invoked");
     if let Ok(mut pending) = PENDING_IMAGE_QA.lock() {
         *pending = None;
     }
