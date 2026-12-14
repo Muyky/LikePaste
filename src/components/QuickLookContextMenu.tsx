@@ -42,10 +42,10 @@ interface QuickLookContextMenuProps {
   onToggleMarkdown: () => void;
   onOpenFind: () => void;
   onOpenUrl: () => void;
-  onPinToDesktop: () => void;
-  onOpenQr: () => void;
-  onExtractText: () => void;
-  onOpenImageEdit: () => void;
+  onPinToDesktop?: () => void;
+  onOpenQr?: () => void;
+  onExtractText?: () => void;
+  onOpenImageEdit?: () => void;
   onSaveImage: () => void;
   onRevealInExplorer: () => void;
   onRenameTitle: () => void;
@@ -214,53 +214,59 @@ export const QuickLookContextMenu: React.FC<QuickLookContextMenuProps> = ({
 
         {isImage ? (
           <>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onPinToDesktop();
-              }}
-              className={itemCls}
-            >
-              <span className="flex items-center gap-2">
-                <PictureInPicture2 className="h-3.5 w-3.5 text-sky-500" />
-                <span>{isEn ? 'Pin Floating Image' : '悬浮贴图置顶'}</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onExtractText();
-              }}
-              className={itemCls}
-            >
-              <span className="flex items-center gap-2">
-                <ScanText className="h-3.5 w-3.5 text-violet-500" />
-                <span>
-                  {extractOpen
-                    ? isEn
-                      ? 'Hide OCR Panel'
-                      : '收起提取文字面板'
-                    : isEn
-                      ? 'Extract Text (OCR)'
-                      : '提取图片文字 (OCR)'}
+            {onPinToDesktop && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onPinToDesktop();
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <PictureInPicture2 className="h-3.5 w-3.5 text-sky-500" />
+                  <span>{isEn ? 'Pin Floating Image' : '悬浮贴图置顶'}</span>
                 </span>
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenImageEdit();
-              }}
-              className={itemCls}
-            >
-              <span className="flex items-center gap-2">
-                <Pencil className="h-3.5 w-3.5 text-fuchsia-500" />
-                <span>{isEn ? 'Annotate & Edit Image' : '标注 / 打码编辑'}</span>
-              </span>
-            </button>
+              </button>
+            )}
+            {onExtractText && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onExtractText();
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <ScanText className="h-3.5 w-3.5 text-violet-500" />
+                  <span>
+                    {extractOpen
+                      ? isEn
+                        ? 'Hide OCR Panel'
+                        : '收起提取文字面板'
+                      : isEn
+                        ? 'Extract Text (OCR)'
+                        : '提取图片文字 (OCR)'}
+                  </span>
+                </span>
+              </button>
+            )}
+            {onOpenImageEdit && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenImageEdit();
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Pencil className="h-3.5 w-3.5 text-fuchsia-500" />
+                  <span>{isEn ? 'Annotate & Edit Image' : '标注 / 打码编辑'}</span>
+                </span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -304,19 +310,21 @@ export const QuickLookContextMenu: React.FC<QuickLookContextMenuProps> = ({
                 <span>{isEn ? 'Reveal in Explorer' : '在资源管理器中定位'}</span>
               </span>
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onPinToDesktop();
-              }}
-              className={itemCls}
-            >
-              <span className="flex items-center gap-2">
-                <PictureInPicture2 className="h-3.5 w-3.5 text-sky-500" />
-                <span>{isEn ? 'Pin to Desktop' : '钉到桌面为便签'}</span>
-              </span>
-            </button>
+            {onPinToDesktop && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onPinToDesktop();
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <PictureInPicture2 className="h-3.5 w-3.5 text-sky-500" />
+                  <span>{isEn ? 'Pin to Desktop' : '钉到桌面为便签'}</span>
+                </span>
+              </button>
+            )}
           </>
         ) : (
           <>
@@ -401,32 +409,36 @@ export const QuickLookContextMenu: React.FC<QuickLookContextMenuProps> = ({
                 </span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onPinToDesktop();
-              }}
-              className={itemCls}
-            >
-              <span className="flex items-center gap-2">
-                <PictureInPicture2 className="h-3.5 w-3.5 text-sky-500" />
-                <span>{isEn ? 'Pin to Desktop' : '钉到桌面为便签'}</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenQr();
-              }}
-              className={itemCls}
-            >
-              <span className="flex items-center gap-2">
-                <QrCode className="h-3.5 w-3.5 text-blue-500" />
-                <span>{isEn ? 'Generate QR Code' : '生成二维码'}</span>
-              </span>
-            </button>
+            {onPinToDesktop && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onPinToDesktop();
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <PictureInPicture2 className="h-3.5 w-3.5 text-sky-500" />
+                  <span>{isEn ? 'Pin to Desktop' : '钉到桌面为便签'}</span>
+                </span>
+              </button>
+            )}
+            {onOpenQr && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenQr();
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <QrCode className="h-3.5 w-3.5 text-blue-500" />
+                  <span>{isEn ? 'Generate QR Code' : '生成二维码'}</span>
+                </span>
+              </button>
+            )}
           </>
         )}
 

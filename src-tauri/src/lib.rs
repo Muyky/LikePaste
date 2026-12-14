@@ -1694,7 +1694,7 @@ fn sync_global_shortcuts(app: &AppHandle, settings: &AppSettings) -> Result<(), 
     }
 
     let paste_next_sc = settings.paste_next_shortcut.trim();
-    if !paste_next_sc.is_empty() && paste_next_sc != toggle_sc {
+    if settings.paste_stack_enabled && !paste_next_sc.is_empty() && paste_next_sc != toggle_sc {
         let app_handle = app.clone();
         app.global_shortcut()
             .on_shortcut(paste_next_sc, move |_app, _sc, event| {
@@ -2037,6 +2037,7 @@ fn save_settings(
     let prev = state.db.get_settings();
     if prev.shortcut != settings.shortcut
         || prev.paste_next_shortcut != settings.paste_next_shortcut
+        || prev.paste_stack_enabled != settings.paste_stack_enabled
         || prev.pause_shortcut != settings.pause_shortcut
     {
         if let Err(err) = sync_global_shortcuts(&app, &settings) {
@@ -5751,10 +5752,11 @@ pub fn run() {
                                 show_shelf_on_active_monitor(app);
                             }
                             MouseButton::Right => {
-                                let is_en = app
+                                let tray_settings = app
                                     .try_state::<AppState>()
-                                    .map(|st| st.db.get_settings().language.starts_with("en"))
-                                    .unwrap_or(false);
+                                    .map(|st| st.db.get_settings())
+                                    .unwrap_or_default();
+                                let is_en = tray_settings.language.starts_with("en");
                                 let mk = |id: &str, label: &str, icon: &str, danger: bool, sep: bool| {
                                     PopupMenuItemSpec {
                                         id: id.to_string(),
@@ -5765,15 +5767,21 @@ pub fn run() {
                                         separator_before: if sep { Some(true) } else { None },
                                     }
                                 };
-                                let items = vec![
+                                let mut items = vec![
                                     mk("show", if is_en { "Open LikePaste" } else { "打开 LikePaste" }, "layout-grid", false, false),
-                                    mk("stack", if is_en { "Paste Stack..." } else { "连续粘贴队列..." }, "layers", false, false),
-                                    mk("scratchpad", if is_en { "Scratchpad Inbox..." } else { "临时收集箱笔记..." }, "notebook-pen", false, false),
-                                    mk("show_pins", if is_en { "Show Desktop Cards" } else { "显示所有桌面卡片" }, "eye", false, true),
-                                    mk("hide_pins", if is_en { "Hide Desktop Cards" } else { "收起所有桌面卡片" }, "eye-off", false, false),
-                                    mk("settings", if is_en { "Preferences..." } else { "偏好设置..." }, "settings", false, true),
-                                    mk("quit", if is_en { "Quit" } else { "退出 LikePaste" }, "power", true, true),
                                 ];
+                                if tray_settings.paste_stack_enabled {
+                                    items.push(mk("stack", if is_en { "Paste Stack..." } else { "连续粘贴队列..." }, "layers", false, false));
+                                }
+                                if tray_settings.scratchpad_enabled {
+                                    items.push(mk("scratchpad", if is_en { "Scratchpad Inbox..." } else { "临时收集箱笔记..." }, "notebook-pen", false, false));
+                                }
+                                if tray_settings.pin_cards_enabled {
+                                    items.push(mk("show_pins", if is_en { "Show Desktop Cards" } else { "显示所有桌面卡片" }, "eye", false, true));
+                                    items.push(mk("hide_pins", if is_en { "Hide Desktop Cards" } else { "收起所有桌面卡片" }, "eye-off", false, false));
+                                }
+                                items.push(mk("settings", if is_en { "Preferences..." } else { "偏好设置..." }, "settings", false, true));
+                                items.push(mk("quit", if is_en { "Quit" } else { "退出 LikePaste" }, "power", true, true));
                                 let (cx, cy) = platform::get_cursor_position()
                                     .unwrap_or((position.x as i32, position.y as i32));
                                 let _ = open_custom_popup_menu(

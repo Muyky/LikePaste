@@ -23,13 +23,13 @@ interface PanelContextMenuProps {
   stackCount: number;
   language?: AppLanguage;
   onClose: () => void;
-  onNewCard: () => void;
+  onNewCard?: () => void;
   onNewPinboard: () => void;
   onSelectLayout: (mode: LayoutMode) => void;
   onToggleKeepOpen: () => void;
   onTogglePause: () => void;
-  onOpenStack: () => void;
-  onOpenScratchpad: () => void;
+  onOpenStack?: () => void;
+  onOpenScratchpad?: () => void;
   onOpenCheatsheet: () => void;
   onOpenSettings: () => void;
 }
@@ -92,20 +92,22 @@ export const PanelContextMenu: React.FC<PanelContextMenuProps> = ({
         style={{ left: clampedX, top: clampedY, width: menuW }}
         className="fixed max-h-[calc(100vh-16px)] overflow-y-auto rounded-xl border border-slate-900/12 bg-white/95 p-1.5 shadow-2xl backdrop-blur-2xl dark:border-white/15 dark:bg-zinc-900/95"
       >
-        <button
-          type="button"
-          onClick={() => {
-            onClose();
-            onNewCard();
-          }}
-          className={itemCls}
-        >
-          <span className="flex items-center gap-2">
-            <FilePlus2 className="h-3.5 w-3.5 text-blue-500" />
-            <span>{isEn ? 'New Card' : '新建卡片'}</span>
-          </span>
-          <kbd className="font-mono text-[10px] text-slate-400">Ctrl+N</kbd>
-        </button>
+        {onNewCard && (
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onNewCard();
+            }}
+            className={itemCls}
+          >
+            <span className="flex items-center gap-2">
+              <FilePlus2 className="h-3.5 w-3.5 text-blue-500" />
+              <span>{isEn ? 'New Card' : '新建卡片'}</span>
+            </span>
+            <kbd className="font-mono text-[10px] text-slate-400">Ctrl+N</kbd>
+          </button>
+        )}
 
         <button
           type="button"
@@ -216,40 +218,46 @@ export const PanelContextMenu: React.FC<PanelContextMenuProps> = ({
           </span>
         </button>
 
-        <div className="my-1 border-t border-slate-900/8 dark:border-white/10" />
+        {(onOpenStack || onOpenScratchpad) && (
+          <div className="my-1 border-t border-slate-900/8 dark:border-white/10" />
+        )}
 
-        <button
-          type="button"
-          onClick={() => {
-            onClose();
-            onOpenStack();
-          }}
-          className={itemCls}
-        >
-          <span className="flex items-center gap-2">
-            <Layers className="h-3.5 w-3.5 text-violet-500" />
-            <span>{isEn ? 'Paste Stack' : '顺序粘贴栈'}</span>
-          </span>
-          {stackCount > 0 && (
-            <span className="rounded-full bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-violet-600 dark:text-violet-300">
-              {stackCount}
+        {onOpenStack && (
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenStack();
+            }}
+            className={itemCls}
+          >
+            <span className="flex items-center gap-2">
+              <Layers className="h-3.5 w-3.5 text-violet-500" />
+              <span>{isEn ? 'Paste Stack' : '顺序粘贴栈'}</span>
             </span>
-          )}
-        </button>
+            {stackCount > 0 && (
+              <span className="rounded-full bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-violet-600 dark:text-violet-300">
+                {stackCount}
+              </span>
+            )}
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => {
-            onClose();
-            onOpenScratchpad();
-          }}
-          className={itemCls}
-        >
-          <span className="flex items-center gap-2">
-            <NotebookPen className="h-3.5 w-3.5 text-amber-500" />
-            <span>{isEn ? 'Scratchpad Inbox' : '临时收集箱'}</span>
-          </span>
-        </button>
+        {onOpenScratchpad && (
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenScratchpad();
+            }}
+            className={itemCls}
+          >
+            <span className="flex items-center gap-2">
+              <NotebookPen className="h-3.5 w-3.5 text-amber-500" />
+              <span>{isEn ? 'Scratchpad Inbox' : '临时收集箱'}</span>
+            </span>
+          </button>
+        )}
 
         <div className="my-1 border-t border-slate-900/8 dark:border-white/10" />
 

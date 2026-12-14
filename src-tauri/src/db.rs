@@ -30,32 +30,64 @@ pub struct Database {
 }
 
 fn parse_settings_resilient(raw: &str) -> Option<AppSettings> {
-    if let Ok(parsed) = serde_json::from_str::<AppSettings>(raw) {
-        return Some(parsed);
-    }
-    let Ok(serde_json::Value::Object(incoming)) = serde_json::from_str::<serde_json::Value>(raw)
-    else {
-        return None;
+    let apply_legacy_migrations = |mut parsed: AppSettings, incoming: &serde_json::Map<String, serde_json::Value>| -> AppSettings {
+        // Legacy upgrade compatibility: preserve existing Paste Stack / Smart Rules workflows
+        // when upgrading from pre-2.3.1 configs that did not have explicit module flags.
+        if !incoming.contains_key("smartRulesEnabled")
+            && incoming
+                .get("smartRules")
+                .and_then(|v| v.as_array())
+                .map(|arr| !arr.is_empty())
+                .unwrap_or(false)
+        {
+            parsed.smart_rules_enabled = true;
+        }
+        if !incoming.contains_key("pasteStackEnabled") {
+            if let Some(sc) = incoming.get("pasteNextShortcut").and_then(|v| v.as_str()) {
+                let trimmed = sc.trim();
+                if !trimmed.is_empty() && trimmed != "Alt+Shift+V" {
+                    parsed.paste_stack_enabled = true;
+                }
+            }
+        }
+        parsed
     };
+
+    let incoming_obj = serde_json::from_str::<serde_json::Value>(raw)
+        .ok()
+        .and_then(|v| match v {
+            serde_json::Value::Object(map) => Some(map),
+            _ => None,
+        });
+
+    if let Ok(parsed) = serde_json::from_str::<AppSettings>(raw) {
+        return Some(if let Some(ref obj) = incoming_obj {
+            apply_legacy_migrations(parsed, obj)
+        } else {
+            parsed
+        });
+    }
+    let incoming = incoming_obj?;
     let Ok(serde_json::Value::Object(mut base)) = serde_json::to_value(AppSettings::default()) else {
         return None;
     };
-    for (k, v) in incoming {
+    for (k, v) in &incoming {
         if v.is_null() {
             continue;
         }
-        if let Some(default_val) = base.get(&k).cloned() {
+        if let Some(default_val) = base.get(k).cloned() {
             // Only overwrite if type family matches (or test-deserialize candidate)
             let mut candidate = base.clone();
             candidate.insert(k.clone(), v.clone());
             if serde_json::from_value::<AppSettings>(serde_json::Value::Object(candidate)).is_ok() {
-                base.insert(k, v);
+                base.insert(k.clone(), v.clone());
             } else {
-                base.insert(k, default_val);
+                base.insert(k.clone(), default_val);
             }
         }
     }
-    serde_json::from_value::<AppSettings>(serde_json::Value::Object(base)).ok()
+    let parsed = serde_json::from_value::<AppSettings>(serde_json::Value::Object(base)).ok()?;
+    Some(apply_legacy_migrations(parsed, &incoming))
 }
 
 impl Database {
@@ -3506,6 +3538,58 @@ mod tests {
         assert!(dir.join("settings.json").exists());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn new_install_defaults_are_lightweight() {
+        let d = AppSettings::default();
+        assert!(!d.smart_action_enabled);
+        assert!(!d.image_quick_access_enabled);
+        assert!(!d.auto_ocr_enabled);
+        assert!(d.ocr_enabled);
+        assert!(d.markdown_preview_enabled);
+        assert!(!d.wysiwyg_markdown_enabled);
+        assert!(d.pin_cards_enabled);
+        assert!(!d.image_editor_enabled);
+        assert!(!d.qr_code_enabled);
+        assert!(!d.paste_stack_enabled);
+        assert!(!d.scratchpad_enabled);
+        assert!(!d.new_card_enabled);
+        assert!(!d.similar_image_search_enabled);
+        assert!(!d.smart_rules_enabled);
+        assert!(!d.stats_enabled);
+    }
+
+    #[test]
+    fn legacy_settings_migration_preserves_existing_user_prefs() {
+        let legacy = r#"{
+            "smartActionEnabled": true,
+            "imageQuickAccessEnabled": true,
+            "ocrEnabled": true,
+            "markdownPreviewEnabled": true,
+            "pasteNextShortcut": "Ctrl+Shift+V",
+            "smartRules": [{
+                "id": "r1",
+                "name": "Clean",
+                "enabled": true,
+                "matchType": "link",
+                "matchApp": "",
+                "matchKeyword": "",
+                "actionPinboardId": null,
+                "actionStripTracking": true,
+                "actionFavorite": false,
+                "actionSensitiveTtl": null
+            }]
+        }"#;
+        let parsed = super::parse_settings_resilient(legacy).unwrap();
+        assert!(parsed.smart_action_enabled);
+        assert!(parsed.image_quick_access_enabled);
+        assert!(parsed.ocr_enabled);
+        assert!(parsed.markdown_preview_enabled);
+        assert!(parsed.paste_stack_enabled);
+        assert!(parsed.smart_rules_enabled);
+        assert!(!parsed.auto_ocr_enabled);
+        assert!(!parsed.image_editor_enabled);
     }
 
     #[test]

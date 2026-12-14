@@ -49,16 +49,16 @@ interface ContextMenuProps {
   onOpenUrl: () => void;
   onRevealFile: () => void;
   onTransformPaste: (kind: TextTransformKind) => void;
-  onToggleStack: () => void;
+  onToggleStack?: () => void;
   onToggleFavorite: () => void;
-  onShowQr: () => void;
-  onRunOcr: () => void;
+  onShowQr?: () => void;
+  onRunOcr?: () => void;
   onFindSimilarImages?: () => void;
   onPinImage?: () => void;
   onPinCapsule?: () => void;
   onOpenImageStudio?: () => void;
   onToggleSensitive: () => void;
-  onSendToScratchpad: () => void;
+  onSendToScratchpad?: () => void;
   onTogglePinboard: (pinboardId: number) => void;
   cardRenderingMarkdown?: boolean;
   onToggleCardMarkdown?: () => void;
@@ -213,23 +213,25 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           <span className="text-[9.5px]">{item.isFavorite ? '已星标' : '星标'}</span>
         </button>
 
-        <button
-          type="button"
-          title={inStack ? '移出连续粘贴队列 (Q)' : '加入连续粘贴队列 (Q)'}
-          onClick={() => {
-            onToggleStack();
-            onClose();
-          }}
-          className={[
-            'flex flex-col items-center justify-center gap-0.5 rounded-md py-1 transition-colors',
-            inStack
-              ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
-              : 'text-slate-600 hover:bg-white hover:text-blue-600 dark:text-slate-300 dark:hover:bg-white/12',
-          ].join(' ')}
-        >
-          <Layers className="h-3.5 w-3.5" />
-          <span className="text-[9.5px]">{inStack ? t('ctx.inStack') : t('ctx.stack')}</span>
-        </button>
+        {onToggleStack && (
+          <button
+            type="button"
+            title={inStack ? '移出连续粘贴队列 (Q)' : '加入连续粘贴队列 (Q)'}
+            onClick={() => {
+              onToggleStack();
+              onClose();
+            }}
+            className={[
+              'flex flex-col items-center justify-center gap-0.5 rounded-md py-1 transition-colors',
+              inStack
+                ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
+                : 'text-slate-600 hover:bg-white hover:text-blue-600 dark:text-slate-300 dark:hover:bg-white/12',
+            ].join(' ')}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            <span className="text-[9.5px]">{inStack ? t('ctx.inStack') : t('ctx.stack')}</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -245,32 +247,36 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         </button>
 
         {isImage ? (
-          <button
-            type="button"
-            title="OCR"
-            onClick={() => {
-              onRunOcr();
-              onClose();
-            }}
-            className="flex flex-col items-center justify-center gap-0.5 rounded-md py-1 text-violet-600 transition-colors hover:bg-violet-500/15 dark:text-violet-400"
-          >
-            <ScanText className="h-3.5 w-3.5" />
-            <span className="text-[9.5px]">OCR</span>
-          </button>
+          onRunOcr && (
+            <button
+              type="button"
+              title="OCR"
+              onClick={() => {
+                onRunOcr();
+                onClose();
+              }}
+              className="flex flex-col items-center justify-center gap-0.5 rounded-md py-1 text-violet-600 transition-colors hover:bg-violet-500/15 dark:text-violet-400"
+            >
+              <ScanText className="h-3.5 w-3.5" />
+              <span className="text-[9.5px]">OCR</span>
+            </button>
+          )
         ) : (
-          <button
-            type="button"
-            disabled={isFiles}
-            title={t('ctx.qr')}
-            onClick={() => {
-              onShowQr();
-              onClose();
-            }}
-            className="flex flex-col items-center justify-center gap-0.5 rounded-md py-1 text-slate-600 transition-colors hover:bg-white hover:text-blue-600 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-white/12"
-          >
-            <QrCode className="h-3.5 w-3.5" />
-            <span className="text-[9.5px]">{t('ctx.qr')}</span>
-          </button>
+          onShowQr && (
+            <button
+              type="button"
+              disabled={isFiles}
+              title={t('ctx.qr')}
+              onClick={() => {
+                onShowQr();
+                onClose();
+              }}
+              className="flex flex-col items-center justify-center gap-0.5 rounded-md py-1 text-slate-600 transition-colors hover:bg-white hover:text-blue-600 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-white/12"
+            >
+              <QrCode className="h-3.5 w-3.5" />
+              <span className="text-[9.5px]">{t('ctx.qr')}</span>
+            </button>
+          )
         )}
       </div>
 
@@ -348,17 +354,19 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           <Eye className="h-3 w-3 opacity-80" />
           {t('ctx.preview')}
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            onSendToScratchpad();
-            onClose();
-          }}
-          className="flex items-center justify-center gap-1 rounded-lg bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-600 transition-colors hover:bg-emerald-500 hover:text-white dark:text-emerald-400"
-        >
-          <NotebookPen className="h-3 w-3" />
-          {t('ctx.scratchpad')}
-        </button>
+        {onSendToScratchpad && (
+          <button
+            type="button"
+            onClick={() => {
+              onSendToScratchpad();
+              onClose();
+            }}
+            className="flex items-center justify-center gap-1 rounded-lg bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-600 transition-colors hover:bg-emerald-500 hover:text-white dark:text-emerald-400"
+          >
+            <NotebookPen className="h-3 w-3" />
+            {t('ctx.scratchpad')}
+          </button>
+        )}
       </div>
 
       {(onPinImage || onPinCapsule) && (

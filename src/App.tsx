@@ -120,6 +120,7 @@ import {
 import { playCopySound, playPasteSound } from './lib/sound';
 import { ClipboardCard } from './components/ClipboardCard';
 import { DEFAULT_APP_SETTINGS } from './lib/defaultSettings';
+import { resolveFeatureFlags } from './lib/featureFlags';
 import {
   clampCardWidth,
   clampDrawerCardHeight,
@@ -219,6 +220,7 @@ export function App() {
 
   const [pinboards, setPinboards] = useState<Pinboard[]>([]);
   const [settings, setSettings] = useState<AppSettings>(() => ({ ...DEFAULT_APP_SETTINGS }));
+  const features = useMemo(() => resolveFeatureFlags(settings), [settings]);
   const settingsRef = useRef<AppSettings>(settings);
   settingsRef.current = settings;
   const settingsLoadedRef = useRef(false);
@@ -1489,7 +1491,7 @@ export function App() {
 
   const handleCtrlPinDragStart = useCallback(
     (item: ClipboardItem) => {
-      if (!isTauriRuntime() || ctrlPinDragActiveRef.current) return;
+      if (!features.pinCards || !isTauriRuntime() || ctrlPinDragActiveRef.current) return;
       ctrlPinDragActiveRef.current = true;
       setCtrlPinDragItemId(item.id);
       void startCtrlPinDrag(item.id).catch((err) => {
@@ -1498,7 +1500,7 @@ export function App() {
         showToast(String(err));
       });
     },
-    [showToast]
+    [features.pinCards, showToast]
   );
 
   const handleCardDragStart = useCallback(
@@ -1928,6 +1930,7 @@ export function App() {
       }
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n' && !inInput) {
+        if (!features.newCard) return;
         e.preventDefault();
         void openNewCardWindow(activePinboardId);
         return;
@@ -1985,6 +1988,7 @@ export function App() {
       }
 
       if (!inInput && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'q' && items[selectedIndex]) {
+        if (!features.pasteStack) return;
         e.preventDefault();
         void handleToggleStack(items[selectedIndex]);
         return;
@@ -2562,16 +2566,18 @@ export function App() {
 
   const renderQuickTools = (compact = false) => (
     <div className="flex shrink-0 items-center gap-1">
-      <button
-        type="button"
-        title={t('app.newCard')}
-        onClick={() => void openNewCardWindow(activePinboardId)}
-        className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 transition-colors hover:bg-blue-500/18 dark:bg-blue-500/15 dark:text-blue-400 dark:hover:bg-blue-500/24"
-      >
-        <FilePlus2 className="h-4 w-4" />
-      </button>
-      {renderPasteStackPill(compact)}
-      {renderScratchpadButton(compact)}
+      {features.newCard && (
+        <button
+          type="button"
+          title={t('app.newCard')}
+          onClick={() => void openNewCardWindow(activePinboardId)}
+          className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 transition-colors hover:bg-blue-500/18 dark:bg-blue-500/15 dark:text-blue-400 dark:hover:bg-blue-500/24"
+        >
+          <FilePlus2 className="h-4 w-4" />
+        </button>
+      )}
+      {features.pasteStack && renderPasteStackPill(compact)}
+      {features.scratchpad && renderScratchpadButton(compact)}
       {renderPauseButton(compact)}
     </div>
   );
@@ -2812,7 +2818,7 @@ export function App() {
                   }
                   onToggleFavorite={() => void handleToggleFavorite(item.id)}
                   onTogglePinboard={(pid) => void handleTogglePinboard(item.id, pid)}
-                  onToggleStack={() => void handleToggleStack(item)}
+                  onToggleStack={features.pasteStack ? () => void handleToggleStack(item) : undefined}
                   onDragStartCard={(e) => handleCardDragStart(item, e)}
                   onDragEndCard={handleCardDragEnd}
                   onDragOverCard={(e) => handleDragOverCard(item, e)}
@@ -2820,7 +2826,7 @@ export function App() {
                     setDropTarget((prev) => (prev?.itemId === item.id ? null : prev))
                   }
                   onDropOnCard={(e) => void handleDropOnCard(item, e)}
-                  onCtrlPinDragStart={handleCtrlPinDragStart}
+                  onCtrlPinDragStart={features.pinCards ? handleCtrlPinDragStart : undefined}
                   onContextMenuCard={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
@@ -3052,7 +3058,7 @@ export function App() {
                         }
                         onToggleFavorite={() => void handleToggleFavorite(item.id)}
                         onTogglePinboard={(pid) => void handleTogglePinboard(item.id, pid)}
-                        onToggleStack={() => void handleToggleStack(item)}
+                        onToggleStack={features.pasteStack ? () => void handleToggleStack(item) : undefined}
                         onDragStartCard={(e) => handleCardDragStart(item, e)}
                         onDragEndCard={handleCardDragEnd}
                         onDragOverCard={(e) => handleDragOverCard(item, e)}
@@ -3060,7 +3066,7 @@ export function App() {
                           setDropTarget((prev) => (prev?.itemId === item.id ? null : prev))
                         }
                         onDropOnCard={(e) => void handleDropOnCard(item, e)}
-                        onCtrlPinDragStart={handleCtrlPinDragStart}
+                        onCtrlPinDragStart={features.pinCards ? handleCtrlPinDragStart : undefined}
                         onContextMenuCard={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
@@ -3194,7 +3200,10 @@ export function App() {
               searchQuery={query}
               colorMode={settings.cardColorMode || 'app'}
               language={settings.language}
-              markdownPreviewEnabled={settings.markdownPreviewEnabled !== false}
+              markdownPreviewEnabled={features.markdownPreview}
+              wysiwygMarkdownEnabled={features.wysiwygMarkdown}
+              pinCardsEnabled={features.pinCards}
+              imageEditorEnabled={features.imageEditor}
               pinboards={pinboards}
               inStackIndex={selectedItem ? stackIds.indexOf(selectedItem.id) : -1}
               onPaste={(plain) => selectedItem && void handlePaste(selectedItem, plain)}
@@ -3212,14 +3221,24 @@ export function App() {
               onInlineSave={handleSpotlightInlineSave}
               onOpenUrl={() => selectedItem && void openExternalUrl(selectedItem.textContent)}
               onRevealFile={() => selectedItem && void revealInExplorer(selectedItem.textContent)}
-              onToggleStack={() => selectedItem && void handleToggleStack(selectedItem)}
+              onToggleStack={
+                features.pasteStack ? () => selectedItem && void handleToggleStack(selectedItem) : undefined
+              }
               onToggleFavorite={() => selectedItem && void handleToggleFavorite(selectedItem.id)}
               onTogglePinboard={(pid) =>
                 selectedItem && void handleTogglePinboard(selectedItem.id, pid)
               }
-              onShowQr={() => selectedItem && setQrText(selectedItem.textContent)}
-              onRunOcr={() => selectedItem && void handleRunOcr(selectedItem)}
-              onFindSimilarImages={() => selectedItem && handleFindSimilarImages(selectedItem)}
+              onShowQr={
+                features.qrCode ? () => selectedItem && setQrText(selectedItem.textContent) : undefined
+              }
+              onRunOcr={
+                features.ocr ? () => selectedItem && void handleRunOcr(selectedItem) : undefined
+              }
+              onFindSimilarImages={
+                features.similarImageSearch
+                  ? () => selectedItem && handleFindSimilarImages(selectedItem)
+                  : undefined
+              }
               onPasteOcrText={(txt) =>
                 selectedItem &&
                 void handlePaste({ ...selectedItem, contentType: 'text', textContent: txt }, true, true)
@@ -3800,13 +3819,13 @@ export function App() {
           stackCount={stackIds.length}
           language={settings.language}
           onClose={() => setPanelContextMenu(null)}
-          onNewCard={() => void openNewCardWindow(activePinboardId)}
+          onNewCard={features.newCard ? () => void openNewCardWindow(activePinboardId) : undefined}
           onNewPinboard={() => setAddingBoard(true)}
           onSelectLayout={(mode) => void handleSelectLayoutMode(mode)}
           onToggleKeepOpen={() => void handleToggleKeepOpen()}
           onTogglePause={() => void handleTogglePause()}
-          onOpenStack={() => setStackOpen((v) => !v)}
-          onOpenScratchpad={() => void toggleScratchpadWindow()}
+          onOpenStack={features.pasteStack ? () => setStackOpen((v) => !v) : undefined}
+          onOpenScratchpad={features.scratchpad ? () => void toggleScratchpadWindow() : undefined}
           onOpenCheatsheet={() => setCheatsheetOpen(true)}
           onOpenSettings={() => {
             if (inTauri) void openSettings();
@@ -3855,19 +3874,31 @@ export function App() {
           onOpenUrl={() => void openExternalUrl(contextMenu.item.textContent)}
           onRevealFile={() => void revealInExplorer(contextMenu.item.textContent)}
           onTransformPaste={(kind) => void handleTransformPaste(contextMenu.item, kind)}
-          onToggleStack={() => void handleToggleStack(contextMenu.item)}
+          onToggleStack={features.pasteStack ? () => void handleToggleStack(contextMenu.item) : undefined}
           onToggleFavorite={() => void handleToggleFavorite(contextMenu.item.id)}
-          onShowQr={() => setQrText(contextMenu.item.textContent)}
-          onRunOcr={() => void handleRunOcr(contextMenu.item)}
-          onFindSimilarImages={() => handleFindSimilarImages(contextMenu.item)}
-          onPinImage={() => void handlePinItemToDesktop(contextMenu.item.id, false)}
-          onPinCapsule={() => void handlePinItemToDesktop(contextMenu.item.id, true)}
-          onOpenImageStudio={() => void openImageStudio(contextMenu.item.id)}
+          onShowQr={features.qrCode ? () => setQrText(contextMenu.item.textContent) : undefined}
+          onRunOcr={features.ocr ? () => void handleRunOcr(contextMenu.item) : undefined}
+          onFindSimilarImages={
+            features.similarImageSearch ? () => handleFindSimilarImages(contextMenu.item) : undefined
+          }
+          onPinImage={
+            features.pinCards ? () => void handlePinItemToDesktop(contextMenu.item.id, false) : undefined
+          }
+          onPinCapsule={
+            features.pinCards ? () => void handlePinItemToDesktop(contextMenu.item.id, true) : undefined
+          }
+          onOpenImageStudio={
+            features.imageEditor ? () => void openImageStudio(contextMenu.item.id) : undefined
+          }
           onToggleSensitive={() => void handleToggleSensitive(contextMenu.item)}
-          onSendToScratchpad={async () => {
-            await appendToScratchpad(contextMenu.item);
-            showToast('已摘录到临时收集箱笔记');
-          }}
+          onSendToScratchpad={
+            features.scratchpad
+              ? async () => {
+                  await appendToScratchpad(contextMenu.item);
+                  showToast('已摘录到临时收集箱笔记');
+                }
+              : undefined
+          }
           cardRenderingMarkdown={
             contextMenu.item.contentType === 'text' &&
             settings.markdownPreviewEnabled !== false &&

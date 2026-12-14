@@ -5,6 +5,7 @@ import {
   BarChart3,
   Bell,
   BookOpen,
+  Blocks,
   Check,
   ChevronDown,
   Download,
@@ -53,6 +54,11 @@ import {
   testSmartAction,
 } from '../lib/api';
 import { DEFAULT_APP_SETTINGS } from '../lib/defaultSettings';
+import {
+  FULL_FEATURE_PRESET,
+  MINIMAL_FEATURE_PRESET,
+  resolveFeatureFlags,
+} from '../lib/featureFlags';
 import { translate } from '../lib/i18n';
 import { setGlobalLanguage } from '../lib/i18nDomBridge';
 import { useTheme } from '../hooks/useTheme';
@@ -74,6 +80,7 @@ import type {
 
 type TabId =
   | 'general'
+  | 'features'
   | 'overlays'
   | 'layout'
   | 'rules'
@@ -372,8 +379,9 @@ export const SettingsWindow: React.FC = () => {
                   const q = settingsSearch.trim().toLowerCase();
                   const kwMap: Record<TabId, string> = {
                     general: '常规 语言 主题 音效 钉住 纯文本 markdown 源码 富文本 office 快照 general language theme sound markdown rich snapshot',
+                    features: '功能 模块 轻量 精简 进阶 ocr 编辑 粘贴栈 草稿本 二维码 相似图 贴图 统计 规则 features modules minimal preset',
                     overlays: '浮窗 提示 智能动作 复制提示 图片 贴图 缩放 胶囊 保存 目录 overlay toast smart action image pin save',
-                    layout: '布局 尺寸 底部 顶部 侧边 居中 鼠标 卡片 宽度 锁定 胶囊 layout size shelf drawer popover card width capsule',
+                    layout: '布局 尺寸 底部 顶部 侧边 居中 鼠标 卡片 宽度 高度 锁定 胶囊 layout size shelf drawer popover card width height capsule',
                     shortcuts: '快捷键 热键 呼出 粘贴 预览 队列 shortcut hotkey',
                     rules: '智能规则 自动化 看板 追踪 星标 rule automation pinboard',
                     privacy: '隐私 数据 清理 屏蔽 脱敏 备份 导出 导入 配置 日志 privacy cleanup ignore sensitive backup export import log settings',
@@ -403,17 +411,22 @@ export const SettingsWindow: React.FC = () => {
                 group: t('settings.group.basic'),
                 items: [
                   { id: 'general', label: t('settings.tab.general'), Icon: Sliders, kw: '常规 语言 主题 音效 钉住 纯文本 markdown 源码 富文本 office 快照 general language theme sound markdown rich snapshot' },
+                  { id: 'features', label: t('settings.tab.features'), Icon: Blocks, kw: '功能 模块 轻量 精简 进阶 ocr 编辑 粘贴栈 草稿本 二维码 相似图 贴图 统计 规则 features modules minimal preset' },
+                  { id: 'layout', label: t('settings.tab.layout'), Icon: Maximize2, kw: '布局 尺寸 底部 顶部 侧边 居中 鼠标 卡片 宽度 高度 锁定 胶囊 layout size shelf drawer popover card width height capsule' },
                   { id: 'overlays', label: t('settings.tab.overlays'), Icon: Bell, kw: '浮窗 提示 智能动作 复制提示 图片 贴图 缩放 胶囊 保存 目录 overlay toast smart action image pin save' },
-                  { id: 'layout', label: t('settings.tab.layout'), Icon: Maximize2, kw: '布局 尺寸 底部 顶部 侧边 居中 鼠标 卡片 宽度 锁定 胶囊 layout size shelf drawer popover card width capsule' },
                   { id: 'shortcuts', label: t('settings.tab.shortcuts'), Icon: Keyboard, kw: '快捷键 热键 呼出 粘贴 预览 队列 shortcut hotkey' },
                 ],
               },
               {
                 group: t('settings.group.auto'),
                 items: [
-                  { id: 'rules', label: t('settings.tab.rules'), Icon: Sparkles, kw: '智能规则 自动化 看板 追踪 星标 rule automation pinboard' },
                   { id: 'privacy', label: t('settings.tab.privacy'), Icon: Shield, kw: '隐私 数据 清理 屏蔽 脱敏 备份 导出 导入 配置 日志 privacy cleanup ignore sensitive backup export import log settings' },
-                  { id: 'stats', label: t('settings.tab.stats'), Icon: BarChart3, kw: '统计 使用 图表 分布 stats chart usage' },
+                  ...(draft.smartRulesEnabled || tab === 'rules' || Boolean(settingsSearch.trim())
+                    ? [{ id: 'rules' as const, label: t('settings.tab.rules'), Icon: Sparkles, kw: '智能规则 自动化 看板 追踪 星标 rule automation pinboard' }]
+                    : []),
+                  ...(draft.statsEnabled || tab === 'stats' || Boolean(settingsSearch.trim())
+                    ? [{ id: 'stats' as const, label: t('settings.tab.stats'), Icon: BarChart3, kw: '统计 使用 图表 分布 stats chart usage' }]
+                    : []),
                 ],
               },
               {
@@ -581,6 +594,205 @@ export const SettingsWindow: React.FC = () => {
             </div>
           </>
         )}
+
+        {tab === 'features' && (() => {
+          const flags = resolveFeatureFlags(draft);
+          const groups: Array<{
+            title: string;
+            rows: Array<{
+              key: keyof AppSettings;
+              checked: boolean;
+              title: string;
+              desc: string;
+              disabled?: boolean;
+            }>;
+          }> = [
+            {
+              title: '核心与桌面',
+              rows: [
+                {
+                  key: 'pinCardsEnabled',
+                  checked: flags.pinCards,
+                  title: '桌面贴图与悬浮胶囊',
+                  desc: '将任意卡片钉在桌面置顶对照，或折叠为悬浮胶囊',
+                },
+                {
+                  key: 'imageQuickAccessEnabled',
+                  checked: flags.imageQuickAccess,
+                  title: '图片快捷浮窗',
+                  desc: '复制图片后在屏幕角落弹出快捷贴图与拖拽浮窗',
+                },
+                {
+                  key: 'smartActionEnabled',
+                  checked: flags.smartAction,
+                  title: '智能动作浮窗',
+                  desc: '复制链接/路径/公式时弹出快捷动作浮窗',
+                },
+              ],
+            },
+            {
+              title: '图像与文本引擎',
+              rows: [
+                {
+                  key: 'ocrEnabled',
+                  checked: flags.ocr,
+                  title: '图片离线 OCR（按需提字）',
+                  desc: '在预览窗口中点击「提字」识别图片文字',
+                },
+                {
+                  key: 'autoOcrEnabled',
+                  checked: flags.autoOcr,
+                  title: '复制图片后自动后台 OCR',
+                  desc: '每次复制图片自动在后台识别文字（会增加 CPU 与内存开销）',
+                  disabled: !flags.ocr,
+                },
+                {
+                  key: 'imageEditorEnabled',
+                  checked: flags.imageEditor,
+                  title: '图片标注与编辑',
+                  desc: '在预览窗中对图片进行标注、打码与套壳美化（按需加载）',
+                },
+                {
+                  key: 'similarImageSearchEnabled',
+                  checked: flags.similarImageSearch,
+                  title: '视觉相似图搜索 (dHash)',
+                  desc: '计算图片感知哈希以查找相似图片（关闭可省去后台哈希计算）',
+                },
+                {
+                  key: 'wysiwygMarkdownEnabled',
+                  checked: flags.wysiwygMarkdown,
+                  title: 'Markdown 富文本所见即所得',
+                  desc: '在编辑态加载 TipTap 富文本编辑器（约 614KB，默认使用轻量预览）',
+                },
+              ],
+            },
+            {
+              title: '进阶效率工具',
+              rows: [
+                {
+                  key: 'pasteStackEnabled',
+                  checked: flags.pasteStack,
+                  title: '连续粘贴队列 (Paste Stack)',
+                  desc: '按复制顺序逐条粘贴队列与全局热键',
+                },
+                {
+                  key: 'scratchpadEnabled',
+                  checked: flags.scratchpad,
+                  title: '临时收集箱笔记 (Scratchpad)',
+                  desc: '独立 Markdown 收集箱窗口与一键摘录',
+                },
+                {
+                  key: 'newCardEnabled',
+                  checked: flags.newCard,
+                  title: '新建自由卡片',
+                  desc: '在主面板支持 Ctrl+N 手动新建文本卡片',
+                },
+                {
+                  key: 'qrCodeEnabled',
+                  checked: flags.qrCode,
+                  title: '二维码生成',
+                  desc: '将文本/链接生成二维码供手机扫码（按需加载）',
+                },
+                {
+                  key: 'smartRulesEnabled',
+                  checked: flags.smartRules,
+                  title: '智能规则引擎',
+                  desc: '按应用或关键词自动归类看板、净化链接与脱敏',
+                },
+                {
+                  key: 'statsEnabled',
+                  checked: flags.stats,
+                  title: '本地使用统计',
+                  desc: '统计剪贴板历史分布与常用来源应用',
+                },
+              ],
+            },
+          ];
+
+          return (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-500/18 bg-blue-500/[0.04] px-3.5 py-2.5">
+                <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  一键切换预设模式：
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void persist(
+                        { ...draftRef.current, ...MINIMAL_FEATURE_PRESET },
+                        '已切换为极简轻量模式'
+                      )
+                    }
+                    className="rounded-lg border border-blue-500/30 bg-blue-500/12 px-2.5 py-1 text-[11px] font-semibold text-blue-600 transition-colors hover:bg-blue-500/20 dark:text-blue-400"
+                  >
+                    极简轻量模式（推荐）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void persist(
+                        { ...draftRef.current, ...FULL_FEATURE_PRESET },
+                        '已开启全部进阶功能'
+                      )
+                    }
+                    className="rounded-lg border border-slate-900/12 bg-white/80 px-2.5 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:bg-slate-900/6 dark:border-white/12 dark:bg-zinc-800 dark:text-slate-200 dark:hover:bg-white/10"
+                  >
+                    全功能模式
+                  </button>
+                </div>
+              </div>
+
+              {groups.map((grp) => (
+                <div key={grp.title} className="space-y-2">
+                  <div className="px-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    {grp.title}
+                  </div>
+                  <div className="space-y-2">
+                    {grp.rows.map((row) => (
+                      <div
+                        key={String(row.key)}
+                        className="flex items-center justify-between gap-3 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] px-3.5 py-2.5 dark:border-white/10 dark:bg-white/[0.03]"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-800 dark:text-slate-100">
+                            {row.title}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {row.desc}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          disabled={row.disabled}
+                          aria-checked={row.checked}
+                          onClick={() =>
+                            void persist(
+                              { ...draftRef.current, [row.key]: !row.checked },
+                              '已更新功能模块设置'
+                            )
+                          }
+                          className={[
+                            'relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-40',
+                            row.checked ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+                          ].join(' ')}
+                        >
+                          <span
+                            className={[
+                              'block h-5 w-5 rounded-full bg-white shadow transition-transform',
+                              row.checked ? 'translate-x-5.5' : 'translate-x-0.5',
+                            ].join(' ')}
+                          />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
 
         {tab === 'overlays' && (
           <>
@@ -1801,6 +2013,23 @@ export const SettingsWindow: React.FC = () => {
 
         {tab === 'rules' && (
           <div className="space-y-4">
+            {!draft.smartRulesEnabled && (
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-500/25 bg-amber-500/[0.07] px-3.5 py-2.5 text-[11px] text-amber-800 dark:text-amber-200">
+                <span>智能规则引擎当前已关闭，启用后将自动匹配复制规则。</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void persist(
+                      { ...draftRef.current, smartRulesEnabled: true },
+                      '已启用智能规则引擎'
+                    )
+                  }
+                  className="shrink-0 rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-600"
+                >
+                  立即启用智能规则
+                </button>
+              </div>
+            )}
             <div className="rounded-2xl border border-blue-500/20 bg-blue-500/[0.05] px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
               <span className="font-semibold text-blue-600 dark:text-blue-400">智能规则引擎：</span>
               每次复制新内容时按顺序匹配已启用的规则（同一规则内所有非空条件为「且」关系，逗号分隔多个词为「或」关系），自动完成归类看板、净化链接追踪参数、星标置顶或设置敏感自毁。
@@ -2112,6 +2341,11 @@ export const SettingsWindow: React.FC = () => {
                   <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
                     {row.desc}
                   </div>
+                  {row.key === 'pasteNextShortcut' && !draft.pasteStackEnabled && (
+                    <div className="mt-0.5 text-[10.5px] text-amber-600 dark:text-amber-400">
+                      需先在「功能模块」中开启连续粘贴栈才可生效
+                    </div>
+                  )}
                 </div>
                 <ShortcutInput
                   value={draft[row.key]}

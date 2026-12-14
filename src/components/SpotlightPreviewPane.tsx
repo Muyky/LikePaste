@@ -43,6 +43,9 @@ interface SpotlightPreviewPaneProps {
   colorMode: CardColorMode;
   language?: AppLanguage;
   markdownPreviewEnabled?: boolean;
+  wysiwygMarkdownEnabled?: boolean;
+  pinCardsEnabled?: boolean;
+  imageEditorEnabled?: boolean;
   pinboards: Pinboard[];
   inStackIndex: number;
   onPaste: (plainText: boolean) => void;
@@ -52,11 +55,11 @@ interface SpotlightPreviewPaneProps {
   onInlineSave?: (itemId: number, newText: string) => Promise<void> | void;
   onOpenUrl: () => void;
   onRevealFile: () => void;
-  onToggleStack: () => void;
+  onToggleStack?: () => void;
   onToggleFavorite: () => void;
   onTogglePinboard: (pinboardId: number) => void;
-  onShowQr: () => void;
-  onRunOcr: () => void;
+  onShowQr?: () => void;
+  onRunOcr?: () => void;
   onFindSimilarImages?: () => void;
   onPasteOcrText: (text: string) => void;
   onDelete: () => void;
@@ -68,6 +71,9 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
   colorMode,
   language,
   markdownPreviewEnabled = true,
+  wysiwygMarkdownEnabled = false,
+  pinCardsEnabled = true,
+  imageEditorEnabled = false,
   pinboards,
   inStackIndex,
   onPaste,
@@ -319,7 +325,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
               <Code2 className="h-3.5 w-3.5" />
             </button>
           )}
-          {!isImage && !isFiles && (
+          {!isImage && !isFiles && onShowQr && (
             <button
               type="button"
               title="生成二维码"
@@ -331,30 +337,36 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
           )}
           {isImage && (
             <>
-              <button
-                type="button"
-                title="悬浮贴图置顶到屏幕"
-                onClick={() => void openPinImageWindow(item.id)}
-                className="rounded-lg p-1.5 text-blue-500 transition-colors hover:bg-blue-500/12"
-              >
-                <PictureInPicture2 className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                title="编辑图片（标注、打码、背景）"
-                onClick={() => void openImageStudio(item.id)}
-                className="rounded-lg p-1.5 text-fuchsia-500 transition-colors hover:bg-fuchsia-500/12"
-              >
-                <Wand2 className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                title="本地离线 OCR 提取图片文字"
-                onClick={onRunOcr}
-                className="rounded-lg p-1.5 text-violet-500 transition-colors hover:bg-violet-500/12"
-              >
-                <ScanText className="h-3.5 w-3.5" />
-              </button>
+              {pinCardsEnabled && (
+                <button
+                  type="button"
+                  title="悬浮贴图置顶到屏幕"
+                  onClick={() => void openPinImageWindow(item.id)}
+                  className="rounded-lg p-1.5 text-blue-500 transition-colors hover:bg-blue-500/12"
+                >
+                  <PictureInPicture2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+              {imageEditorEnabled && (
+                <button
+                  type="button"
+                  title="编辑图片（标注、打码、背景）"
+                  onClick={() => void openImageStudio(item.id)}
+                  className="rounded-lg p-1.5 text-fuchsia-500 transition-colors hover:bg-fuchsia-500/12"
+                >
+                  <Wand2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+              {onRunOcr && (
+                <button
+                  type="button"
+                  title="本地离线 OCR 提取图片文字"
+                  onClick={onRunOcr}
+                  className="rounded-lg p-1.5 text-violet-500 transition-colors hover:bg-violet-500/12"
+                >
+                  <ScanText className="h-3.5 w-3.5" />
+                </button>
+              )}
               {onFindSimilarImages && (
                 <button
                   type="button"
@@ -375,19 +387,21 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
           >
             <Copy className="h-3.5 w-3.5" />
           </button>
-          <button
-            type="button"
-            title="加入/移出连续粘贴队列"
-            onClick={onToggleStack}
-            className={[
-              'rounded-lg p-1.5 transition-colors',
-              inStackIndex >= 0
-                ? 'bg-blue-500/15 text-blue-500'
-                : 'text-slate-500 hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10',
-            ].join(' ')}
-          >
-            <Layers className="h-3.5 w-3.5" />
-          </button>
+          {onToggleStack && (
+            <button
+              type="button"
+              title="加入/移出连续粘贴队列"
+              onClick={onToggleStack}
+              className={[
+                'rounded-lg p-1.5 transition-colors',
+                inStackIndex >= 0
+                  ? 'bg-blue-500/15 text-blue-500'
+                  : 'text-slate-500 hover:bg-slate-900/8 dark:text-slate-400 dark:hover:bg-white/10',
+              ].join(' ')}
+            >
+              <Layers className="h-3.5 w-3.5" />
+            </button>
+          )}
           <button
             type="button"
             title="收藏到看板"
@@ -560,7 +574,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
               ))}
             </div>
           </div>
-        ) : mdMode && markdownPreviewEnabled ? (
+        ) : mdMode && markdownPreviewEnabled && wysiwygMarkdownEnabled ? (
           <div className="min-h-full rounded-xl bg-slate-900/[0.03] p-3 dark:bg-black/25">
             <LazyMarkdownEditor
               key={item.id}

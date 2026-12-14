@@ -770,7 +770,8 @@ mod tests {
 
     #[test]
     fn detects_doi_and_url() {
-        let settings = AppSettings::default();
+        let mut settings = AppSettings::default();
+        settings.smart_action_enabled = true;
         let doi_res = detect_smart_action("10.1038/s41586-021-03819-2", &settings);
         assert!(doi_res.is_some());
         assert_eq!(doi_res.unwrap().category, "doi");
@@ -782,7 +783,9 @@ mod tests {
 
     #[test]
     fn does_not_treat_file_path_list_as_pdf_broken_lines() {
+        let mut settings = AppSettings::default();
+        settings.smart_action_enabled = true;
         let paths = "C:\\Users\\test\\img1.png\nC:\\Users\\test\\img2.png\nC:\\Users\\test\\img3.png";
-        assert!(detect_smart_action(paths, &AppSettings::default()).is_none());
+        assert!(detect_smart_action(paths, &settings).is_none());
     }
 }

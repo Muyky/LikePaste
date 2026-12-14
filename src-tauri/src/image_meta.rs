@@ -105,6 +105,10 @@ pub fn hamming_distance_hex(a: &str, b: &str) -> Option<u32> {
 }
 
 pub fn analyze_image_file(path: &Path) -> Option<ImageAnalysis> {
+    analyze_image_file_with_options(path, true)
+}
+
+pub fn analyze_image_file_with_options(path: &Path, include_dhash: bool) -> Option<ImageAnalysis> {
     if !path.exists() || !crate::img_protocol::image_within_pixel_limit(path) {
         return None;
     }
@@ -113,7 +117,11 @@ pub fn analyze_image_file(path: &Path) -> Option<ImageAnalysis> {
         let img = image::open(path).ok()?;
         let w = img.width();
         let h = img.height();
-        let dh = compute_dhash(&img);
+        let dh = if include_dhash {
+            compute_dhash(&img)
+        } else {
+            String::new()
+        };
         let t = img.resize_exact(32, 32, FilterType::Nearest).to_rgba8();
         (w, h, dh, t)
     };
@@ -202,6 +210,8 @@ pub fn merge_analysis_into_metadata(
         "dominantHex".to_string(),
         serde_json::json!(analysis.dominant_hex),
     );
-    map.insert("dhash".to_string(), serde_json::json!(analysis.dhash));
+    if !analysis.dhash.is_empty() {
+        map.insert("dhash".to_string(), serde_json::json!(analysis.dhash));
+    }
     serde_json::Value::Object(map).to_string()
 }

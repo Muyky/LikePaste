@@ -284,6 +284,17 @@ export interface AppSettings {
   noviceMode: boolean;
   onboardingCompleted: boolean;
   ocrEnabled: boolean;
+  autoOcrEnabled?: boolean;
+  imageEditorEnabled?: boolean;
+  qrCodeEnabled?: boolean;
+  pasteStackEnabled?: boolean;
+  scratchpadEnabled?: boolean;
+  newCardEnabled?: boolean;
+  similarImageSearchEnabled?: boolean;
+  smartRulesEnabled?: boolean;
+  pinCardsEnabled?: boolean;
+  statsEnabled?: boolean;
+  wysiwygMarkdownEnabled?: boolean;
   sensitiveProtectEnabled: boolean;
   sensitiveTtlSeconds: number;
   smartRules: SmartRule[];

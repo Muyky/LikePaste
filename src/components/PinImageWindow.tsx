@@ -126,6 +126,7 @@ export const PinImageWindow: React.FC = () => {
   editingNoteRef.current = editingNote;
   const [noteDraft, setNoteDraft] = useState('');
   const [markdownPreviewEnabled, setMarkdownPreviewEnabled] = useState(true);
+  const [wysiwygMarkdownEnabled, setWysiwygMarkdownEnabled] = useState(false);
   const [mdRender, setMdRender] = useState(false);
   const noteSaveTimerRef = useRef<number | null>(null);
   const noteDraftRef = useRef('');
@@ -164,12 +165,14 @@ export const PinImageWindow: React.FC = () => {
       setTheme(s.theme);
       setLanguage(s.language || 'zh-CN');
       setMarkdownPreviewEnabled(s.markdownPreviewEnabled !== false);
+      setWysiwygMarkdownEnabled(s.wysiwygMarkdownEnabled === true);
     });
     let unsub: (() => void) | null = null;
     void subscribeSettingsUpdated((s) => {
       setTheme(s.theme);
       setLanguage(s.language || 'zh-CN');
       setMarkdownPreviewEnabled(s.markdownPreviewEnabled !== false);
+      setWysiwygMarkdownEnabled(s.wysiwygMarkdownEnabled === true);
     }).then((fn) => {
       unsub = fn;
     });
@@ -1704,7 +1707,7 @@ export const PinImageWindow: React.FC = () => {
               item.contentType === 'text' ? 'font-md-editor' : 'font-code-modern'
             }`}
           />
-        ) : mdRender && markdownPreviewEnabled ? (
+        ) : mdRender && markdownPreviewEnabled && wysiwygMarkdownEnabled ? (
           <LazyMarkdownEditor
             key={item.id}
             value={noteDraft}

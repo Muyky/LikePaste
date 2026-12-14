@@ -24,6 +24,7 @@ type I18nKey =
   | 'settings.group.auto'
   | 'settings.group.help'
   | 'settings.tab.general'
+  | 'settings.tab.features'
   | 'settings.tab.overlays'
   | 'settings.tab.layout'
   | 'settings.tab.rules'
@@ -32,6 +33,7 @@ type I18nKey =
   | 'settings.tab.stats'
   | 'settings.tab.guide'
   | 'settings.sub.general'
+  | 'settings.sub.features'
   | 'settings.sub.overlays'
   | 'settings.sub.layout'
   | 'settings.sub.rules'
@@ -113,6 +115,7 @@ const ZH_CN: Record<I18nKey, string> = {
   'settings.group.auto': '自动化与数据',
   'settings.group.help': '帮助',
   'settings.tab.general': '通用与外观',
+  'settings.tab.features': '功能模块',
   'settings.tab.overlays': '悬浮窗与提醒',
   'settings.tab.layout': '窗口与尺寸',
   'settings.tab.rules': '智能规则',
@@ -121,6 +124,7 @@ const ZH_CN: Record<I18nKey, string> = {
   'settings.tab.stats': '数据统计',
   'settings.tab.guide': '使用指南',
   'settings.sub.general': '主题配色、语言、启动交互与格式回放偏好',
+  'settings.sub.features': '按需开关进阶模块，保持日常极简轻量与低内存占用',
   'settings.sub.overlays': '统一配置智能动作、图片快捷浮窗与复制轻提示的位置与时长',
   'settings.sub.layout': '切换 6 种界面形态并微调面板、卡片与预览窗口尺寸',
   'settings.sub.rules': '按来源应用或关键词自动归类看板、净化链接与设置脱敏',
@@ -203,6 +207,7 @@ const EN_US: Record<I18nKey, string> = {
   'settings.group.auto': 'Automation & Data',
   'settings.group.help': 'Help',
   'settings.tab.general': 'General & Look',
+  'settings.tab.features': 'Feature Modules',
   'settings.tab.overlays': 'Overlays & Alerts',
   'settings.tab.layout': 'Layout & Size',
   'settings.tab.rules': 'Smart Rules',
@@ -211,6 +216,7 @@ const EN_US: Record<I18nKey, string> = {
   'settings.tab.stats': 'Statistics',
   'settings.tab.guide': 'User Guide',
   'settings.sub.general': 'Theme, display language, startup behavior, and paste format preferences',
+  'settings.sub.features': 'Enable advanced modules on demand to stay fast and lightweight',
   'settings.sub.overlays': 'Configure positions, durations, and quiet options for all floating overlays',
   'settings.sub.layout': 'Switch between 6 layout modes and tune panel, card, and preview dimensions',
   'settings.sub.rules': 'Auto-route clips to pinboards, strip tracking params, and protect secrets',

@@ -62,7 +62,7 @@ export interface ClipboardCardProps {
   onEditTitle?: () => void;
   onToggleFavorite: () => void;
   onTogglePinboard: (pinboardId: number) => void;
-  onToggleStack: () => void;
+  onToggleStack?: () => void;
   onDragStartCard: (e: React.DragEvent<HTMLDivElement>) => void;
   onDragEndCard: () => void;
   onDragOverCard: (e: React.DragEvent<HTMLDivElement>) => void;
@@ -692,19 +692,21 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
             className="flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100"
             onClick={(e) => e.stopPropagation()}
           >
-            <button
-              type="button"
-              title="加入/移出连续粘贴队列"
-              onClick={onToggleStack}
-              className={[
-                'rounded p-0.5 transition-colors',
-                inStackIndex >= 0
-                  ? 'bg-blue-500/15 text-blue-500'
-                  : 'text-slate-400 hover:bg-slate-900/8 dark:hover:bg-white/10',
-              ].join(' ')}
-            >
-              <Layers className="h-3 w-3" />
-            </button>
+            {onToggleStack && (
+              <button
+                type="button"
+                title="加入/移出连续粘贴队列"
+                onClick={onToggleStack}
+                className={[
+                  'rounded p-0.5 transition-colors',
+                  inStackIndex >= 0
+                    ? 'bg-blue-500/15 text-blue-500'
+                    : 'text-slate-400 hover:bg-slate-900/8 dark:hover:bg-white/10',
+                ].join(' ')}
+              >
+                <Layers className="h-3 w-3" />
+              </button>
+            )}
             <button
               type="button"
               title="收藏到看板"
@@ -1039,19 +1041,21 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
               <EyeOff className="h-3.5 w-3.5" />
             </button>
           )}
-          <button
-            type="button"
-            title="加入/移出连续粘贴队列"
-            onClick={onToggleStack}
-            className={[
-              'rounded-md p-1 transition-colors',
-              inStackIndex >= 0
-                ? 'bg-blue-500/15 text-blue-500'
-                : 'hover:bg-slate-900/8 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400',
-            ].join(' ')}
-          >
-            <Layers className="h-3.5 w-3.5" />
-          </button>
+          {onToggleStack && (
+            <button
+              type="button"
+              title="加入/移出连续粘贴队列"
+              onClick={onToggleStack}
+              className={[
+                'rounded-md p-1 transition-colors',
+                inStackIndex >= 0
+                  ? 'bg-blue-500/15 text-blue-500'
+                  : 'hover:bg-slate-900/8 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400',
+              ].join(' ')}
+            >
+              <Layers className="h-3.5 w-3.5" />
+            </button>
+          )}
 
           <button
             type="button"

@@ -157,6 +157,11 @@ export const QuickLookWindow: React.FC = () => {
   const [language, setLanguage] = useState<'zh-CN' | 'en-US'>('zh-CN');
   const [noviceMode, setNoviceMode] = useState<boolean>(true);
   const [markdownPreviewEnabled, setMarkdownPreviewEnabled] = useState<boolean>(true);
+  const [wysiwygMarkdownEnabled, setWysiwygMarkdownEnabled] = useState<boolean>(false);
+  const [imageEditorEnabled, setImageEditorEnabled] = useState<boolean>(false);
+  const [qrCodeEnabled, setQrCodeEnabled] = useState<boolean>(false);
+  const [ocrEnabled, setOcrEnabled] = useState<boolean>(true);
+  const [pinCardsEnabled, setPinCardsEnabled] = useState<boolean>(true);
   const [headerHovered, setHeaderHovered] = useState<boolean>(false);
   const [mdMode, setMdMode] = useState(false);
   const [mdSourceMode, setMdSourceMode] = useState(false);
@@ -496,6 +501,11 @@ export const QuickLookWindow: React.FC = () => {
       setLanguage(s.language === 'en-US' ? 'en-US' : 'zh-CN');
       setNoviceMode(s.noviceMode !== false);
       setMarkdownPreviewEnabled(s.markdownPreviewEnabled !== false);
+      setWysiwygMarkdownEnabled(s.wysiwygMarkdownEnabled === true);
+      setImageEditorEnabled(s.imageEditorEnabled === true);
+      setQrCodeEnabled(s.qrCodeEnabled === true);
+      setOcrEnabled(s.ocrEnabled !== false);
+      setPinCardsEnabled(s.pinCardsEnabled !== false);
     });
     void getQuickLookItem().then(setItem);
     void getQuickLookMode().then((mode) => {
@@ -572,6 +582,11 @@ export const QuickLookWindow: React.FC = () => {
           setLanguage(e.payload.language === 'en-US' ? 'en-US' : 'zh-CN');
           setNoviceMode(e.payload.noviceMode !== false);
           setMarkdownPreviewEnabled(e.payload.markdownPreviewEnabled !== false);
+          setWysiwygMarkdownEnabled(e.payload.wysiwygMarkdownEnabled === true);
+          setImageEditorEnabled(e.payload.imageEditorEnabled === true);
+          setQrCodeEnabled(e.payload.qrCodeEnabled === true);
+          setOcrEnabled(e.payload.ocrEnabled !== false);
+          setPinCardsEnabled(e.payload.pinCardsEnabled !== false);
         }),
       ]);
 
@@ -892,7 +907,7 @@ export const QuickLookWindow: React.FC = () => {
 
           <div className="mx-0.5 h-3.5 w-px bg-slate-900/10 dark:bg-white/12" />
 
-          {!isImage && item.contentType !== 'files' && (
+          {qrCodeEnabled && !isImage && item.contentType !== 'files' && (
             <button
               type="button"
               title="生成二维码"
@@ -998,23 +1013,25 @@ export const QuickLookWindow: React.FC = () => {
                   : 'MD')}
             </button>
           )}
-          <button
-            type="button"
-            title={
-              isImage
-                ? language === 'en-US'
-                  ? 'Pin floating image'
-                  : '悬浮贴图置顶到屏幕'
-                : language === 'en-US'
-                  ? 'Pin to desktop as sticky card'
-                  : '钉到桌面为持久便签卡片'
-            }
-            onClick={() => void openPinImageWindow(item.id, false)}
-            className="flex items-center gap-1 rounded-lg bg-blue-500/10 px-2 py-1 text-[11px] font-medium text-blue-600 transition-colors hover:bg-blue-500/20 dark:text-blue-400"
-          >
-            <PictureInPicture2 className="h-3.5 w-3.5" />
-            {noviceMode && translate(language, isImage ? 'ql.pinImage' : 'ql.pin')}
-          </button>
+          {pinCardsEnabled && (
+            <button
+              type="button"
+              title={
+                isImage
+                  ? language === 'en-US'
+                    ? 'Pin floating image'
+                    : '悬浮贴图置顶到屏幕'
+                  : language === 'en-US'
+                    ? 'Pin to desktop as sticky card'
+                    : '钉到桌面为持久便签卡片'
+              }
+              onClick={() => void openPinImageWindow(item.id, false)}
+              className="flex items-center gap-1 rounded-lg bg-blue-500/10 px-2 py-1 text-[11px] font-medium text-blue-600 transition-colors hover:bg-blue-500/20 dark:text-blue-400"
+            >
+              <PictureInPicture2 className="h-3.5 w-3.5" />
+              {noviceMode && translate(language, isImage ? 'ql.pinImage' : 'ql.pin')}
+            </button>
+          )}
           {isImage && (
             <>
               <button
@@ -1041,60 +1058,64 @@ export const QuickLookWindow: React.FC = () => {
               >
                 <FolderOpen className="h-3.5 w-3.5" />
               </button>
-              <button
-                type="button"
-                title={imageEditMode ? '返回图片预览' : '在预览窗内标注、打码或套壳编辑'}
-                onClick={() => {
-                  setImageEditMode((v) => {
-                    const next = !v;
-                    if (next) setExtractOpen(false);
-                    void resizeQuickLookForMode(next ? 'edit' : 'preview');
-                    return next;
-                  });
-                }}
-                className={[
-                  'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
-                  imageEditMode
-                    ? 'bg-fuchsia-500 text-white shadow-xs'
-                    : 'bg-fuchsia-500/10 text-fuchsia-600 hover:bg-fuchsia-500/20 dark:text-fuchsia-400',
-                ].join(' ')}
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                {noviceMode &&
-                  (language === 'en-US'
-                    ? imageEditMode
-                      ? 'Done'
-                      : 'Edit'
-                    : imageEditMode
-                      ? '完成'
-                      : '编辑')}
-              </button>
-              <button
-                type="button"
-                disabled={ocrLoading}
-                title={
-                  language === 'en-US'
-                    ? 'Extract text on side panel'
-                    : '在右侧提取文字（还原图片排版 / 智能合并断行）'
-                }
-                onClick={() => void handleTriggerExtractText()}
-                className={[
-                  'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50',
-                  extractOpen
-                    ? 'bg-violet-500 text-white shadow-xs'
-                    : 'bg-violet-500/10 text-violet-600 hover:bg-violet-500/20 dark:text-violet-400',
-                ].join(' ')}
-              >
-                <ScanText className="h-3.5 w-3.5" />
-                {noviceMode &&
-                  (language === 'en-US'
-                    ? ocrLoading
-                      ? 'Extracting...'
-                      : 'Extract'
-                    : ocrLoading
-                      ? '提取中'
-                      : '提字')}
-              </button>
+              {imageEditorEnabled && (
+                <button
+                  type="button"
+                  title={imageEditMode ? '返回图片预览' : '在预览窗内标注、打码或套壳编辑'}
+                  onClick={() => {
+                    setImageEditMode((v) => {
+                      const next = !v;
+                      if (next) setExtractOpen(false);
+                      void resizeQuickLookForMode(next ? 'edit' : 'preview');
+                      return next;
+                    });
+                  }}
+                  className={[
+                    'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
+                    imageEditMode
+                      ? 'bg-fuchsia-500 text-white shadow-xs'
+                      : 'bg-fuchsia-500/10 text-fuchsia-600 hover:bg-fuchsia-500/20 dark:text-fuchsia-400',
+                  ].join(' ')}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  {noviceMode &&
+                    (language === 'en-US'
+                      ? imageEditMode
+                        ? 'Done'
+                        : 'Edit'
+                      : imageEditMode
+                        ? '完成'
+                        : '编辑')}
+                </button>
+              )}
+              {ocrEnabled && (
+                <button
+                  type="button"
+                  disabled={ocrLoading}
+                  title={
+                    language === 'en-US'
+                      ? 'Extract text on side panel'
+                      : '在右侧提取文字（还原图片排版 / 智能合并断行）'
+                  }
+                  onClick={() => void handleTriggerExtractText()}
+                  className={[
+                    'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50',
+                    extractOpen
+                      ? 'bg-violet-500 text-white shadow-xs'
+                      : 'bg-violet-500/10 text-violet-600 hover:bg-violet-500/20 dark:text-violet-400',
+                  ].join(' ')}
+                >
+                  <ScanText className="h-3.5 w-3.5" />
+                  {noviceMode &&
+                    (language === 'en-US'
+                      ? ocrLoading
+                        ? 'Extracting...'
+                        : 'Extract'
+                      : ocrLoading
+                        ? '提取中'
+                        : '提字')}
+                </button>
+              )}
             </>
           )}
           {item.isSensitive && (
@@ -1153,7 +1174,7 @@ export const QuickLookWindow: React.FC = () => {
       </div>
 
       {/* Main Preview / Integrated Image Editor Area */}
-      {isImage && imageEditMode ? (
+      {isImage && imageEditMode && imageEditorEnabled ? (
         <React.Suspense
           fallback={
             <div className="flex flex-1 items-center justify-center text-xs text-slate-400">
@@ -1299,7 +1320,7 @@ export const QuickLookWindow: React.FC = () => {
             onLayoutLoaded={(layout) => setOcrLayout(layout)}
             onCopiedText={(txt) => flashQuickToast(`已复制 ${txt.length} 字`)}
           />
-        ) : mdMode && markdownPreviewEnabled ? (
+        ) : mdMode && markdownPreviewEnabled && wysiwygMarkdownEnabled ? (
           <LazyMarkdownEditor
             key={item.id}
             value={draftText}
@@ -1580,14 +1601,18 @@ export const QuickLookWindow: React.FC = () => {
             const url = (isEditableText ? draftText : item.textContent).trim();
             if (url) void openExternalUrl(url);
           }}
-          onPinToDesktop={() => void openPinImageWindow(item.id, false)}
-          onOpenQr={() => setQrOpen(true)}
-          onExtractText={() => void handleTriggerExtractText()}
-          onOpenImageEdit={() => {
-            setExtractOpen(false);
-            setImageEditMode(true);
-            void resizeQuickLookForMode('edit');
-          }}
+          onPinToDesktop={pinCardsEnabled ? () => void openPinImageWindow(item.id, false) : undefined}
+          onOpenQr={qrCodeEnabled ? () => setQrOpen(true) : undefined}
+          onExtractText={ocrEnabled ? () => void handleTriggerExtractText() : undefined}
+          onOpenImageEdit={
+            imageEditorEnabled
+              ? () => {
+                  setExtractOpen(false);
+                  setImageEditMode(true);
+                  void resizeQuickLookForMode('edit');
+                }
+              : undefined
+          }
           onSaveImage={() => void handleSaveImage()}
           onRevealInExplorer={() => {
             const firstPath =

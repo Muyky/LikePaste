@@ -19,6 +19,7 @@ struct ImageBgJob {
     img_path: String,
     existing_meta: Option<String>,
     need_ocr: bool,
+    include_dhash: bool,
 }
 
 static IMAGE_BG_WORKER_TX: LazyLock<std::sync::mpsc::Sender<ImageBgJob>> = LazyLock::new(|| {
@@ -26,9 +27,10 @@ static IMAGE_BG_WORKER_TX: LazyLock<std::sync::mpsc::Sender<ImageBgJob>> = LazyL
     std::thread::spawn(move || {
         while let Ok(job) = rx.recv() {
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                if let Some(analysis) =
-                    crate::image_meta::analyze_image_file(std::path::Path::new(&job.img_path))
-                {
+                if let Some(analysis) = crate::image_meta::analyze_image_file_with_options(
+                    std::path::Path::new(&job.img_path),
+                    job.include_dhash,
+                ) {
                     let merged = crate::image_meta::merge_analysis_into_metadata(
                         job.existing_meta.as_deref(),
                         &analysis,
@@ -641,6 +643,9 @@ fn apply_smart_rules(
     process_exe: &str,
     settings: &AppSettings,
 ) -> Vec<i64> {
+    if !settings.smart_rules_enabled || settings.smart_rules.is_empty() {
+        return Vec::new();
+    }
     let mut target_pinboards = Vec::new();
     let exe_lower = process_exe.to_lowercase();
     let app_lower = payload.source_app.to_lowercase();
@@ -1001,18 +1006,24 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                     item.pinboard_ids = next_pids;
                 }
             }
-            crate::on_item_copied_for_stack(&app, &item);
-            crate::on_item_copied_for_scratchpad(&app, &item);
+            if settings.paste_stack_enabled {
+                crate::on_item_copied_for_stack(&app, &item);
+            }
+            if settings.scratchpad_enabled {
+                crate::on_item_copied_for_scratchpad(&app, &item);
+            }
             if is_new {
                 crate::emit_item_created(&app, item.clone());
             } else {
                 crate::emit_item_updated(&app, item.clone(), &["recopy"]);
             }
 
-            // Background Image Analysis (dominant colors + aspect ratio + 64-bit dHash) & Windows Offline OCR
+            // Background Image Analysis (dominant colors + aspect ratio + optional 64-bit dHash) & Windows Offline OCR
             if item.content_type == ContentType::Image {
                 // Guard: skip persisting background OCR for sensitive images (they can still be OCR'd in-memory on preview)
-                let need_ocr = settings.ocr_enabled && item.ocr_text.is_none() && !item.is_sensitive;
+                let need_ocr =
+                    settings.ocr_enabled && settings.auto_ocr_enabled && item.ocr_text.is_none() && !item.is_sensitive;
+                let include_dhash = settings.similar_image_search_enabled;
                 let _ = IMAGE_BG_WORKER_TX.send(ImageBgJob {
                     db: db.clone(),
                     app: app.clone(),
@@ -1020,6 +1031,7 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                     img_path: item.text_content.clone(),
                     existing_meta: item.metadata_json.clone(),
                     need_ocr,
+                    include_dhash,
                 });
             }
 
