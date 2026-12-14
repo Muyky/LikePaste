@@ -14,7 +14,7 @@
   <meta property="og:url" content="https://muyky.github.io/LikePaste/" />
   <meta property="og:image" content="https://muyky.github.io/LikePaste/assets/img/icon.png" />
   <link rel="icon" type="image/png" href="assets/img/icon.png" />
-  <link rel="stylesheet" href="assets/css/site.css?v=2.2.3-1" />
+  <link rel="stylesheet" href="assets/css/site.css?v=2.2.3-2" />
 </head>
 <body>
   <!-- Release Ribbon -->
@@ -22,7 +22,7 @@
     <span class="wrap">
       <strong class="rr-tag" data-i="rr-tag">v2.2.3 OUT NOW</strong>
       <a class="rr-link" href="https://github.com/Muyky/LikePaste/blob/main/CHANGELOG.md" target="_blank" rel="noopener">
-        <span class="rr-text" data-i="rr-text">Full i18n gate, multi-image quick overlay, adjacent pinning &amp; Ctrl+Z undo delete</span>
+        <span class="rr-text" data-i="rr-text">QuickLook context menu, lossless image undo, Markdown sync, outside-click auto-hide &amp; LikePaste_portable.exe</span>
         <span class="rr-cta" data-i="rr-cta">See changelog →</span>
       </a>
       <button class="rr-x" type="button" aria-label="Dismiss" title="Dismiss">&times;</button>
@@ -698,12 +698,23 @@
             <div>
               <span class="dl-tag" data-i="dl2-tag">Portable · Single Binary</span>
               <h3 data-i="dl2-t">Portable Executable</h3>
-              <p data-i="dl2-p">Lightweight single binary with zero install—100% local storage, run LikePaste_portable.exe directly anywhere.</p>
+              <p data-i="dl2-p">Portable binary with zero install—uses Windows built-in WebView2 and shares %APPDATA%\com.likepaste.app.</p>
               <div class="dl-file">LikePaste_portable.exe</div>
             </div>
             <div>
               <a class="button" href="https://github.com/Muyky/LikePaste/releases/latest" target="_blank" rel="noopener" data-i="dl2-btn">Open GitHub Releases</a>
             </div>
+          </div>
+        </div>
+        <div class="dl-card" style="margin-top:18px;">
+          <div>
+            <h3 data-i="rel-h" style="margin-bottom:10px;">What’s New in v2.2.3</h3>
+            <ul style="margin:0;padding-left:18px;display:grid;gap:6px;font-size:13.5px;line-height:1.55;color:var(--muted);">
+              <li data-i="rel-1">QuickLook format-aware right-click menu, Markdown WYSIWYG ↔ plain-text sync, and edge-safe QR/modal layout.</li>
+              <li data-i="rel-2">Lossless trash/ image undo (even for 30 MB / 4K screenshots), backup overwrite confirmation + settings.json sync, and stricter sensitive-token boundary checks.</li>
+              <li data-i="rel-3">Smarter unpinned outside-click auto-hide, generation-guarded DWM anti-flash cloaking, and second-instance auto-wake.</li>
+              <li data-i="rel-4">Customizable multi-image quick-access limit (1–8), narrow-layout multi-select bar, and unified LikePaste_portable.exe.</li>
+            </ul>
           </div>
         </div>
       </div>
@@ -730,6 +741,22 @@
           <details class="faq-item">
             <summary data-i="q4">Which Windows versions are supported?</summary>
             <p data-i="a4">Windows 10 (1903+) and Windows 11 (64-bit). Offline OCR uses built-in Windows.Media.Ocr with zero extra downloads.</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i="q5">Windows SmartScreen shows "Windows protected your PC" — is it safe?</summary>
+            <p data-i="a5">Yes. Click "More info" → "Run anyway". Open-source community builds are currently unsigned; you can also inspect the source or build locally from GitHub.</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i="q6">What if the app won’t open after a crash or update? How do I recover without losing data?</summary>
+            <p data-i="a6">First check the system tray (^) or press Alt+V (in v2.2.3+, relaunching wakes the existing panel). If a stuck process remains, end likepaste.exe in Task Manager and delete only %LOCALAPPDATA%\com.likepaste.app\EBWebView (WebView2 cache, zero history loss). To reset only UI settings, rename %APPDATA%\com.likepaste.app\settings.json to settings.json.bak.</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i="q7">Why doesn’t auto-paste work inside Administrator windows?</summary>
+            <p data-i="a7">Windows UIPI blocks non-elevated apps from sending Ctrl+V to elevated windows. LikePaste still copies the item to your clipboard—just press Ctrl+V manually, or run LikePaste as Administrator.</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i="q8">What if Alt+V conflicts with another app, or I need to check error logs?</summary>
+            <p data-i="a8">Right-click the tray icon → Open Settings → Shortcuts to bind another hotkey. For diagnostics, check %APPDATA%\com.likepaste.app\logs\likepaste.log.</p>
           </details>
         </div>
       </div>
@@ -759,6 +786,6 @@
     </div>
   </footer>
 
-  <script src="assets/js/site.js?v=2.2.3-1"></script>
+  <script src="assets/js/site.js?v=2.2.3-2"></script>
 </body>
 </html>
