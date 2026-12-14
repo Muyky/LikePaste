@@ -39,6 +39,8 @@ interface QuickAccessCardProps {
   compact: boolean;
   cardScale: number;
   busy?: boolean;
+  pinCardsEnabled: boolean;
+  imageEditorEnabled: boolean;
   stackPaused: boolean;
   syncResetNonce: number;
   blurResetNonce: number;
@@ -57,6 +59,8 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
   compact,
   cardScale,
   busy = false,
+  pinCardsEnabled,
+  imageEditorEnabled,
   stackPaused,
   syncResetNonce,
   blurResetNonce,
@@ -281,38 +285,42 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
           <button
             type="button"
             onClick={() => onPreview(card)}
-            title="预览与编辑 (Space)"
+            title={imageEditorEnabled ? '预览与编辑 (Space)' : '预览图片 (Space)'}
             aria-label="预览"
             className="flex h-7 w-7 items-center justify-center rounded-full text-white/85 transition-all hover:scale-105 hover:bg-white/16 hover:text-white"
           >
             <Eye className="h-3.5 w-3.5" />
           </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              const r = cardRef.current?.getBoundingClientRect();
-              onPin(card, r ? { left: r.left, top: r.top } : undefined);
-            }}
-            title="悬浮贴图置顶到屏幕"
-            aria-label="悬浮贴图"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-sky-400 transition-all hover:scale-105 hover:bg-sky-500/20 hover:text-sky-300 disabled:pointer-events-none disabled:opacity-45"
-          >
-            <PictureInPicture2 className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              const r = cardRef.current?.getBoundingClientRect();
-              onCapsule(card, r ? { left: r.left, top: r.top } : undefined);
-            }}
-            title="直接转化为悬浮胶囊"
-            aria-label="悬浮胶囊"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-violet-400 transition-all hover:scale-105 hover:bg-violet-500/20 hover:text-violet-300 disabled:pointer-events-none disabled:opacity-45"
-          >
-            <Minimize2 className="h-3.5 w-3.5" />
-          </button>
+          {pinCardsEnabled && (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  const r = cardRef.current?.getBoundingClientRect();
+                  onPin(card, r ? { left: r.left, top: r.top } : undefined);
+                }}
+                title="悬浮贴图置顶到屏幕"
+                aria-label="悬浮贴图"
+                className="flex h-7 w-7 items-center justify-center rounded-full text-sky-400 transition-all hover:scale-105 hover:bg-sky-500/20 hover:text-sky-300 disabled:pointer-events-none disabled:opacity-45"
+              >
+                <PictureInPicture2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  const r = cardRef.current?.getBoundingClientRect();
+                  onCapsule(card, r ? { left: r.left, top: r.top } : undefined);
+                }}
+                title="直接转化为悬浮胶囊"
+                aria-label="悬浮胶囊"
+                className="flex h-7 w-7 items-center justify-center rounded-full text-violet-400 transition-all hover:scale-105 hover:bg-violet-500/20 hover:text-violet-300 disabled:pointer-events-none disabled:opacity-45"
+              >
+                <Minimize2 className="h-3.5 w-3.5" />
+              </button>
+            </>
+          )}
           <span className="mx-0.5 h-3.5 w-px bg-white/16" />
           <button
             type="button"
@@ -351,6 +359,8 @@ export const ImageQuickAccessWindow: React.FC<{ embedded?: boolean }> = ({
   const [blurResetNonce, setBlurResetNonce] = useState(0);
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const [language, setLanguage] = useState<'zh-CN' | 'en-US'>('zh-CN');
+  const [pinCardsEnabled, setPinCardsEnabled] = useState(true);
+  const [imageEditorEnabled, setImageEditorEnabled] = useState(false);
   const [pinningUids, setPinningUids] = useState<Set<string>>(() => new Set());
   const [pinningAll, setPinningAll] = useState(false);
   const pinningUidsRef = useRef<Set<string>>(new Set());
@@ -437,6 +447,8 @@ export const ImageQuickAccessWindow: React.FC<{ embedded?: boolean }> = ({
             setTheme(s.theme);
             setLanguage(s.language === 'en-US' ? 'en-US' : 'zh-CN');
             setSyncTimer(s.imageQuickAccessSyncTimer === true);
+            setPinCardsEnabled(s.pinCardsEnabled !== false);
+            setImageEditorEnabled(s.imageEditorEnabled === true);
             const cap = Math.max(1, Math.min(8, s.imageQuickAccessMaxCards ?? 3));
             maxCardsRef.current = cap;
             setMaxCards(cap);
@@ -469,6 +481,8 @@ export const ImageQuickAccessWindow: React.FC<{ embedded?: boolean }> = ({
           setTheme(settingsRes.theme);
           setLanguage(settingsRes.language === 'en-US' ? 'en-US' : 'zh-CN');
           setSyncTimer(settingsRes.imageQuickAccessSyncTimer === true);
+          setPinCardsEnabled(settingsRes.pinCardsEnabled !== false);
+          setImageEditorEnabled(settingsRes.imageEditorEnabled === true);
           const cap = Math.max(1, Math.min(8, settingsRes.imageQuickAccessMaxCards ?? 3));
           maxCardsRef.current = cap;
           setMaxCards(cap);
@@ -678,7 +692,7 @@ export const ImageQuickAccessWindow: React.FC<{ embedded?: boolean }> = ({
             ) : (
               <span className="text-white/80 tabular-nums">{`${activeCards.length}/${maxCards} 张图片`}</span>
             )}
-            {activeCards.length >= 2 && (
+            {pinCardsEnabled && activeCards.length >= 2 && (
               <button
                 type="button"
                 disabled={pinningAll || pinningUids.size > 0}
@@ -705,6 +719,8 @@ export const ImageQuickAccessWindow: React.FC<{ embedded?: boolean }> = ({
             compact={compactMode}
             cardScale={stackScale}
             busy={pinningAll || pinningUids.has(card.uid)}
+            pinCardsEnabled={pinCardsEnabled}
+            imageEditorEnabled={imageEditorEnabled}
             stackPaused={syncTimer ? stackHovered : false}
             syncResetNonce={syncResetNonce}
             blurResetNonce={blurResetNonce}

@@ -127,6 +127,8 @@ export const PinImageWindow: React.FC = () => {
   const [noteDraft, setNoteDraft] = useState('');
   const [markdownPreviewEnabled, setMarkdownPreviewEnabled] = useState(true);
   const [wysiwygMarkdownEnabled, setWysiwygMarkdownEnabled] = useState(false);
+  const [imageEditorEnabled, setImageEditorEnabled] = useState(false);
+  const [ocrEnabled, setOcrEnabled] = useState(true);
   const [mdRender, setMdRender] = useState(false);
   const noteSaveTimerRef = useRef<number | null>(null);
   const noteDraftRef = useRef('');
@@ -166,6 +168,8 @@ export const PinImageWindow: React.FC = () => {
       setLanguage(s.language || 'zh-CN');
       setMarkdownPreviewEnabled(s.markdownPreviewEnabled !== false);
       setWysiwygMarkdownEnabled(s.wysiwygMarkdownEnabled === true);
+      setImageEditorEnabled(s.imageEditorEnabled === true);
+      setOcrEnabled(s.ocrEnabled !== false);
     });
     let unsub: (() => void) | null = null;
     void subscribeSettingsUpdated((s) => {
@@ -173,6 +177,8 @@ export const PinImageWindow: React.FC = () => {
       setLanguage(s.language || 'zh-CN');
       setMarkdownPreviewEnabled(s.markdownPreviewEnabled !== false);
       setWysiwygMarkdownEnabled(s.wysiwygMarkdownEnabled === true);
+      setImageEditorEnabled(s.imageEditorEnabled === true);
+      setOcrEnabled(s.ocrEnabled !== false);
     }).then((fn) => {
       unsub = fn;
     });
@@ -925,8 +931,11 @@ export const PinImageWindow: React.FC = () => {
         startCapsuleRename();
         break;
       case 'edit':
-        if (isImage) void openImageStudio(item.id);
-        else void undockToForm('card').then(() => setEditingNote(true));
+        if (isImage) {
+          if (imageEditorEnabled) void openImageStudio(item.id);
+        } else {
+          void undockToForm('card').then(() => setEditingNote(true));
+        }
         break;
       case 'copy':
         if (isImage) {
@@ -1351,29 +1360,31 @@ export const PinImageWindow: React.FC = () => {
         <div
           onMouseDown={(e) => startDrag(e, true)}
           className={[
-            'absolute top-2 left-1/2 z-30 flex -translate-x-1/2 cursor-move items-center gap-0.5 rounded-full border border-white/15 bg-zinc-900/85 px-1.5 py-1 text-white shadow-xl backdrop-blur-xl transition-all duration-150',
+            'absolute top-2 left-1/2 z-30 flex max-w-[calc(100%-10px)] -translate-x-1/2 cursor-move flex-wrap items-center justify-center gap-0.5 rounded-2xl border border-white/15 bg-zinc-900/88 px-1 py-0.5 text-white shadow-xl backdrop-blur-xl transition-all duration-150',
             hovered || liveTextEnabled
               ? 'translate-y-0 opacity-100'
               : 'pointer-events-none -translate-y-1.5 opacity-0',
           ].join(' ')}
         >
-          <button
-            type="button"
-            title={t('pin.liveText')}
-            onClick={toggleLiveText}
-            className={[
-              'rounded-full p-1.5 transition-colors',
-              liveTextEnabled ? 'bg-blue-500 text-white' : 'text-white/80 hover:bg-white/15 hover:text-white',
-            ].join(' ')}
-          >
-            <ScanText className="h-3.5 w-3.5" />
-          </button>
+          {ocrEnabled && (
+            <button
+              type="button"
+              title={t('pin.liveText')}
+              onClick={toggleLiveText}
+              className={[
+                'rounded-full p-1 transition-colors',
+                liveTextEnabled ? 'bg-blue-500 text-white' : 'text-white/80 hover:bg-white/15 hover:text-white',
+              ].join(' ')}
+            >
+              <ScanText className="h-3.5 w-3.5" />
+            </button>
+          )}
           <button
             type="button"
             title={alwaysOnTop ? t('pin.topmost') : t('pin.normalLayer')}
             onClick={toggleAlwaysOnTop}
             className={[
-              'rounded-full p-1.5 transition-colors',
+              'rounded-full p-1 transition-colors',
               alwaysOnTop ? 'text-sky-400 hover:bg-white/15' : 'text-white/55 hover:bg-white/15',
             ].join(' ')}
           >
@@ -1386,23 +1397,25 @@ export const PinImageWindow: React.FC = () => {
               await pasteItem(item, false, false);
               flashHint('已复制');
             }}
-            className="rounded-full p-1.5 text-white/80 hover:bg-white/15 hover:text-white"
+            className="rounded-full p-1 text-white/80 hover:bg-white/15 hover:text-white"
           >
             <Copy className="h-3.5 w-3.5" />
           </button>
-          <button
-            type="button"
-            title={t('pin.edit')}
-            onClick={() => void openImageStudio(item.id)}
-            className="rounded-full p-1.5 text-white/80 hover:bg-white/15 hover:text-white"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-          </button>
+          {imageEditorEnabled && (
+            <button
+              type="button"
+              title={t('pin.edit')}
+              onClick={() => void openImageStudio(item.id)}
+              className="rounded-full p-1 text-white/80 hover:bg-white/15 hover:text-white"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+          )}
           <button
             type="button"
             title={t('pin.toCapsule')}
             onClick={() => void toggleCollapse()}
-            className="rounded-full p-1.5 text-white/80 hover:bg-white/15 hover:text-white"
+            className="rounded-full p-1 text-white/80 hover:bg-white/15 hover:text-white"
           >
             <Minimize2 className="h-3.5 w-3.5" />
           </button>
@@ -1411,7 +1424,7 @@ export const PinImageWindow: React.FC = () => {
               type="button"
               title="贴边隐藏（一键就近贴靠左/右边缘）"
               onClick={() => void dockToScreenEdge('auto')}
-              className="rounded-full p-1.5 text-white/80 hover:bg-white/15 hover:text-white"
+              className="rounded-full p-1 text-white/80 hover:bg-white/15 hover:text-white"
             >
               <PanelRightClose className="h-3.5 w-3.5" />
             </button>
@@ -1421,7 +1434,7 @@ export const PinImageWindow: React.FC = () => {
             type="button"
             title={t('pin.close')}
             onClick={closeWindow}
-            className="rounded-full p-1.5 text-white/80 hover:bg-red-500/85 hover:text-white"
+            className="rounded-full p-1 text-white/80 hover:bg-red-500/85 hover:text-white"
           >
             <X className="h-3.5 w-3.5" />
           </button>

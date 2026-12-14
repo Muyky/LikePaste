@@ -141,7 +141,9 @@ import {
 import { LayoutSwitcherMenu } from './components/LayoutSwitcherMenu';
 import { latexToWordMathML } from './lib/markdownMath';
 import { PasteStackPopover } from './components/PasteStackPopover';
-import { QrCodeModal } from './components/QrCodeModal';
+const LazyQrCodeModal = React.lazy(() =>
+  import('./components/QrCodeModal').then((m) => ({ default: m.QrCodeModal }))
+);
 import { QuickLookModal } from './components/QuickLookModal';
 import { SettingsModal } from './components/SettingsModal';
 import { ShortcutCheatsheetModal } from './components/ShortcutCheatsheetModal';
@@ -3348,7 +3350,7 @@ export function App() {
           </span>
         );
 
-        const stackBtn = (
+        const stackBtn = features.pasteStack ? (
           <button
             type="button"
             onClick={() => void handleBatchPushStack()}
@@ -3357,7 +3359,7 @@ export function App() {
             <Layers className="h-3.5 w-3.5 shrink-0" />
             加入队列
           </button>
-        );
+        ) : null;
 
         const mergeControl = (
           <div className="relative flex shrink-0 items-center">
@@ -3449,7 +3451,7 @@ export function App() {
           </div>
         );
 
-        const scratchpadBtn = (
+        const scratchpadBtn = features.scratchpad ? (
           <button
             type="button"
             onClick={async () => {
@@ -3466,7 +3468,7 @@ export function App() {
             <NotebookPen className="h-3.5 w-3.5 shrink-0" />
             摘录笔记
           </button>
-        );
+        ) : null;
 
         const pinboardControl = pinboards.length > 0 && (
           <div className="relative shrink-0">
@@ -3938,7 +3940,11 @@ export function App() {
       />
 
       {/* QR Code Modal */}
-      <QrCodeModal text={qrText} onClose={() => setQrText(null)} />
+      {features.qrCode && qrText && (
+        <React.Suspense fallback={null}>
+          <LazyQrCodeModal text={qrText} onClose={() => setQrText(null)} />
+        </React.Suspense>
+      )}
 
       {/* Settings Modal */}
       <SettingsModal

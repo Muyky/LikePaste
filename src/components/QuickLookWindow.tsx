@@ -963,7 +963,7 @@ export const QuickLookWindow: React.FC = () => {
               )}
             </>
           )}
-          {markdownPreviewEnabled && (item.contentType === 'text' || item.contentType === 'code') && (
+          {markdownPreviewEnabled && wysiwygMarkdownEnabled && (item.contentType === 'text' || item.contentType === 'code') && (
             <button
               type="button"
               title={
@@ -1548,7 +1548,7 @@ export const QuickLookWindow: React.FC = () => {
           textEditMode={textEditMode}
           mdMode={mdMode}
           mdSourceMode={mdSourceMode}
-          markdownPreviewEnabled={markdownPreviewEnabled}
+          markdownPreviewEnabled={markdownPreviewEnabled && wysiwygMarkdownEnabled}
           revealSensitive={revealSensitive}
           extractOpen={extractOpen}
           onClose={() => setContextMenu(null)}

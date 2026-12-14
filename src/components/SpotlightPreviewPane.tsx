@@ -292,7 +292,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
           >
             <Star className={`h-3.5 w-3.5 ${item.isFavorite ? 'fill-current' : ''}`} />
           </button>
-          {markdownPreviewEnabled && (item.contentType === 'text' || item.contentType === 'code') && (
+          {markdownPreviewEnabled && wysiwygMarkdownEnabled && (item.contentType === 'text' || item.contentType === 'code') && (
             <button
               type="button"
               title={

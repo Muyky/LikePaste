@@ -274,6 +274,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
   const [peekSensitive, setPeekSensitive] = useState(false);
   const imgDragStartRef = useRef<{ x: number; y: number } | null>(null);
   const imgDraggedRef = useRef(false);
+  const draggingFromImageRef = useRef(false);
 
   const { color: typeColor, Icon } = TYPE_META[item.contentType];
   const accentColor = colorMode === 'type' ? typeColor : item.sourceColor;
@@ -285,28 +286,38 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
   const summaryText = buildCardSummaryText(item, en);
   const remainSec = computeRemainSeconds(item.expiresAt);
 
+  const beginImageFileDrag = (e: React.PointerEvent) => {
+    if (e.button !== 0 || e.ctrlKey) return;
+    e.stopPropagation();
+    draggingFromImageRef.current = true;
+    imgDragStartRef.current = { x: e.clientX, y: e.clientY };
+    imgDraggedRef.current = false;
+    const resetPointer = () => {
+      draggingFromImageRef.current = false;
+      imgDragStartRef.current = null;
+    };
+    window.addEventListener('pointerup', resetPointer, { once: true });
+  };
+
   const nativeImgDragHandlers = {
-    onPointerDown: (e: React.PointerEvent) => {
-      if (e.button !== 0 || !e.altKey) return;
-      e.stopPropagation();
-      imgDragStartRef.current = { x: e.clientX, y: e.clientY };
-      imgDraggedRef.current = false;
-    },
+    onPointerDown: beginImageFileDrag,
     onPointerMove: (e: React.PointerEvent) => {
       if (!imgDragStartRef.current || imgDraggedRef.current) return;
       if (
         Math.hypot(
           e.clientX - imgDragStartRef.current.x,
           e.clientY - imgDragStartRef.current.y
-        ) > 6
+        ) > 5
       ) {
         imgDraggedRef.current = true;
         imgDragStartRef.current = null;
+        draggingFromImageRef.current = false;
         void startNativeFileDrag(item.textContent);
       }
     },
     onPointerUp: () => {
       imgDragStartRef.current = null;
+      draggingFromImageRef.current = false;
     },
     onPointerCancel: () => {
       imgDragStartRef.current = null;
@@ -320,12 +331,30 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
     onDragStart: (e: React.DragEvent<HTMLDivElement>) => {
       if (e.ctrlKey && onCtrlPinDragStart) {
         e.preventDefault();
+        draggingFromImageRef.current = false;
+        imgDragStartRef.current = null;
         onCtrlPinDragStart(item);
+        return;
+      }
+      if (isImage && (draggingFromImageRef.current || imgDraggedRef.current)) {
+        e.preventDefault();
+        const shouldStart = !imgDraggedRef.current;
+        draggingFromImageRef.current = false;
+        imgDragStartRef.current = null;
+        imgDraggedRef.current = true;
+        if (shouldStart) {
+          void startNativeFileDrag(item.textContent);
+        }
         return;
       }
       onDragStartCard(e);
     },
-    onDragEnd: onDragEndCard,
+    onDragEnd: () => {
+      draggingFromImageRef.current = false;
+      imgDragStartRef.current = null;
+      imgDraggedRef.current = false;
+      onDragEndCard();
+    },
     onDragOver: onDragOverCard,
     onDragLeave: (e: React.DragEvent<HTMLDivElement>) => {
       if (!e.currentTarget.contains(e.relatedTarget as Node)) {
@@ -378,7 +407,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
           />
         ) : isImage ? (
           <div
-            title="Alt+拖出图片可直接粘贴/发送到外部软件"
+            title="直接拖出图片文件到微信、桌面或 Word"
             {...nativeImgDragHandlers}
             style={{ width: `${badgeSize}px`, height: `${badgeSize}px` }}
             className="shrink-0 cursor-grab overflow-hidden rounded-lg border border-slate-900/10 bg-slate-900/5 active:cursor-grabbing dark:border-white/10"
@@ -591,7 +620,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
           ) : isImage ? (
             <div className="flex flex-1 items-center gap-2.5 overflow-hidden">
               <div
-                title="Alt+拖出图片可直接粘贴/发送到外部软件"
+                title="直接拖出图片文件到微信、桌面或 Word"
                 {...nativeImgDragHandlers}
                 style={{ width: `${thumbW}px`, height: `${thumbH}px` }}
                 className="shrink-0 cursor-grab overflow-hidden rounded-lg bg-slate-900/5 active:cursor-grabbing dark:bg-black/35"
@@ -869,7 +898,11 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
         </div>
       ) : isImage ? (
         <div
-          title="拖动卡片可交换位置/归类看板 · Ctrl+拖出生成桌面贴图 · Alt+拖或拖右下角抓手导出文件"
+          title={
+            onCtrlPinDragStart
+              ? '直接拖出图片文件到微信、桌面或 Word · 拖动标题栏可排序/归类 · Ctrl+拖出贴图'
+              : '直接拖出图片文件到微信、桌面或 Word · 拖动标题栏可排序/归类'
+          }
           {...nativeImgDragHandlers}
           className="relative flex flex-1 items-center justify-center overflow-hidden bg-slate-900/[0.04] dark:bg-black/35"
         >
@@ -884,14 +917,9 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
           {/* Dedicated handle for native file drag out to WeChat/Desktop/Word without colliding with card reorder */}
           <div
             draggable={false}
-            title="按住拖出图片文件到微信、桌面或 Word（普通拖动卡片用于交换位置）"
+            title="拖出图片文件到微信、桌面或 Word"
             onMouseDown={(e) => e.stopPropagation()}
-            onPointerDown={(e) => {
-              if (e.button !== 0) return;
-              e.stopPropagation();
-              imgDragStartRef.current = { x: e.clientX, y: e.clientY };
-              imgDraggedRef.current = false;
-            }}
+            onPointerDown={beginImageFileDrag}
             className="absolute right-1.5 bottom-1.5 z-20 flex h-6 w-6 cursor-grab items-center justify-center rounded-lg border border-white/25 bg-black/62 text-white/90 opacity-0 shadow-md backdrop-blur-md transition-opacity group-hover:opacity-100 hover:bg-blue-500 active:cursor-grabbing"
           >
             <ExternalLink className="h-3 w-3" />

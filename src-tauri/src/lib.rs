@@ -1310,6 +1310,14 @@ fn apply_shelf_geometry(app: &AppHandle, settings: &AppSettings) {
 static SHELF_WATCHER_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static SHELF_CLOAK_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static LAST_SHELF_SHOW_MS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+static NATIVE_FILE_DRAG_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+struct NativeFileDragGuard;
+impl Drop for NativeFileDragGuard {
+    fn drop(&mut self) {
+        NATIVE_FILE_DRAG_ACTIVE.store(false, Ordering::SeqCst);
+    }
+}
 
 #[cfg(target_os = "windows")]
 fn cloak_main_with_fallback(hwnd_raw: isize, fallback_ms: u64) {
@@ -1372,7 +1380,8 @@ fn start_shelf_outside_click_watcher(app: &AppHandle) {
                 .dragging_item
                 .lock()
                 .map(|g| g.is_some())
-                .unwrap_or(false);
+                .unwrap_or(false)
+                || NATIVE_FILE_DRAG_ACTIVE.load(Ordering::SeqCst);
             if !is_dragging {
                 let fg_own = platform::is_foreground_own_process();
                 if fg_own {
@@ -3304,6 +3313,8 @@ async fn start_native_file_drag(app: AppHandle, file_path: String) -> Result<(),
     // Run Shell OLE drag-and-drop on main UI thread so Windows mouse capture cooperates cleanly
     let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
     let path_buf = PathBuf::from(file_path);
+    NATIVE_FILE_DRAG_ACTIVE.store(true, Ordering::SeqCst);
+    let _drag_guard = NativeFileDragGuard;
     app.run_on_main_thread(move || {
         let res = platform::start_native_file_drag(&path_buf);
         let _ = tx.send(res);
@@ -4422,7 +4433,8 @@ async fn show_pin_context_menu(
     md_render: bool,
     opacity: f64,
 ) -> Result<(), String> {
-    let is_en = state.db.get_settings().language.starts_with("en");
+    let pin_settings = state.db.get_settings();
+    let is_en = pin_settings.language.starts_with("en");
     let mk = |id: &str, label: &str, icon: &str, checked: Option<bool>, danger: bool, sep: bool| {
         PopupMenuItemSpec {
             id: id.to_string(),
@@ -4478,24 +4490,27 @@ async fn show_pin_context_menu(
 
     let mut next_sep = !items.is_empty();
     if is_image {
-        items.push(mk(
-            "live_text",
-            if is_en { "Live Text Selection" } else { "图片选字模式" },
-            "scan-text",
-            Some(live_text),
-            false,
-            next_sep,
-        ));
-        next_sep = false;
+        if pin_settings.ocr_enabled {
+            items.push(mk(
+                "live_text",
+                if is_en { "Live Text Selection" } else { "图片选字模式" },
+                "scan-text",
+                Some(live_text),
+                false,
+                next_sep,
+            ));
+            next_sep = false;
+        }
         items.push(mk(
             "native_size",
             if is_en { "Reset 1:1 Size (0)" } else { "恢复 1:1 原始像素 (0)" },
             "maximize-2",
             None,
             false,
-            false,
+            next_sep,
         ));
-    } else if is_editable_md {
+        next_sep = false;
+    } else if is_editable_md && pin_settings.wysiwyg_markdown_enabled {
         items.push(mk(
             "md_render",
             if is_en { "Markdown WYSIWYG" } else { "Markdown 所见即所得" },
@@ -4515,14 +4530,16 @@ async fn show_pin_context_menu(
         false,
         next_sep,
     ));
-    items.push(mk(
-        "edit",
-        if is_en { "Edit" } else { "编辑" },
-        "pencil",
-        None,
-        false,
-        next_sep,
-    ));
+    if !is_image || pin_settings.image_editor_enabled {
+        items.push(mk(
+            "edit",
+            if is_en { "Edit" } else { "编辑" },
+            "pencil",
+            None,
+            false,
+            false,
+        ));
+    }
     items.push(mk(
         "copy",
         if is_en { "Copy" } else { "复制" },

@@ -2,6 +2,17 @@
 
 All notable changes to **LikePaste** will be documented in this file.
 
+## [2.3.1] - 2026-12-14
+
+### Added & Improved
+- **Unified Overlay Window**: Consolidated Toast, Image Quick-Access, Smart Action, and Custom Popup Menu into a single reusable `overlay` window (`OverlayCoordinator`) with priority/generation control and a Settings fallback toggle (`unifiedOverlayEnabled`).
+- **Modular Feature Toggles & Lightweight Defaults**: Added optional feature switches with lightweight new-install defaults (preserving existing user preferences on upgrade), rebuilt the Settings Modules tab with Minimal/Full presets, and hid disabled module icons/buttons across main cards, QuickLook, Spotlight, Pinned Cards, and Image Quick-Access.
+- **Layout-Aware Card Sizing**: Added `drawerCardHeight` and `listRowHeight` alongside `cardWidth`; `Ctrl+Wheel` now adjusts the primary card dimension for each layout while `Ctrl+Shift+Wheel` adjusts panel/column width, and the card-size lock scopes strictly to card dimensions.
+
+### Fixed
+- **Direct Native Image File Drag**: Dragging an image thumbnail/preview out of the main panel now initiates a native Windows `CF_HDROP` file drag without requiring `Alt` (and without falling back to `xxx × xxx · PNG` text), while guarding the outside-click auto-hide watcher during active native file drags.
+- **Narrow Pinned-Card Toolbar & Multi-Image QA**: Wrapped the top hover toolbar on narrow pinned image cards so buttons no longer clip, fixed the single-image phantom scrollbar in Image Quick-Access, and prevented dismissed multi-image quick-access overlays from reappearing when returning to the desktop.
+
 ## [2.3.0] - 2026-12-14
 
 ### Added & Improved
