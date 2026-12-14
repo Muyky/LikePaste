@@ -4,6 +4,7 @@ import {
   deleteItem,
   getSettings,
   hideImageQuickAccess,
+  notifyWindowReady,
   openPinImageWindow,
   openQuickLookById,
   resizeImageQuickAccessStack,
@@ -12,6 +13,7 @@ import {
   startNativeFileDrag,
   subscribeImageQuickAccessShow,
   subscribeSettingsUpdated,
+  takePendingImageQa,
 } from '../lib/api';
 import type { ImageQuickAccessPayload, ThemeMode } from '../types';
 import { useTheme } from '../hooks/useTheme';
@@ -223,7 +225,7 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
         className="relative flex h-full w-full cursor-grab items-center justify-center overflow-hidden active:cursor-grabbing"
       >
         <img
-          src={resolveImageSrc(card.imagePath)}
+          src={resolveImageSrc(card.imagePath, 640)}
           alt="剪贴板图片"
           draggable={false}
           className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.02]"
@@ -405,7 +407,7 @@ export const ImageQuickAccessWindow: React.FC = () => {
 
   useEffect(() => {
     let unlisten: (() => void) | null = null;
-    subscribeImageQuickAccessShow((next) => {
+    const pushQaCard = (next: ImageQuickAccessPayload) => {
       const uid = `${next.itemId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       setCards((prev) => {
         // Deduplicate same itemId and drop vacated slots when new images arrive
@@ -414,8 +416,17 @@ export const ImageQuickAccessWindow: React.FC = () => {
         return nextList.slice(-maxCardsRef.current);
       });
       setSyncResetNonce((n) => n + 1);
-    }).then((fn) => {
+    };
+
+    void subscribeImageQuickAccessShow(pushQaCard).then((fn) => {
       unlisten = fn;
+    });
+
+    void takePendingImageQa().then((pendingList) => {
+      for (const next of pendingList) {
+        pushQaCard(next);
+      }
+      void notifyWindowReady('image_quick_access');
     });
     return () => {
       unlisten?.();

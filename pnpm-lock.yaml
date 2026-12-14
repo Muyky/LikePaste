@@ -11,9 +11,6 @@ importers:
       '@tauri-apps/api':
         specifier: ^2.5.0
         version: 2.13.0
-      '@tauri-apps/plugin-global-shortcut':
-        specifier: ^2.2.0
-        version: 2.4.1
       '@tiptap/extension-link':
         specifier: 2.11.5
         version: 2.11.5(@tiptap/core@2.27.3(@tiptap/pm@2.11.5))(@tiptap/pm@2.11.5)
@@ -668,9 +665,6 @@ packages:
     resolution: {integrity: sha512-NhPUU24BnPfofhfPlPCJFPHVG9sVq7B4V9zGCRXFEhXFeNnLtjwnHSDoiR3IXoJUumsKd/q6sNLsMr/rr88GBQ==}
     engines: {node: '>= 10'}
     hasBin: true
-
-  '@tauri-apps/plugin-global-shortcut@2.4.1':
-    resolution: {integrity: sha512-NVCoQ0ShDFncsj9f8iAzhRBTnsJj5sf60vOjcV6emeQHzmEFd6+RXH+fUHHuJAbEYP4mdT2vGlvVOG7tMr/e8g==}
 
   '@tiptap/core@2.27.3':
     resolution: {integrity: sha512-a5LfRbLpfaGI3hbL/LPHUYHI0I+FQHdSHsy8L4YnVIuu3hXcm3QZgkWbpEGf8hCz8krk6zEiu0+iFOjTySU2FA==}
@@ -1836,10 +1830,6 @@ snapshots:
       '@tauri-apps/cli-win32-arm64-msvc': 2.13.0
       '@tauri-apps/cli-win32-ia32-msvc': 2.13.0
       '@tauri-apps/cli-win32-x64-msvc': 2.13.0
-
-  '@tauri-apps/plugin-global-shortcut@2.4.1':
-    dependencies:
-      '@tauri-apps/api': 2.13.0
 
   '@tiptap/core@2.27.3(@tiptap/pm@2.11.5)':
     dependencies:

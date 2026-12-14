@@ -25,6 +25,7 @@ import {
   getPendingPopupMenu,
   getSettings,
   hidePopupMenu,
+  notifyWindowReady,
   subscribeSettingsUpdated,
   type PopupMenuPayload,
 } from '../lib/api';
@@ -98,6 +99,7 @@ export const PopupMenuWindow: React.FC = () => {
 
     void getSettings().then((s) => setTheme(s.theme)).catch(() => {});
     void getPendingPopupMenu().then(applyPayload).catch(() => {});
+    void notifyWindowReady('popup_menu');
 
     let unsubMenu: (() => void) | null = null;
     let unsubSettings: (() => void) | null = null;
@@ -154,7 +156,7 @@ export const PopupMenuWindow: React.FC = () => {
       className="h-screen w-screen select-none bg-transparent p-1.5"
       onContextMenu={(e) => e.preventDefault()}
     >
-      <div className="animate-menu-pop flex h-full w-full flex-col justify-center rounded-2xl border border-slate-900/12 bg-white/96 p-1.5 text-xs text-slate-700 shadow-[0_14px_34px_-8px_rgba(15,23,42,0.28),0_2px_8px_-2px_rgba(15,23,42,0.1)] backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/96 dark:text-slate-200 dark:shadow-[0_18px_38px_-8px_rgba(0,0,0,0.68)]">
+      <div className="animate-menu-pop flex h-full w-full flex-col justify-center rounded-2xl border border-slate-900/12 bg-white/[0.98] p-1.5 text-xs text-slate-700 shadow-[0_14px_34px_-8px_rgba(15,23,42,0.28),0_2px_8px_-2px_rgba(15,23,42,0.1)] dark:border-white/14 dark:bg-zinc-900/[0.98] dark:text-slate-200 dark:shadow-[0_18px_38px_-8px_rgba(0,0,0,0.68)]">
         {payload.items.map((item) => (
           <React.Fragment key={item.id}>
             {item.separatorBefore && (

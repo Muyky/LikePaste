@@ -296,16 +296,6 @@ impl Default for AppSettings {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct BackupData {
-    pub version: String,
-    pub exported_at: i64,
-    pub settings: AppSettings,
-    pub pinboards: Vec<Pinboard>,
-    pub pinned_items: Vec<ClipboardItem>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct StackState {
     pub items: Vec<ClipboardItem>,
     pub auto_collect: bool,
@@ -390,7 +380,6 @@ pub struct PinnedCard {
     pub always_on_top: bool,
     pub title: Option<String>,
     pub color: String, // "default" | "yellow" | "blue" | "green" | "pink" | "purple"
-    pub content_override: Option<String>,
     #[serde(default)]
     pub extra_item_ids: Vec<i64>,
     pub created_at: i64,
@@ -412,7 +401,6 @@ pub struct PinnedCardPatch {
     pub always_on_top: Option<bool>,
     pub title: Option<String>,
     pub color: Option<String>,
-    pub content_override: Option<String>,
     pub extra_item_ids: Option<Vec<i64>>,
 }
 

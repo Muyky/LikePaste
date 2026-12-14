@@ -28,11 +28,262 @@ use crate::win32_helper::platform;
 static TOAST_SEQ: AtomicU64 = AtomicU64::new(0);
 static POPUP_MENU_SEQ: AtomicU64 = AtomicU64::new(1);
 static CTRL_PIN_DRAG_ACTIVE: AtomicBool = AtomicBool::new(false);
-static CAPSULE_PREVIEW_ANCHORS: once_cell::sync::Lazy<
+static CAPSULE_PREVIEW_ANCHORS: std::sync::LazyLock<
     Mutex<std::collections::HashMap<i64, (i32, i32)>>,
-> = once_cell::sync::Lazy::new(|| Mutex::new(std::collections::HashMap::new()));
-static PENDING_POPUP_MENU: once_cell::sync::Lazy<Mutex<Option<PopupMenuPayload>>> =
-    once_cell::sync::Lazy::new(|| Mutex::new(None));
+> = std::sync::LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+static PENDING_POPUP_MENU: std::sync::LazyLock<Mutex<Option<PopupMenuPayload>>> =
+    std::sync::LazyLock::new(|| Mutex::new(None));
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WindowStatus {
+    Creating,
+    Ready,
+    Destroying,
+}
+
+struct WindowSlot {
+    status: WindowStatus,
+    gen: u64,
+}
+
+static WINDOW_LIFECYCLE: std::sync::LazyLock<Mutex<std::collections::HashMap<String, WindowSlot>>> =
+    std::sync::LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+static PENDING_SMART_ACTION: std::sync::LazyLock<Mutex<Option<(SmartActionPayload, String)>>> =
+    std::sync::LazyLock::new(|| Mutex::new(None));
+static PENDING_IMAGE_QA: std::sync::LazyLock<Mutex<Option<(Vec<ImageQuickAccessPayload>, String)>>> =
+    std::sync::LazyLock::new(|| Mutex::new(None));
+static PENDING_POPUP_BOUNDS: std::sync::LazyLock<Mutex<Option<(i32, i32, i32, i32)>>> =
+    std::sync::LazyLock::new(|| Mutex::new(None));
+static MAIN_SUSPEND_GEN: AtomicU64 = AtomicU64::new(0);
+static IMAGE_QA_LAST_POS: std::sync::LazyLock<Mutex<String>> =
+    std::sync::LazyLock::new(|| Mutex::new("bottom-right".to_string()));
+static SMART_ACTION_LAST_POS: std::sync::LazyLock<Mutex<String>> =
+    std::sync::LazyLock::new(|| Mutex::new("bottom-right".to_string()));
+
+fn set_webview_low_memory(win: &tauri::WebviewWindow, low: bool) {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = win.with_webview(move |wv| unsafe {
+            use webview2_com::Microsoft::Web::WebView2::Win32::{
+                ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+            };
+            use windows_core::Interface;
+            if let Ok(core) = wv.controller().CoreWebView2() {
+                if let Ok(core19) = core.cast::<ICoreWebView2_19>() {
+                    let level = if low {
+                        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+                    } else {
+                        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+                    };
+                    let _ = core19.SetMemoryUsageTargetLevel(level);
+                }
+            }
+        });
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = (win, low);
+}
+
+fn resume_webview(win: &tauri::WebviewWindow) {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = win.with_webview(|wv| unsafe {
+            use webview2_com::Microsoft::Web::WebView2::Win32::{
+                ICoreWebView2_19, ICoreWebView2_3, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+            };
+            use windows_core::Interface;
+            if let Ok(core) = wv.controller().CoreWebView2() {
+                if let Ok(core3) = core.cast::<ICoreWebView2_3>() {
+                    let _ = core3.Resume();
+                }
+                if let Ok(core19) = core.cast::<ICoreWebView2_19>() {
+                    let _ = core19
+                        .SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+                }
+            }
+        });
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = win;
+}
+
+fn suspend_main_webview_guarded(app: &AppHandle, expected_gen: u64) {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(win) = app.get_webview_window("main") {
+            let _ = win.with_webview(move |wv| unsafe {
+                use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+                use webview2_com::TrySuspendCompletedHandler;
+                use windows_core::Interface;
+                if let Ok(core) = wv.controller().CoreWebView2() {
+                    if let Ok(core3) = core.cast::<ICoreWebView2_3>() {
+                        let core3_resume = core3.clone();
+                        let handler = TrySuspendCompletedHandler::create(Box::new(
+                            move |_hr, _ok| {
+                                if MAIN_SUSPEND_GEN.load(Ordering::SeqCst) != expected_gen {
+                                    let _ = core3_resume.Resume();
+                                }
+                                Ok(())
+                            },
+                        ));
+                        let _ = core3.TrySuspend(&handler);
+                    }
+                }
+            });
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = (app, expected_gen);
+}
+
+fn mark_window_creating(label: &str) -> bool {
+    let Ok(mut map) = WINDOW_LIFECYCLE.lock() else {
+        return false;
+    };
+    if let Some(slot) = map.get(label) {
+        if matches!(slot.status, WindowStatus::Creating | WindowStatus::Ready) {
+            return false;
+        }
+    }
+    let next_gen = map.get(label).map(|s| s.gen + 1).unwrap_or(1);
+    map.insert(
+        label.to_string(),
+        WindowSlot {
+            status: WindowStatus::Creating,
+            gen: next_gen,
+        },
+    );
+    true
+}
+
+fn clear_window_slot(label: &str) {
+    if let Ok(mut map) = WINDOW_LIFECYCLE.lock() {
+        map.remove(label);
+    }
+}
+
+fn bump_window_gen(label: &str) -> u64 {
+    let Ok(mut map) = WINDOW_LIFECYCLE.lock() else {
+        return 1;
+    };
+    let entry = map.entry(label.to_string()).or_insert(WindowSlot {
+        status: WindowStatus::Ready,
+        gen: 0,
+    });
+    entry.gen = entry.gen.saturating_add(1);
+    entry.gen
+}
+
+fn is_window_ready(label: &str) -> bool {
+    WINDOW_LIFECYCLE
+        .lock()
+        .ok()
+        .and_then(|m| m.get(label).map(|s| s.status == WindowStatus::Ready))
+        .unwrap_or(false)
+}
+
+fn destroy_window_now(app: &AppHandle, label: &str) {
+    if let Ok(mut map) = WINDOW_LIFECYCLE.lock() {
+        if let Some(slot) = map.get_mut(label) {
+            if slot.status == WindowStatus::Destroying {
+                return;
+            }
+            slot.status = WindowStatus::Destroying;
+            slot.gen = slot.gen.saturating_add(1);
+        }
+    }
+    if label == "quicklook" {
+        if let Some(state) = app.try_state::<AppState>() {
+            if let Ok(mut slot) = state.quicklook_item.lock() {
+                *slot = None;
+            }
+        }
+        let _ = app.emit_to("main", "quicklook-closed", ());
+    }
+    let app_c = app.clone();
+    let lbl = label.to_string();
+    tauri::async_runtime::spawn(async move {
+        if let Some(w) = app_c.get_webview_window(&lbl) {
+            let _ = w.destroy();
+        }
+        clear_window_slot(&lbl);
+    });
+}
+
+fn schedule_idle_reaper(app: &AppHandle, label: &str, delay_secs: u64) {
+    let target_gen = bump_window_gen(label);
+    let app_c = app.clone();
+    let lbl = label.to_string();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(delay_secs));
+        let should_destroy = {
+            let Ok(map) = WINDOW_LIFECYCLE.lock() else {
+                return;
+            };
+            match map.get(&lbl) {
+                Some(slot) if slot.status == WindowStatus::Ready && slot.gen == target_gen => true,
+                _ => false,
+            }
+        };
+        if !should_destroy {
+            return;
+        }
+        let still_hidden = app_c
+            .get_webview_window(&lbl)
+            .and_then(|w| w.is_visible().ok())
+            .map(|vis| !vis)
+            .unwrap_or(false);
+        if still_hidden {
+            destroy_window_now(&app_c, &lbl);
+        }
+    });
+}
+
+fn attach_flush_on_close(
+    app: &AppHandle,
+    win: &tauri::WebviewWindow,
+    label: &'static str,
+    needs_flush: bool,
+) {
+    let app_h = app.clone();
+    win.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            let already_destroying = WINDOW_LIFECYCLE
+                .lock()
+                .ok()
+                .and_then(|m| m.get(label).map(|s| s.status == WindowStatus::Destroying))
+                .unwrap_or(false);
+            if already_destroying {
+                return;
+            }
+            api.prevent_close();
+            if needs_flush {
+                let target_gen = bump_window_gen(label);
+                let _ = app_h.emit_to(label, "flush-and-destroy", ());
+                let app_fb = app_h.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(1500));
+                    let still_alive = WINDOW_LIFECYCLE
+                        .lock()
+                        .ok()
+                        .and_then(|m| {
+                            m.get(label)
+                                .map(|s| s.status != WindowStatus::Destroying && s.gen == target_gen)
+                        })
+                        .unwrap_or(false);
+                    if still_alive {
+                        destroy_window_now(&app_fb, label);
+                    }
+                });
+            } else {
+                destroy_window_now(&app_h, label);
+            }
+        } else if let WindowEvent::Destroyed = event {
+            clear_window_slot(label);
+        }
+    });
+}
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -177,36 +428,79 @@ pub fn show_image_quick_access(app: &AppHandle, payload: ImageQuickAccessPayload
     }
     if let Some(smart) = app.get_webview_window("smart_action") {
         let _ = smart.hide();
+        set_webview_low_memory(&smart, true);
+        schedule_idle_reaper(app, "smart_action", 30);
     }
-    let Some(win) = app.get_webview_window("image_quick_access") else {
-        return;
-    };
-
-    if !win.is_visible().unwrap_or(false) {
-        let (cw, ch) = compute_single_image_qa_card_size(payload.width, payload.height);
-        position_image_qa_window(
-            &win,
-            1,
-            Some(cw + IMAGE_QA_SHADOW_PAD),
-            Some(ch + IMAGE_QA_SHADOW_PAD),
-            position,
-        );
+    if let Ok(mut p) = IMAGE_QA_LAST_POS.lock() {
+        *p = position.to_string();
     }
-
-    let _ = win.emit("image-quick-access-show", payload);
-
-    #[cfg(target_os = "windows")]
-    {
-        if let Ok(hwnd) = win.hwnd() {
-            // Keep DWM rounding/shadow OFF for transparent multi-card container so no ghost frame ever shows
-            platform::remove_window_border_artifacts(hwnd.0 as isize, false);
-            platform::make_window_no_activate_clickable(hwnd.0 as isize);
-            platform::show_window_no_activate(hwnd.0 as isize);
+    if is_window_ready("image_quick_access") {
+        if let Some(win) = app.get_webview_window("image_quick_access") {
+            bump_window_gen("image_quick_access");
+            set_webview_low_memory(&win, false);
+            if !win.is_visible().unwrap_or(false) {
+                let (cw, ch) = compute_single_image_qa_card_size(payload.width, payload.height);
+                position_image_qa_window(
+                    &win,
+                    1,
+                    Some(cw + IMAGE_QA_SHADOW_PAD),
+                    Some(ch + IMAGE_QA_SHADOW_PAD),
+                    position,
+                );
+            }
+            let _ = win.emit("image-quick-access-show", payload);
+            #[cfg(target_os = "windows")]
+            {
+                if let Ok(hwnd) = win.hwnd() {
+                    platform::remove_window_border_artifacts(hwnd.0 as isize, false);
+                    platform::make_window_no_activate_clickable(hwnd.0 as isize);
+                    platform::show_window_no_activate(hwnd.0 as isize);
+                }
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = win.show();
+            }
+            return;
         }
     }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = win.show();
+
+    if let Ok(mut pending) = PENDING_IMAGE_QA.lock() {
+        let entry = pending.get_or_insert_with(|| (Vec::new(), position.to_string()));
+        entry.0.push(payload);
+        entry.1 = position.to_string();
+    }
+    if mark_window_creating("image_quick_access") {
+        let app_c = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let res = tauri::WebviewWindowBuilder::new(
+                &app_c,
+                "image_quick_access",
+                tauri::WebviewUrl::App("index.html?view=image-quick-access".into()),
+            )
+            .title("LikePaste Image Quick Access")
+            .inner_size(292.0, 172.0)
+            .resizable(false)
+            .decorations(false)
+            .transparent(true)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .focused(false)
+            .visible(false)
+            .shadow(false)
+            .build();
+            match res {
+                Ok(win) => {
+                    #[cfg(target_os = "windows")]
+                    if let Ok(hwnd) = win.hwnd() {
+                        platform::remove_window_border_artifacts(hwnd.0 as isize, false);
+                        platform::make_window_no_activate_clickable(hwnd.0 as isize);
+                    }
+                    attach_flush_on_close(&app_c, &win, "image_quick_access", false);
+                }
+                Err(_) => clear_window_slot("image_quick_access"),
+            }
+        });
     }
 }
 
@@ -216,11 +510,72 @@ pub fn show_smart_action(app: &AppHandle, payload: SmartActionPayload, position:
     }
     if let Some(qa) = app.get_webview_window("image_quick_access") {
         let _ = qa.hide();
+        set_webview_low_memory(&qa, true);
+        schedule_idle_reaper(app, "image_quick_access", 30);
     }
-    let Some(win) = app.get_webview_window("smart_action") else {
-        return;
-    };
+    if let Ok(mut p) = SMART_ACTION_LAST_POS.lock() {
+        *p = position.to_string();
+    }
+    if is_window_ready("smart_action") {
+        if let Some(win) = app.get_webview_window("smart_action") {
+            bump_window_gen("smart_action");
+            set_webview_low_memory(&win, false);
+            position_smart_action_window(&win, position);
+            let _ = win.emit("smart-action-show", payload);
+            #[cfg(target_os = "windows")]
+            {
+                if let Ok(hwnd) = win.hwnd() {
+                    platform::remove_window_border_artifacts(hwnd.0 as isize, true);
+                    platform::make_window_no_activate_clickable(hwnd.0 as isize);
+                    platform::show_window_no_activate(hwnd.0 as isize);
+                }
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = win.show();
+            }
+            return;
+        }
+    }
 
+    if let Ok(mut pending) = PENDING_SMART_ACTION.lock() {
+        *pending = Some((payload, position.to_string()));
+    }
+    if mark_window_creating("smart_action") {
+        let app_c = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let res = tauri::WebviewWindowBuilder::new(
+                &app_c,
+                "smart_action",
+                tauri::WebviewUrl::App("index.html?view=smart-action".into()),
+            )
+            .title("LikePaste Smart Action")
+            .inner_size(SMART_ACTION_LOGICAL_WIDTH, SMART_ACTION_LOGICAL_HEIGHT)
+            .resizable(false)
+            .decorations(false)
+            .transparent(true)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .focused(false)
+            .visible(false)
+            .shadow(false)
+            .build();
+            match res {
+                Ok(win) => {
+                    #[cfg(target_os = "windows")]
+                    if let Ok(hwnd) = win.hwnd() {
+                        platform::remove_window_border_artifacts(hwnd.0 as isize, true);
+                        platform::make_window_no_activate_clickable(hwnd.0 as isize);
+                    }
+                    attach_flush_on_close(&app_c, &win, "smart_action", false);
+                }
+                Err(_) => clear_window_slot("smart_action"),
+            }
+        });
+    }
+}
+
+fn position_smart_action_window(win: &tauri::WebviewWindow, position: &str) {
     if let Some(work) = platform::get_cursor_monitor_work_area() {
         let w = (SMART_ACTION_LOGICAL_WIDTH * work.scale_factor).round() as i32;
         let h = (SMART_ACTION_LOGICAL_HEIGHT * work.scale_factor).round() as i32;
@@ -253,7 +608,7 @@ pub fn show_smart_action(app: &AppHandle, payload: SmartActionPayload, position:
                     (work.x + work.width - w - margin, work.y + work.height - h - margin)
                 }
             }
-            _ => (work.x + work.width - w - margin, work.y + work.height - h - margin), // "bottom-right"
+            _ => (work.x + work.width - w - margin, work.y + work.height - h - margin),
         };
 
         let target_pos = PhysicalPosition::new(x, y);
@@ -261,21 +616,6 @@ pub fn show_smart_action(app: &AppHandle, payload: SmartActionPayload, position:
         let _ = win.set_position(target_pos);
         let _ = win.set_size(target_size);
         let _ = win.set_position(target_pos);
-    }
-
-    let _ = win.emit("smart-action-show", payload);
-
-    #[cfg(target_os = "windows")]
-    {
-        if let Ok(hwnd) = win.hwnd() {
-            platform::remove_window_border_artifacts(hwnd.0 as isize, true);
-            platform::make_window_no_activate_clickable(hwnd.0 as isize);
-            platform::show_window_no_activate(hwnd.0 as isize);
-        }
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = win.show();
     }
 }
 
@@ -318,6 +658,7 @@ pub fn show_copy_toast(app: &AppHandle, item: ClipboardItem, position: &str) {
     }
 
     let _ = toast.emit("copy-toast", item);
+    set_webview_low_memory(&toast, false);
 
     #[cfg(target_os = "windows")]
     {
@@ -344,6 +685,7 @@ pub fn show_copy_toast(app: &AppHandle, item: ClipboardItem, position: &str) {
                     }
                 }
                 let _ = t.hide();
+                set_webview_low_memory(&t, true);
             }
         }
     });
@@ -366,6 +708,7 @@ pub fn show_system_notice_toast(app: &AppHandle, message: &str) {
         let _ = toast.set_position(target_pos);
     }
     let _ = toast.emit("system-notice-toast", serde_json::json!({ "message": message }));
+    set_webview_low_memory(&toast, false);
 
     #[cfg(target_os = "windows")]
     {
@@ -392,6 +735,7 @@ pub fn show_system_notice_toast(app: &AppHandle, message: &str) {
                     }
                 }
                 let _ = t.hide();
+                set_webview_low_memory(&t, true);
             }
         }
     });
@@ -413,6 +757,7 @@ struct AppState {
     db: Arc<Database>,
     db_path: PathBuf,
     quicklook_item: Mutex<Option<ClipboardItem>>,
+    quicklook_mode: Mutex<String>,
     keep_open: AtomicBool,
     stack_items: Mutex<Vec<ClipboardItem>>,
     stack_auto_collect: AtomicBool,
@@ -678,6 +1023,7 @@ fn start_shelf_outside_click_watcher(app: &AppHandle) {
 }
 
 fn show_shelf_on_active_monitor(app: &AppHandle) {
+    MAIN_SUSPEND_GEN.fetch_add(1, Ordering::SeqCst);
     LAST_SHELF_SHOW_MS.store(chrono::Utc::now().timestamp_millis(), Ordering::SeqCst);
     platform::capture_foreground_hwnd();
     let settings = app
@@ -696,6 +1042,7 @@ fn show_shelf_on_active_monitor(app: &AppHandle) {
         }
 
         apply_shelf_geometry(app, &settings);
+        resume_webview(&window);
         let _ = window.show();
 
         // Only re-apply if cross-DPI WM_DPICHANGED shifted actual window bounds away from target
@@ -737,37 +1084,87 @@ fn reveal_main_shelf(app: AppHandle) {
     }
 }
 
+fn position_settings_window(win: &tauri::WebviewWindow) {
+    if let Some(work) = platform::get_cursor_monitor_work_area() {
+        let scale = work.scale_factor.max(0.75);
+        let max_w = ((work.width as f64 * 0.88).round() as i32).max(420);
+        let max_h = ((work.height as f64 * 0.86).round() as i32).max(400);
+        let w = ((SETTINGS_LOGICAL_WIDTH * scale).round() as i32)
+            .max((560.0 * scale).round() as i32)
+            .min(max_w);
+        let h = ((SETTINGS_LOGICAL_HEIGHT * scale).round() as i32)
+            .max((440.0 * scale).round() as i32)
+            .min(max_h);
+        let x = work.x + (work.width - w) / 2;
+        let y = work.y + (work.height - h) / 2;
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = win.hwnd() {
+            platform::set_window_bounds_atomic_z(hwnd.0 as isize, x, y, w, h, false);
+            return;
+        }
+        let target_pos = PhysicalPosition::new(x, y);
+        let target_size = PhysicalSize::new(w as u32, h as u32);
+        let _ = win.set_position(target_pos);
+        let _ = win.set_size(target_size);
+    }
+}
+
 fn show_settings_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("settings") {
-        if let Some(work) = platform::get_cursor_monitor_work_area() {
-            let scale = work.scale_factor.max(0.75);
-            let max_w = ((work.width as f64 * 0.88).round() as i32).max(420);
-            let max_h = ((work.height as f64 * 0.86).round() as i32).max(400);
-            let w = ((SETTINGS_LOGICAL_WIDTH * scale).round() as i32)
-                .max((560.0 * scale).round() as i32)
-                .min(max_w);
-            let h = ((SETTINGS_LOGICAL_HEIGHT * scale).round() as i32)
-                .max((440.0 * scale).round() as i32)
-                .min(max_h);
-            let x = work.x + (work.width - w) / 2;
-            let y = work.y + (work.height - h) / 2;
-            #[cfg(target_os = "windows")]
-            {
-                if let Ok(hwnd) = win.hwnd() {
-                    platform::set_window_bounds_atomic_z(hwnd.0 as isize, x, y, w, h, false);
-                    let _ = win.show();
-                    platform::set_window_bounds_atomic_z(hwnd.0 as isize, x, y, w, h, false);
-                    let _ = win.set_focus();
-                    return;
-                }
-            }
-            let target_pos = PhysicalPosition::new(x, y);
-            let target_size = PhysicalSize::new(w as u32, h as u32);
-            let _ = win.set_position(target_pos);
-            let _ = win.set_size(target_size);
-        }
+        position_settings_window(&win);
         let _ = win.show();
+        position_settings_window(&win);
         let _ = win.set_focus();
+        return;
+    }
+    if mark_window_creating("settings") {
+        let app_c = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let res = tauri::WebviewWindowBuilder::new(
+                &app_c,
+                "settings",
+                tauri::WebviewUrl::App("index.html?view=settings".into()),
+            )
+            .title("LikePaste · 偏好设置")
+            .inner_size(720.0, 600.0)
+            .resizable(true)
+            .decorations(false)
+            .transparent(true)
+            .always_on_top(true)
+            .skip_taskbar(false)
+            .visible(false)
+            .shadow(false)
+            .build();
+            match res {
+                Ok(win) => {
+                    #[cfg(target_os = "windows")]
+                    if let Ok(hwnd) = win.hwnd() {
+                        platform::remove_window_border_artifacts(hwnd.0 as isize, false);
+                    }
+                    attach_flush_on_close(&app_c, &win, "settings", true);
+                }
+                Err(_) => clear_window_slot("settings"),
+            }
+        });
+    }
+}
+
+fn position_stack_window(win: &tauri::WebviewWindow) {
+    if let Some(work) = platform::get_cursor_monitor_work_area() {
+        let w = ((STACK_LOGICAL_WIDTH * work.scale_factor).round() as i32)
+            .min(work.width - 32)
+            .max((320.0 * work.scale_factor) as i32);
+        let h = ((STACK_LOGICAL_HEIGHT * work.scale_factor).round() as i32)
+            .min(work.height - 48)
+            .max((360.0 * work.scale_factor) as i32);
+        let margin = (24.0 * work.scale_factor).round() as i32;
+        let x = work.x + work.width - w - margin;
+        let y = work.y + ((work.height - h) / 2).max(margin);
+        let target_pos = PhysicalPosition::new(x, y);
+        let target_size = PhysicalSize::new(w as u32, h as u32);
+        let _ = win.set_position(target_pos);
+        let _ = win.set_size(target_size);
+        let _ = win.set_position(target_pos);
     }
 }
 
@@ -775,27 +1172,62 @@ fn show_stack_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("stack") {
         let already_visible = win.is_visible().unwrap_or(false);
         if !already_visible {
-            if let Some(work) = platform::get_cursor_monitor_work_area() {
-                let w = ((STACK_LOGICAL_WIDTH * work.scale_factor).round() as i32)
-                    .min(work.width - 32)
-                    .max((320.0 * work.scale_factor) as i32);
-                let h = ((STACK_LOGICAL_HEIGHT * work.scale_factor).round() as i32)
-                    .min(work.height - 48)
-                    .max((360.0 * work.scale_factor) as i32);
-                let margin = (24.0 * work.scale_factor).round() as i32;
-                let x = work.x + work.width - w - margin;
-                let y = work.y + ((work.height - h) / 2).max(margin);
-                let target_pos = PhysicalPosition::new(x, y);
-                let target_size = PhysicalSize::new(w as u32, h as u32);
-
-                let _ = win.set_position(target_pos);
-                let _ = win.set_size(target_size);
-                let _ = win.set_position(target_pos);
-            }
+            position_stack_window(&win);
         }
         let _ = win.show();
         let _ = win.set_focus();
         emit_stack_updated(app);
+        return;
+    }
+    if mark_window_creating("stack") {
+        let app_c = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let res = tauri::WebviewWindowBuilder::new(
+                &app_c,
+                "stack",
+                tauri::WebviewUrl::App("index.html?view=stack".into()),
+            )
+            .title("LikePaste · 连续粘贴队列")
+            .inner_size(STACK_LOGICAL_WIDTH, STACK_LOGICAL_HEIGHT)
+            .resizable(true)
+            .decorations(false)
+            .transparent(true)
+            .always_on_top(true)
+            .skip_taskbar(false)
+            .visible(false)
+            .shadow(false)
+            .disable_drag_drop_handler()
+            .build();
+            match res {
+                Ok(win) => {
+                    #[cfg(target_os = "windows")]
+                    if let Ok(hwnd) = win.hwnd() {
+                        platform::remove_window_border_artifacts(hwnd.0 as isize, false);
+                    }
+                    attach_flush_on_close(&app_c, &win, "stack", false);
+                }
+                Err(_) => clear_window_slot("stack"),
+            }
+        });
+    }
+}
+
+fn position_scratchpad_window(win: &tauri::WebviewWindow) {
+    if let Some(work) = platform::get_cursor_monitor_work_area() {
+        let w = ((SCRATCHPAD_LOGICAL_WIDTH * work.scale_factor).round() as i32)
+            .min(work.width - 32)
+            .max((340.0 * work.scale_factor) as i32);
+        let h = ((SCRATCHPAD_LOGICAL_HEIGHT * work.scale_factor).round() as i32)
+            .min(work.height - 48)
+            .max((380.0 * work.scale_factor) as i32);
+        let margin = (24.0 * work.scale_factor).round() as i32;
+        let x = work.x + margin;
+        let y = work.y + ((work.height - h) / 2).max(margin);
+        let target_pos = PhysicalPosition::new(x, y);
+        let target_size = PhysicalSize::new(w as u32, h as u32);
+        let _ = win.set_position(target_pos);
+        let _ = win.set_size(target_size);
+        let _ = win.set_position(target_pos);
     }
 }
 
@@ -803,27 +1235,43 @@ fn show_scratchpad_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("scratchpad") {
         let already_visible = win.is_visible().unwrap_or(false);
         if !already_visible {
-            if let Some(work) = platform::get_cursor_monitor_work_area() {
-                let w = ((SCRATCHPAD_LOGICAL_WIDTH * work.scale_factor).round() as i32)
-                    .min(work.width - 32)
-                    .max((340.0 * work.scale_factor) as i32);
-                let h = ((SCRATCHPAD_LOGICAL_HEIGHT * work.scale_factor).round() as i32)
-                    .min(work.height - 48)
-                    .max((380.0 * work.scale_factor) as i32);
-                let margin = (24.0 * work.scale_factor).round() as i32;
-                let x = work.x + margin;
-                let y = work.y + ((work.height - h) / 2).max(margin);
-                let target_pos = PhysicalPosition::new(x, y);
-                let target_size = PhysicalSize::new(w as u32, h as u32);
-
-                let _ = win.set_position(target_pos);
-                let _ = win.set_size(target_size);
-                let _ = win.set_position(target_pos);
-            }
+            position_scratchpad_window(&win);
         }
         let _ = win.show();
         let _ = win.set_focus();
         emit_scratchpad_updated(app);
+        return;
+    }
+    if mark_window_creating("scratchpad") {
+        let app_c = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let res = tauri::WebviewWindowBuilder::new(
+                &app_c,
+                "scratchpad",
+                tauri::WebviewUrl::App("index.html?view=scratchpad".into()),
+            )
+            .title("LikePaste · 临时收集箱")
+            .inner_size(SCRATCHPAD_LOGICAL_WIDTH, SCRATCHPAD_LOGICAL_HEIGHT)
+            .resizable(true)
+            .decorations(false)
+            .transparent(true)
+            .always_on_top(true)
+            .skip_taskbar(false)
+            .visible(false)
+            .shadow(false)
+            .disable_drag_drop_handler()
+            .build();
+            match res {
+                Ok(win) => {
+                    #[cfg(target_os = "windows")]
+                    if let Ok(hwnd) = win.hwnd() {
+                        platform::remove_window_border_artifacts(hwnd.0 as isize, false);
+                    }
+                    attach_flush_on_close(&app_c, &win, "scratchpad", true);
+                }
+                Err(_) => clear_window_slot("scratchpad"),
+            }
+        });
     }
 }
 
@@ -968,15 +1416,40 @@ fn paste_next_from_stack_direct(app: &AppHandle, hide_main_if_needed: bool) -> R
     Ok(true)
 }
 
-fn hide_shelf_and_quicklook(app: &AppHandle) {
+fn hide_quicklook(app: &AppHandle) {
     if let Some(ql) = app.get_webview_window("quicklook") {
-        let _ = ql.hide();
+        if ql.is_visible().unwrap_or(false) {
+            let _ = ql.emit("quicklook-hide-flush", ());
+            let _ = ql.hide();
+            set_webview_low_memory(&ql, true);
+            schedule_idle_reaper(app, "quicklook", 15);
+        }
     }
+}
+
+fn hide_shelf_and_quicklook(app: &AppHandle) {
+    let suspend_gen = MAIN_SUSPEND_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    hide_quicklook(app);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.hide();
+        set_webview_low_memory(&window, true);
     }
     let _ = app.emit("shelf-hidden", ());
-    platform::trim_working_set();
+    let app_c = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        if MAIN_SUSPEND_GEN.load(Ordering::SeqCst) != suspend_gen {
+            return;
+        }
+        let still_hidden = app_c
+            .get_webview_window("main")
+            .and_then(|w| w.is_visible().ok())
+            .map(|vis| !vis)
+            .unwrap_or(false);
+        if still_hidden {
+            suspend_main_webview_guarded(&app_c, suspend_gen);
+        }
+    });
 }
 
 fn toggle_shelf(app: &AppHandle) {
@@ -1343,7 +1816,7 @@ fn save_settings(
     }
     state.keep_open.store(settings.keep_open, Ordering::SeqCst);
     state.db.save_settings(&settings)?;
-    if !settings.keep_open {
+    if prev.keep_open && !settings.keep_open {
         if let Some(main) = app.get_webview_window("main") {
             if main.is_visible().unwrap_or(false) {
                 start_shelf_outside_click_watcher(&app);
@@ -1382,16 +1855,44 @@ fn save_settings(
 }
 
 #[tauri::command]
+async fn apply_layout_mode(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    layout_mode: String,
+) -> Result<(), String> {
+    let mut settings = state.db.get_settings();
+    if settings.layout_mode == layout_mode {
+        return Ok(());
+    }
+    settings.layout_mode = layout_mode;
+    if let Some(main) = app.get_webview_window("main") {
+        if main.is_visible().unwrap_or(false) {
+            #[cfg(target_os = "windows")]
+            if let Ok(hwnd) = main.hwnd() {
+                cloak_main_with_fallback(hwnd.0 as isize, 160);
+            }
+            apply_shelf_geometry(&app, &settings);
+        }
+    }
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || db.save_settings(&settings))
+        .await
+        .map_err(|e| format!("保存布局设置失败: {e}"))??;
+    Ok(())
+}
+
+#[tauri::command]
 fn set_keep_open(
     app: AppHandle,
     state: State<AppState>,
     keep_open: bool,
 ) -> Result<(), String> {
     let mut settings = state.db.get_settings();
+    let prev_keep = settings.keep_open;
     settings.keep_open = keep_open;
     state.keep_open.store(keep_open, Ordering::SeqCst);
     state.db.save_settings(&settings)?;
-    if !keep_open {
+    if prev_keep && !keep_open {
         if let Some(main) = app.get_webview_window("main") {
             if main.is_visible().unwrap_or(false) {
                 start_shelf_outside_click_watcher(&app);
@@ -1521,10 +2022,7 @@ fn open_settings(app: AppHandle) {
 
 #[tauri::command]
 fn close_settings(app: AppHandle) {
-    if let Some(win) = app.get_webview_window("settings") {
-        let _ = win.hide();
-    }
-    platform::trim_working_set();
+    destroy_window_now(&app, "settings");
 }
 
 fn compute_quicklook_bounds(
@@ -1670,18 +2168,57 @@ fn show_quicklook_for_item(
     item: ClipboardItem,
     mode: Option<String>,
 ) -> Result<(), String> {
+    let mode_str = mode.unwrap_or_else(|| "preview".to_string());
     if let Ok(mut slot) = state.quicklook_item.lock() {
         *slot = Some(item.clone());
     }
-    let mode_str = mode.unwrap_or_else(|| "preview".to_string());
-    if let Some(ql) = app.get_webview_window("quicklook") {
-        apply_quicklook_bounds(app, state, &item, &mode_str);
-        let _ = ql.emit("quicklook-item", item.clone());
-        let _ = ql.emit("quicklook-mode", mode_str.clone());
-        let _ = ql.show();
-        // Re-apply after show() to guarantee crisp cross-DPI bounds
-        apply_quicklook_bounds(app, state, &item, &mode_str);
-        let _ = ql.set_focus();
+    if let Ok(mut mslot) = state.quicklook_mode.lock() {
+        *mslot = mode_str.clone();
+    }
+    if is_window_ready("quicklook") {
+        if let Some(ql) = app.get_webview_window("quicklook") {
+            bump_window_gen("quicklook");
+            set_webview_low_memory(&ql, false);
+            apply_quicklook_bounds(app, state, &item, &mode_str);
+            let _ = ql.emit("quicklook-item", item.clone());
+            let _ = ql.emit("quicklook-mode", mode_str.clone());
+            let _ = ql.show();
+            // Re-apply after show() to guarantee crisp cross-DPI bounds
+            apply_quicklook_bounds(app, state, &item, &mode_str);
+            let _ = ql.set_focus();
+            return Ok(());
+        }
+    }
+    if mark_window_creating("quicklook") {
+        let app_c = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let res = tauri::WebviewWindowBuilder::new(
+                &app_c,
+                "quicklook",
+                tauri::WebviewUrl::App("index.html?view=quicklook".into()),
+            )
+            .title("QuickLook 预览")
+            .inner_size(720.0, 520.0)
+            .resizable(true)
+            .decorations(false)
+            .transparent(true)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .visible(false)
+            .shadow(false)
+            .disable_drag_drop_handler()
+            .build();
+            match res {
+                Ok(win) => {
+                    #[cfg(target_os = "windows")]
+                    if let Ok(hwnd) = win.hwnd() {
+                        platform::remove_window_border_artifacts(hwnd.0 as isize, false);
+                    }
+                    attach_flush_on_close(&app_c, &win, "quicklook", true);
+                }
+                Err(_) => clear_window_slot("quicklook"),
+            }
+        });
     }
     Ok(())
 }
@@ -1708,6 +2245,16 @@ fn open_quicklook_by_id(
 #[tauri::command]
 fn get_quicklook_item(state: State<AppState>) -> Option<ClipboardItem> {
     state.quicklook_item.lock().ok().and_then(|s| s.clone())
+}
+
+#[tauri::command]
+fn get_quicklook_mode(state: State<AppState>) -> String {
+    state
+        .quicklook_mode
+        .lock()
+        .ok()
+        .map(|s| s.clone())
+        .unwrap_or_else(|| "preview".to_string())
 }
 
 #[tauri::command]
@@ -1740,9 +2287,7 @@ fn navigate_quicklook(app: AppHandle, delta: i32) {
 
 #[tauri::command]
 fn close_quicklook(app: AppHandle) {
-    if let Some(ql) = app.get_webview_window("quicklook") {
-        let _ = ql.hide();
-    }
+    hide_quicklook(&app);
     if let Some(main) = app.get_webview_window("main") {
         if main.is_visible().unwrap_or(false) {
             let _ = main.set_focus();
@@ -1780,9 +2325,7 @@ fn paste_item(
     }
 
     if state.keep_open.load(Ordering::SeqCst) {
-        if let Some(ql) = app.get_webview_window("quicklook") {
-            let _ = ql.hide();
-        }
+        hide_quicklook(&app);
     } else {
         hide_shelf_and_quicklook(&app);
     }
@@ -1922,9 +2465,7 @@ fn paste_image_item(
     platform::write_clipboard_image_from_file(Path::new(&image_path))?;
 
     if state.keep_open.load(Ordering::SeqCst) {
-        if let Some(ql) = app.get_webview_window("quicklook") {
-            let _ = ql.hide();
-        }
+        hide_quicklook(&app);
     } else {
         hide_shelf_and_quicklook(&app);
     }
@@ -1945,25 +2486,20 @@ fn paste_image_item(
 }
 
 #[tauri::command]
-fn open_stack_window(app: AppHandle) {
-    show_stack_window(&app);
-}
-
-#[tauri::command]
 fn close_stack_window(app: AppHandle) {
-    if let Some(win) = app.get_webview_window("stack") {
-        let _ = win.hide();
-    }
+    destroy_window_now(&app, "stack");
 }
 
 #[tauri::command]
 fn toggle_stack_window(app: AppHandle) {
     if let Some(win) = app.get_webview_window("stack") {
         if win.is_visible().unwrap_or(false) {
-            let _ = win.hide();
+            destroy_window_now(&app, "stack");
         } else {
             show_stack_window(&app);
         }
+    } else {
+        show_stack_window(&app);
     }
 }
 
@@ -2117,17 +2653,6 @@ struct OcrLayoutPayload {
 }
 
 #[tauri::command]
-async fn get_item_ocr_layout(
-    state: State<'_, AppState>,
-    id: i64,
-) -> Result<Option<ocr::OcrLayout>, String> {
-    let db = state.db.clone();
-    tauri::async_runtime::spawn_blocking(move || db.get_item_ocr_layout(id))
-        .await
-        .map_err(|e| format!("读取 OCR 布局任务异常: {e}"))?
-}
-
-#[tauri::command]
 async fn run_item_ocr(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -2259,6 +2784,8 @@ fn copy_text_only(text: String) -> Result<(), String> {
 fn hide_image_quick_access(app: AppHandle) {
     if let Some(win) = app.get_webview_window("image_quick_access") {
         let _ = win.hide();
+        set_webview_low_memory(&win, true);
+        schedule_idle_reaper(&app, "image_quick_access", 30);
     }
 }
 
@@ -2921,6 +3448,7 @@ impl Drop for CtrlDragGuard {
                 platform::hide_window_direct(hwnd.0 as isize);
             }
             let _ = t.hide();
+            set_webview_low_memory(&t, true);
         }
     }
 }
@@ -3048,6 +3576,7 @@ fn start_ctrl_pin_drag(app: AppHandle, state: State<AppState>, item_id: i64) -> 
                         if let Ok(hwnd) = toast.hwnd() {
                             platform::set_window_bounds_fast(hwnd.0 as isize, gx, gy, gw, gh);
                             if !ghost_shown {
+                                set_webview_low_memory(&toast, false);
                                 platform::make_window_click_through_no_activate(hwnd.0 as isize);
                                 platform::show_window_no_activate(hwnd.0 as isize);
                                 ghost_shown = true;
@@ -3079,11 +3608,6 @@ fn start_ctrl_pin_drag(app: AppHandle, state: State<AppState>, item_id: i64) -> 
 #[tauri::command]
 fn get_pinned_card(state: State<AppState>, card_id: i64) -> Result<Option<models::PinnedCard>, String> {
     state.db.get_pinned_card(card_id)
-}
-
-#[tauri::command]
-fn list_pinned_cards(state: State<AppState>) -> Result<Vec<models::PinnedCard>, String> {
-    state.db.list_pinned_cards()
 }
 
 #[tauri::command]
@@ -3141,27 +3665,6 @@ fn open_custom_popup_menu(
     let logical_w = 232.0_f64;
     let logical_h = (payload.items.len() as f64 * 32.0 + sep_count as f64 * 9.0 + 32.0).max(64.0);
 
-    let win = if let Some(w) = app.get_webview_window("popup_menu") {
-        w
-    } else {
-        tauri::WebviewWindowBuilder::new(
-            app,
-            "popup_menu",
-            tauri::WebviewUrl::App("index.html?view=popup-menu".into()),
-        )
-        .title("Menu")
-        .inner_size(logical_w, logical_h)
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .resizable(false)
-        .visible(false)
-        .build()
-        .map_err(|e| e.to_string())?
-    };
-
     let work_opt = platform::get_cursor_monitor_work_area();
     let sf = work_opt.map(|w| w.scale_factor).unwrap_or(1.0).max(1.0);
     let phys_w = (logical_w * sf).round() as i32;
@@ -3194,13 +3697,52 @@ fn open_custom_popup_menu(
         }
     }
 
-    if let Ok(hwnd) = win.hwnd() {
-        platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, phys_w, phys_h);
+    if let Ok(mut b) = PENDING_POPUP_BOUNDS.lock() {
+        *b = Some((x, y, phys_w, phys_h));
     }
-    let _ = win.emit("popup-menu-open", &payload);
-    let _ = app.emit_to("popup_menu", "popup-menu-open", payload);
-    let _ = win.show();
-    let _ = win.set_focus();
+
+    if is_window_ready("popup_menu") {
+        if let Some(win) = app.get_webview_window("popup_menu") {
+            bump_window_gen("popup_menu");
+            set_webview_low_memory(&win, false);
+            if let Ok(hwnd) = win.hwnd() {
+                platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, phys_w, phys_h);
+            }
+            let _ = win.emit("popup-menu-open", &payload);
+            let _ = app.emit_to("popup_menu", "popup-menu-open", payload);
+            let _ = win.show();
+            let _ = win.set_focus();
+            return Ok(());
+        }
+    }
+
+    if mark_window_creating("popup_menu") {
+        let app_c = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let res = tauri::WebviewWindowBuilder::new(
+                &app_c,
+                "popup_menu",
+                tauri::WebviewUrl::App("index.html?view=popup-menu".into()),
+            )
+            .title("LikePaste Menu")
+            .inner_size(logical_w, logical_h)
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .focused(false)
+            .resizable(false)
+            .visible(false)
+            .build();
+            match res {
+                Ok(win) => {
+                    attach_flush_on_close(&app_c, &win, "popup_menu", false);
+                }
+                Err(_) => clear_window_slot("popup_menu"),
+            }
+        });
+    }
     Ok(())
 }
 
@@ -3216,6 +3758,8 @@ fn hide_popup_menu(app: AppHandle) {
     }
     if let Some(win) = app.get_webview_window("popup_menu") {
         let _ = win.hide();
+        set_webview_low_memory(&win, true);
+        schedule_idle_reaper(&app, "popup_menu", 60);
     }
 }
 
@@ -3231,6 +3775,8 @@ fn execute_popup_menu_action(
     }
     if let Some(win) = app.get_webview_window("popup_menu") {
         let _ = win.hide();
+        set_webview_low_memory(&win, true);
+        schedule_idle_reaper(&app, "popup_menu", 60);
     }
     if menu_kind == "pin" {
         if let Some(cid) = target_id {
@@ -3451,44 +3997,20 @@ async fn close_pinned_card(
 }
 
 #[tauri::command]
-async fn show_all_pinned_cards(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
-    let db = state.db.clone();
-    let cards = tauri::async_runtime::spawn_blocking(move || db.list_pinned_cards())
-        .await
-        .map_err(|e| format!("加载桌面贴图失败: {e}"))??;
-    for card in cards {
-        let label = format!("pin_card_{}", card.id);
-        if let Some(win) = app.get_webview_window(&label) {
-            let _ = win.show();
-            let _ = win.set_focus();
-        } else {
-            let _ = spawn_pinned_card_window(&app, state.db.clone(), &card, None, None);
-        }
-    }
-    Ok(())
-}
-
-#[tauri::command]
 async fn open_new_card_window(
     app: AppHandle,
     pinboard_id: Option<i64>,
 ) -> Result<(), String> {
-    if let Some(existing) = app.get_webview_window("newcard") {
-        if let Some(work) = platform::get_cursor_monitor_work_area() {
-            let sf = work.scale_factor.max(1.0);
-            let pw = (500.0 * sf).round() as i32;
-            let ph = (480.0 * sf).round() as i32;
-            let x = work.x + (work.width - pw) / 2;
-            let y = work.y + (work.height - ph) / 2;
-            #[cfg(target_os = "windows")]
-            if let Ok(hwnd) = existing.hwnd() {
-                platform::set_window_bounds_atomic_z(hwnd.0 as isize, x, y, pw, ph, true);
-                platform::remove_window_border_artifacts(hwnd.0 as isize, false);
-            }
+    if is_window_ready("newcard") {
+        if let Some(existing) = app.get_webview_window("newcard") {
+            position_newcard_window(&existing);
+            let _ = existing.show();
+            let _ = existing.set_focus();
+            let _ = app.emit_to("newcard", "newcard-init", serde_json::json!({ "pinboardId": pinboard_id }));
+            return Ok(());
         }
-        let _ = existing.show();
-        let _ = existing.set_focus();
-        let _ = app.emit_to("newcard", "newcard-init", serde_json::json!({ "pinboardId": pinboard_id }));
+    }
+    if !mark_window_creating("newcard") {
         return Ok(());
     }
 
@@ -3498,7 +4020,7 @@ async fn open_new_card_window(
         "index.html?view=newcard".to_string()
     };
 
-    let win = tauri::WebviewWindowBuilder::new(&app, "newcard", tauri::WebviewUrl::App(url.into()))
+    let res = tauri::WebviewWindowBuilder::new(&app, "newcard", tauri::WebviewUrl::App(url.into()))
         .title("LikePaste · 新建卡片")
         .inner_size(500.0, 480.0)
         .resizable(true)
@@ -3508,9 +4030,25 @@ async fn open_new_card_window(
         .skip_taskbar(false)
         .visible(false)
         .shadow(false)
-        .build()
-        .map_err(|e| format!("创建新建卡片窗口失败: {e}"))?;
+        .build();
 
+    let win = match res {
+        Ok(w) => w,
+        Err(e) => {
+            clear_window_slot("newcard");
+            return Err(format!("创建新建卡片窗口失败: {e}"));
+        }
+    };
+
+    #[cfg(target_os = "windows")]
+    if let Ok(hwnd) = win.hwnd() {
+        platform::remove_window_border_artifacts(hwnd.0 as isize, false);
+    }
+    attach_flush_on_close(&app, &win, "newcard", false);
+    Ok(())
+}
+
+fn position_newcard_window(win: &tauri::WebviewWindow) {
     if let Some(work) = platform::get_cursor_monitor_work_area() {
         let sf = work.scale_factor.max(1.0);
         let pw = (500.0 * sf).round() as i32;
@@ -3523,18 +4061,6 @@ async fn open_new_card_window(
             platform::remove_window_border_artifacts(hwnd.0 as isize, false);
         }
     }
-    let app_handle = app.clone();
-    win.on_window_event(move |event| {
-        if let WindowEvent::CloseRequested { api, .. } = event {
-            api.prevent_close();
-            if let Some(w) = app_handle.get_webview_window("newcard") {
-                let _ = w.hide();
-            }
-        }
-    });
-    let _ = win.show();
-    let _ = win.set_focus();
-    Ok(())
 }
 
 fn compute_non_overlapping_strip_y(
@@ -3833,15 +4359,6 @@ fn set_capsule_preview_mode(
             platform::set_window_bounds_fast(hwnd.0 as isize, orig_x, orig_y, cap_pw, cap_ph);
         }
         Ok("closed".to_string())
-    }
-}
-
-#[tauri::command]
-fn hide_all_pinned_cards(app: AppHandle) {
-    for (label, win) in app.webview_windows() {
-        if label.starts_with("pin_card_") {
-            let _ = win.hide();
-        }
     }
 }
 
@@ -4303,6 +4820,8 @@ fn hide_smart_action(app: AppHandle) {
             }
         }
         let _ = win.hide();
+        set_webview_low_memory(&win, true);
+        schedule_idle_reaper(&app, "smart_action", 30);
     }
 }
 
@@ -4400,26 +4919,144 @@ fn test_smart_action(app: AppHandle, position: String) {
 }
 
 #[tauri::command]
-fn open_scratchpad_window(app: AppHandle) {
-    show_scratchpad_window(&app);
-}
-
-#[tauri::command]
 fn close_scratchpad_window(app: AppHandle) {
-    if let Some(win) = app.get_webview_window("scratchpad") {
-        let _ = win.hide();
-    }
+    destroy_window_now(&app, "scratchpad");
 }
 
 #[tauri::command]
 fn toggle_scratchpad_window(app: AppHandle) {
     if let Some(win) = app.get_webview_window("scratchpad") {
         if win.is_visible().unwrap_or(false) {
-            let _ = win.hide();
+            destroy_window_now(&app, "scratchpad");
         } else {
             show_scratchpad_window(&app);
         }
+    } else {
+        show_scratchpad_window(&app);
     }
+}
+
+#[tauri::command]
+fn window_ready(app: AppHandle, label: String) {
+    if let Ok(mut map) = WINDOW_LIFECYCLE.lock() {
+        let entry = map.entry(label.clone()).or_insert(WindowSlot {
+            status: WindowStatus::Ready,
+            gen: 0,
+        });
+        if entry.status == WindowStatus::Destroying {
+            return;
+        }
+        entry.status = WindowStatus::Ready;
+        entry.gen = entry.gen.saturating_add(1);
+    }
+    let Some(win) = app.get_webview_window(&label) else {
+        return;
+    };
+    set_webview_low_memory(&win, false);
+    match label.as_str() {
+        "settings" => {
+            position_settings_window(&win);
+            let _ = win.show();
+            position_settings_window(&win);
+            let _ = win.set_focus();
+        }
+        "stack" => {
+            position_stack_window(&win);
+            let _ = win.show();
+            let _ = win.set_focus();
+            emit_stack_updated(&app);
+        }
+        "scratchpad" => {
+            position_scratchpad_window(&win);
+            let _ = win.show();
+            let _ = win.set_focus();
+            emit_scratchpad_updated(&app);
+        }
+        "newcard" => {
+            position_newcard_window(&win);
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+        "quicklook" => {
+            if let Some(state) = app.try_state::<AppState>() {
+                let item_opt = state.quicklook_item.lock().ok().and_then(|g| g.clone());
+                let mode_str = state
+                    .quicklook_mode
+                    .lock()
+                    .ok()
+                    .map(|g| g.clone())
+                    .unwrap_or_else(|| "preview".to_string());
+                if let Some(item) = item_opt {
+                    apply_quicklook_bounds(&app, &state, &item, &mode_str);
+                    let _ = win.show();
+                    apply_quicklook_bounds(&app, &state, &item, &mode_str);
+                    let _ = win.set_focus();
+                }
+            }
+        }
+        "smart_action" => {
+            let pos = SMART_ACTION_LAST_POS
+                .lock()
+                .ok()
+                .map(|g| g.clone())
+                .unwrap_or_else(|| "bottom-right".to_string());
+            position_smart_action_window(&win, &pos);
+            #[cfg(target_os = "windows")]
+            if let Ok(hwnd) = win.hwnd() {
+                platform::remove_window_border_artifacts(hwnd.0 as isize, true);
+                platform::make_window_no_activate_clickable(hwnd.0 as isize);
+                platform::show_window_no_activate(hwnd.0 as isize);
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = win.show();
+            }
+        }
+        "image_quick_access" => {
+            #[cfg(target_os = "windows")]
+            if let Ok(hwnd) = win.hwnd() {
+                platform::remove_window_border_artifacts(hwnd.0 as isize, false);
+                platform::make_window_no_activate_clickable(hwnd.0 as isize);
+                platform::show_window_no_activate(hwnd.0 as isize);
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = win.show();
+            }
+        }
+        "popup_menu" => {
+            if let Some((x, y, phys_w, phys_h)) = PENDING_POPUP_BOUNDS.lock().ok().and_then(|g| *g) {
+                if let Ok(hwnd) = win.hwnd() {
+                    platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, phys_w, phys_h);
+                }
+            }
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+        _ => {}
+    }
+}
+
+#[tauri::command]
+fn confirm_window_destroy(app: AppHandle, label: String) {
+    destroy_window_now(&app, &label);
+}
+
+#[tauri::command]
+fn take_pending_smart_action() -> Option<SmartActionPayload> {
+    PENDING_SMART_ACTION
+        .lock()
+        .ok()
+        .and_then(|mut g| g.take().map(|(p, _)| p))
+}
+
+#[tauri::command]
+fn take_pending_image_qa() -> Vec<ImageQuickAccessPayload> {
+    PENDING_IMAGE_QA
+        .lock()
+        .ok()
+        .and_then(|mut g| g.take().map(|(v, _)| v))
+        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -4549,9 +5186,9 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .register_uri_scheme_protocol("likepaste-img", |ctx, request| {
-            static PREVIEW_CACHE: once_cell::sync::Lazy<
+            static PREVIEW_CACHE: std::sync::LazyLock<
                 std::sync::Mutex<Vec<(String, &'static str, Vec<u8>)>>,
-            > = once_cell::sync::Lazy::new(|| std::sync::Mutex::new(Vec::new()));
+            > = std::sync::LazyLock::new(|| std::sync::Mutex::new(Vec::new()));
 
             let raw_path = request.uri().path().trim_start_matches('/');
             // Sanitize to basename only so it cannot escape images_dir
@@ -4643,8 +5280,14 @@ pub fn run() {
                                     };
                                     if let Some((mime, bytes)) = encoded {
                                         if let Ok(mut cache) = PREVIEW_CACHE.lock() {
-                                            if cache.len() >= 24 {
-                                                cache.remove(0);
+                                            const MAX_PREVIEW_CACHE_BYTES: usize = 16 * 1024 * 1024;
+                                            let mut total_bytes: usize = cache.iter().map(|(_, _, b)| b.len()).sum();
+                                            while !cache.is_empty()
+                                                && (cache.len() >= 24
+                                                    || total_bytes + bytes.len() > MAX_PREVIEW_CACHE_BYTES)
+                                            {
+                                                let evicted = cache.remove(0);
+                                                total_bytes = total_bytes.saturating_sub(evicted.2.len());
                                             }
                                             cache.push((cache_key, mime, bytes.clone()));
                                         }
@@ -4707,6 +5350,7 @@ pub fn run() {
                 db: db.clone(),
                 db_path: db_path.clone(),
                 quicklook_item: Mutex::new(None),
+                quicklook_mode: Mutex::new("preview".to_string()),
                 keep_open: AtomicBool::new(initial_keep_open),
                 stack_items: Mutex::new(Vec::new()),
                 stack_auto_collect: AtomicBool::new(false),
@@ -4772,108 +5416,6 @@ pub fn run() {
                 });
             }
 
-            if let Some(ql) = app.get_webview_window("quicklook") {
-                #[cfg(target_os = "windows")]
-                if let Ok(hwnd) = ql.hwnd() {
-                    platform::remove_window_border_artifacts(hwnd.0 as isize, false);
-                }
-                let app_handle = app.handle().clone();
-                ql.on_window_event(move |event| {
-                    // Only hide on explicit CloseRequested (do NOT auto-hide on focus loss,
-                    // otherwise clicking Pin/Save/Edit or opening from no-activate overlay hides QuickLook!)
-                    if let WindowEvent::CloseRequested { api, .. } = event {
-                        api.prevent_close();
-                        if let Some(w) = app_handle.get_webview_window("quicklook") {
-                            let _ = w.hide();
-                        }
-                    }
-                });
-            }
-
-            if let Some(settings_win) = app.get_webview_window("settings") {
-                #[cfg(target_os = "windows")]
-                if let Ok(hwnd) = settings_win.hwnd() {
-                    platform::remove_window_border_artifacts(hwnd.0 as isize, false);
-                }
-                let app_handle = app.handle().clone();
-                settings_win.on_window_event(move |event| {
-                    if let WindowEvent::CloseRequested { api, .. } = event {
-                        api.prevent_close();
-                        if let Some(w) = app_handle.get_webview_window("settings") {
-                            let _ = w.hide();
-                        }
-                    }
-                });
-            }
-
-            if let Some(newcard_win) = app.get_webview_window("newcard") {
-                #[cfg(target_os = "windows")]
-                if let Ok(hwnd) = newcard_win.hwnd() {
-                    platform::remove_window_border_artifacts(hwnd.0 as isize, false);
-                }
-                let app_handle = app.handle().clone();
-                newcard_win.on_window_event(move |event| {
-                    if let WindowEvent::CloseRequested { api, .. } = event {
-                        api.prevent_close();
-                        if let Some(w) = app_handle.get_webview_window("newcard") {
-                            let _ = w.hide();
-                        }
-                    }
-                });
-            }
-
-            if let Some(stack_win) = app.get_webview_window("stack") {
-                #[cfg(target_os = "windows")]
-                if let Ok(hwnd) = stack_win.hwnd() {
-                    platform::remove_window_border_artifacts(hwnd.0 as isize, false);
-                }
-                let app_handle = app.handle().clone();
-                stack_win.on_window_event(move |event| {
-                    if let WindowEvent::CloseRequested { api, .. } = event {
-                        api.prevent_close();
-                        if let Some(w) = app_handle.get_webview_window("stack") {
-                            let _ = w.hide();
-                        }
-                    }
-                });
-            }
-
-            if let Some(scratch_win) = app.get_webview_window("scratchpad") {
-                #[cfg(target_os = "windows")]
-                if let Ok(hwnd) = scratch_win.hwnd() {
-                    platform::remove_window_border_artifacts(hwnd.0 as isize, false);
-                }
-                let app_handle = app.handle().clone();
-                scratch_win.on_window_event(move |event| {
-                    if let WindowEvent::CloseRequested { api, .. } = event {
-                        api.prevent_close();
-                        if let Some(w) = app_handle.get_webview_window("scratchpad") {
-                            let _ = w.hide();
-                        }
-                    }
-                });
-            }
-
-            if let Some(smart_win) = app.get_webview_window("smart_action") {
-                #[cfg(target_os = "windows")]
-                {
-                    if let Ok(hwnd) = smart_win.hwnd() {
-                        platform::remove_window_border_artifacts(hwnd.0 as isize, true);
-                        platform::make_window_no_activate_clickable(hwnd.0 as isize);
-                    }
-                }
-            }
-
-            if let Some(qa_win) = app.get_webview_window("image_quick_access") {
-                #[cfg(target_os = "windows")]
-                {
-                    if let Ok(hwnd) = qa_win.hwnd() {
-                        platform::remove_window_border_artifacts(hwnd.0 as isize, false);
-                        platform::make_window_no_activate_clickable(hwnd.0 as isize);
-                    }
-                }
-            }
-
             if let Some(toast_win) = app.get_webview_window("toast") {
                 #[cfg(target_os = "windows")]
                 {
@@ -4882,16 +5424,6 @@ pub fn run() {
                         platform::make_window_click_through_no_activate(hwnd.0 as isize);
                     }
                 }
-            }
-
-            if let Some(pm_win) = app.get_webview_window("popup_menu") {
-                let pm_clone = pm_win.clone();
-                pm_win.on_window_event(move |event| {
-                    if let WindowEvent::CloseRequested { api, .. } = event {
-                        api.prevent_close();
-                        let _ = pm_clone.hide();
-                    }
-                });
             }
 
             let _ = sync_global_shortcuts(app.handle(), &initial_settings);
@@ -5080,6 +5612,7 @@ pub fn run() {
             get_settings_file_path,
             get_log_file_path,
             save_settings,
+            apply_layout_mode,
             set_keep_open,
             resize_shelf_height,
             resize_side_width,
@@ -5089,6 +5622,7 @@ pub fn run() {
             open_quicklook,
             open_quicklook_by_id,
             get_quicklook_item,
+            get_quicklook_mode,
             update_quicklook_item,
             resize_quicklook_for_mode,
             navigate_quicklook,
@@ -5099,7 +5633,6 @@ pub fn run() {
             paste_table_as_markdown,
             paste_mathml_for_word,
             paste_image_item,
-            open_stack_window,
             close_stack_window,
             toggle_stack_window,
             get_stack_state,
@@ -5113,7 +5646,6 @@ pub fn run() {
             stack_paste_next,
             stack_paste_at,
             stack_paste_merged,
-            get_item_ocr_layout,
             run_item_ocr,
             ensure_item_ocr_layout,
             get_item_by_id,
@@ -5126,7 +5658,6 @@ pub fn run() {
             open_pin_card,
             open_pin_image_window,
             get_pinned_card,
-            list_pinned_cards,
             update_pinned_card,
             close_pinned_card,
             dock_pinned_card_strip,
@@ -5139,8 +5670,6 @@ pub fn run() {
             is_ctrl_pressed,
             set_capsule_preview_mode,
             start_ctrl_pin_drag,
-            show_all_pinned_cards,
-            hide_all_pinned_cards,
             resize_pin_window,
             save_edited_image,
             save_item_image_to_desktop,
@@ -5156,12 +5685,15 @@ pub fn run() {
             hide_smart_action,
             execute_smart_action,
             test_smart_action,
-            open_scratchpad_window,
             close_scratchpad_window,
             toggle_scratchpad_window,
             get_scratchpad_state,
             save_scratchpad_content,
             set_scratchpad_auto_collect,
+            window_ready,
+            confirm_window_destroy,
+            take_pending_smart_action,
+            take_pending_image_qa,
             append_to_scratchpad,
             append_batch_to_scratchpad,
             run_history_cleanup,

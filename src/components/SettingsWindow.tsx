@@ -34,6 +34,7 @@ import {
 import {
   clearUnpinned,
   closeSettings,
+  confirmWindowDestroy,
   exportBackupToDesktop,
   getLogFilePath,
   getSettings,
@@ -42,6 +43,7 @@ import {
   importBackupFromJson,
   listPinboards,
   listRunningApps,
+  notifyWindowReady,
   resolveImageSrc,
   revealInExplorer,
   runHistoryCleanup,
@@ -157,6 +159,7 @@ export const SettingsWindow: React.FC = () => {
     });
 
     let unlisten: (() => void) | undefined;
+    let unFlush: (() => void) | undefined;
     void subscribeSettingsUpdated((s) => {
       loadedRef.current = true;
       draftRef.current = s;
@@ -164,6 +167,27 @@ export const SettingsWindow: React.FC = () => {
     }).then((fn) => {
       unlisten = fn;
     });
+
+    void import('@tauri-apps/api/event')
+      .then(({ listen }) =>
+        listen('flush-and-destroy', () => {
+          if (loadedRef.current) {
+            void saveSettings(draftRef.current)
+              .catch(() => {})
+              .finally(() => {
+                void confirmWindowDestroy('settings');
+              });
+          } else {
+            void confirmWindowDestroy('settings');
+          }
+        })
+      )
+      .then((fn) => {
+        unFlush = fn;
+      })
+      .catch(() => {});
+
+    void notifyWindowReady('settings');
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -179,6 +203,7 @@ export const SettingsWindow: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     return () => {
       unlisten?.();
+      unFlush?.();
       window.removeEventListener('keydown', onKeyDown);
     };
   }, []);

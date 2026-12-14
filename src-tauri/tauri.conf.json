@@ -26,109 +26,6 @@
         "dragDropEnabled": false
       },
       {
-        "label": "quicklook",
-        "title": "QuickLook 预览",
-        "url": "index.html?view=quicklook",
-        "width": 720,
-        "height": 520,
-        "resizable": true,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "visible": false,
-        "shadow": false,
-        "dragDropEnabled": false
-      },
-      {
-        "label": "settings",
-        "title": "LikePaste · 偏好设置",
-        "url": "index.html?view=settings",
-        "width": 720,
-        "height": 600,
-        "resizable": true,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": true,
-        "skipTaskbar": false,
-        "visible": false,
-        "shadow": false
-      },
-      {
-        "label": "newcard",
-        "title": "LikePaste · 新建卡片",
-        "url": "index.html?view=newcard",
-        "width": 500,
-        "height": 480,
-        "resizable": true,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": true,
-        "skipTaskbar": false,
-        "visible": false,
-        "shadow": false
-      },
-      {
-        "label": "stack",
-        "title": "LikePaste · 连续粘贴队列",
-        "url": "index.html?view=stack",
-        "width": 380,
-        "height": 520,
-        "resizable": true,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": true,
-        "skipTaskbar": false,
-        "visible": false,
-        "shadow": false,
-        "dragDropEnabled": false
-      },
-      {
-        "label": "scratchpad",
-        "title": "LikePaste · 临时收集箱",
-        "url": "index.html?view=scratchpad",
-        "width": 440,
-        "height": 540,
-        "resizable": true,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": true,
-        "skipTaskbar": false,
-        "visible": false,
-        "shadow": false,
-        "dragDropEnabled": false
-      },
-      {
-        "label": "smart_action",
-        "title": "LikePaste Smart Action",
-        "url": "index.html?view=smart-action",
-        "width": 360,
-        "height": 88,
-        "resizable": false,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "focus": false,
-        "visible": false,
-        "shadow": false
-      },
-      {
-        "label": "image_quick_access",
-        "title": "LikePaste Image Quick Access",
-        "url": "index.html?view=image-quick-access",
-        "width": 292,
-        "height": 172,
-        "resizable": false,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "focus": false,
-        "visible": false,
-        "shadow": false
-      },
-      {
         "label": "toast",
         "title": "LikePaste Toast",
         "url": "index.html?view=toast",
@@ -142,29 +39,10 @@
         "focus": false,
         "visible": false,
         "shadow": false
-      },
-      {
-        "label": "popup_menu",
-        "title": "LikePaste Menu",
-        "url": "index.html?view=popup-menu",
-        "width": 232,
-        "height": 260,
-        "resizable": false,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "focus": false,
-        "visible": false,
-        "shadow": false
       }
     ],
     "security": {
-      "csp": "default-src 'self' ipc: http://ipc.localhost https://ipc.localhost likepaste-img: http://likepaste-img.localhost https://likepaste-img.localhost asset: http://asset.localhost https://asset.localhost; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: likepaste-img: http://likepaste-img.localhost https://likepaste-img.localhost asset: http://asset.localhost https://asset.localhost; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost likepaste-img: http://likepaste-img.localhost https://likepaste-img.localhost asset: http://asset.localhost https://asset.localhost https://api.github.com; object-src 'none'; base-uri 'none'",
-      "assetProtocol": {
-        "enable": true,
-        "scope": ["$APPDATA/images/**"]
-      }
+      "csp": "default-src 'self' ipc: http://ipc.localhost https://ipc.localhost likepaste-img: http://likepaste-img.localhost https://likepaste-img.localhost; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: likepaste-img: http://likepaste-img.localhost https://likepaste-img.localhost; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost likepaste-img: http://likepaste-img.localhost https://likepaste-img.localhost https://api.github.com; object-src 'none'; base-uri 'none'"
     }
   },
   "bundle": {

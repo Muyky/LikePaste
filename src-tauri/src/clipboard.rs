@@ -1,6 +1,5 @@
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
-use once_cell::sync::Lazy;
+use std::sync::{Arc, LazyLock, Mutex};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
 
@@ -14,7 +13,7 @@ use crate::win32_helper::platform;
 static SUPPRESS_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 const SUPPRESS_WINDOW_MS: u64 = 1500;
 static LAST_CLIPBOARD_SEQ: AtomicU32 = AtomicU32::new(0);
-static LAST_PAYLOAD_SIG: Lazy<Mutex<String>> = Lazy::new(|| Mutex::new(String::new()));
+static LAST_PAYLOAD_SIG: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(String::new()));
 
 fn now_millis() -> u64 {
     std::time::SystemTime::now()

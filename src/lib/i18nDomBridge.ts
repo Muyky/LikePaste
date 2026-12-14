@@ -3,10 +3,6 @@ import type { AppLanguage } from '../types';
 
 let currentLang: AppLanguage = 'zh-CN';
 
-export function getActiveLanguage(): AppLanguage {
-  return currentLang;
-}
-
 export function isEnglishLanguage(): boolean {
   return currentLang.toLowerCase().startsWith('en');
 }
@@ -1035,7 +1031,7 @@ const ZH_TO_EN_PATTERNS: Array<[RegExp, PatternReplacement]> = [
 
 const CJK_RE = /[\u4e00-\u9fff]/;
 
-export function translateTextToEnglish(raw: string): string {
+function translateTextToEnglish(raw: string): string {
   if (!raw || !CJK_RE.test(raw)) return raw;
   const trimmed = raw.trim();
   const exact = ZH_TO_EN_EXACT[trimmed];

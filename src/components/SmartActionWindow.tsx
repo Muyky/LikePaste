@@ -13,8 +13,10 @@ import {
   executeSmartAction,
   getSettings,
   hideSmartAction,
+  notifyWindowReady,
   subscribeSettingsUpdated,
   subscribeSmartActionShow,
+  takePendingSmartAction,
 } from '../lib/api';
 import type { SmartActionButton, SmartActionPayload, ThemeMode } from '../types';
 
@@ -103,7 +105,7 @@ export const SmartActionWindow: React.FC = () => {
       unSettings = fn;
     });
 
-    void subscribeSmartActionShow((next) => {
+    const pushSmartAction = (next: SmartActionPayload) => {
       clearTimers();
       setDoneText(null);
       setHovered(false);
@@ -122,8 +124,15 @@ export const SmartActionWindow: React.FC = () => {
       window.requestAnimationFrame(() => {
         window.requestAnimationFrame(() => setBarDraining(true));
       });
-    }).then((fn) => {
+    };
+
+    void subscribeSmartActionShow(pushSmartAction).then((fn) => {
       unSmart = fn;
+    });
+
+    void takePendingSmartAction().then((pending) => {
+      if (pending) pushSmartAction(pending);
+      void notifyWindowReady('smart_action');
     });
 
     return () => {

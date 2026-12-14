@@ -10,7 +10,7 @@ export type TextTransformKind =
   | 'uppercase'
   | 'lowercase';
 
-export interface TextTransformOption {
+interface TextTransformOption {
   id: TextTransformKind;
   label: string;
   desc: string;
@@ -29,7 +29,7 @@ export const TEXT_TRANSFORM_OPTIONS: TextTransformOption[] = [
   { id: 'lowercase', label: '全转小写', desc: 'all lowercase' },
 ];
 
-export type TransformResult =
+type TransformResult =
   | { ok: true; text: string; message: string }
   | { ok: false; error: string };
 

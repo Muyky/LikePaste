@@ -8,6 +8,7 @@ interface LiveTextImageProps {
   highlightQuery?: string;
   interactive?: boolean;
   autoFetchLayout?: boolean;
+  maxDim?: number;
   zoomable?: boolean;
   checkerboard?: boolean;
   className?: string;
@@ -211,6 +212,7 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
   highlightQuery,
   interactive = true,
   autoFetchLayout = true,
+  maxDim = 2048,
   zoomable = false,
   checkerboard = false,
   className = '',
@@ -661,7 +663,7 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
   const coordW = localLayout?.width || effectiveNatural.w || 1;
   const coordH = localLayout?.height || effectiveNatural.h || 1;
   const layerScale = renderedSize.w > 0 && coordW > 0 ? renderedSize.w / coordW : 1;
-  const imgSrc = resolveImageSrc(item.textContent, useOriginalSrc ? undefined : 2048);
+  const imgSrc = resolveImageSrc(item.textContent, useOriginalSrc ? undefined : maxDim);
   const isPixelated = zoomable && actualPct >= 400;
 
   return (

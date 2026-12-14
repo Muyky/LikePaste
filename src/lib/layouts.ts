@@ -1,6 +1,6 @@
 import type { LayoutMode } from '../types';
 
-export interface LayoutModeOption {
+interface LayoutModeOption {
   id: LayoutMode;
   label: string;
   shortLabel: string;
@@ -53,7 +53,7 @@ export const LAYOUT_MODE_OPTIONS: LayoutModeOption[] = [
   },
 ];
 
-export const LAYOUT_CYCLE_ORDER: LayoutMode[] = [
+const LAYOUT_CYCLE_ORDER: LayoutMode[] = [
   'bottom',
   'top',
   'side-right',

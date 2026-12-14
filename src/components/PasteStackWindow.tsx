@@ -11,8 +11,10 @@ import {
 } from 'lucide-react';
 import {
   closeStackWindow,
+  confirmWindowDestroy,
   getSettings,
   getStackState,
+  notifyWindowReady,
   resolveImageSrc,
   stackClear,
   stackPasteAt,
@@ -57,6 +59,7 @@ export const PasteStackWindow: React.FC = () => {
 
     let unStack: (() => void) | undefined;
     let unSettings: (() => void) | undefined;
+    let unFlush: (() => void) | undefined;
 
     void subscribeStackUpdated((next) => setStack(next)).then((fn) => {
       unStack = fn;
@@ -67,6 +70,18 @@ export const PasteStackWindow: React.FC = () => {
     }).then((fn) => {
       unSettings = fn;
     });
+    void import('@tauri-apps/api/event')
+      .then(({ listen }) =>
+        listen('flush-and-destroy', () => {
+          void confirmWindowDestroy('stack');
+        })
+      )
+      .then((fn) => {
+        unFlush = fn;
+      })
+      .catch(() => {});
+
+    void notifyWindowReady('stack');
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -82,6 +97,7 @@ export const PasteStackWindow: React.FC = () => {
     return () => {
       unStack?.();
       unSettings?.();
+      unFlush?.();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('focus', onFocus);
     };
@@ -303,7 +319,7 @@ export const PasteStackWindow: React.FC = () => {
                     />
                   ) : item.contentType === 'image' ? (
                     <img
-                      src={resolveImageSrc(item.textContent)}
+                      src={resolveImageSrc(item.textContent, 480)}
                       alt=""
                       draggable={false}
                       className="mt-0.5 h-9 w-12 shrink-0 rounded-lg border border-slate-900/10 object-cover dark:border-white/10"

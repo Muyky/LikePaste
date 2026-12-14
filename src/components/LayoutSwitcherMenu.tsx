@@ -11,7 +11,7 @@ import {
 import { LAYOUT_MODE_OPTIONS } from '../lib/layouts';
 import type { LayoutMode } from '../types';
 
-export function getLayoutIcon(mode: LayoutMode): React.ComponentType<{ className?: string }> {
+function getLayoutIcon(mode: LayoutMode): React.ComponentType<{ className?: string }> {
   switch (mode) {
     case 'top':
       return PanelTop;

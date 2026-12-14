@@ -11,7 +11,7 @@ export type CopyToastPosition =
   | 'bottom-center'
   | 'bottom-right'
   | 'near-cursor';
-export type PinImageSizeMode = 'adaptive' | 'scale' | 'match-floating';
+type PinImageSizeMode = 'adaptive' | 'scale' | 'match-floating';
 
 export type LayoutMode =
   | 'bottom'
@@ -52,7 +52,7 @@ export interface OcrWordBox {
   h: number;
 }
 
-export interface OcrLineBox {
+interface OcrLineBox {
   text: string;
   x: number;
   y: number;
@@ -95,18 +95,18 @@ export interface SmartRule {
   actionSensitiveTtl?: number | null;
 }
 
-export interface TypeStat {
+interface TypeStat {
   contentType: string;
   count: number;
 }
 
-export interface AppStat {
+interface AppStat {
   sourceApp: string;
   sourceColor: string;
   count: number;
 }
 
-export interface DailyStat {
+interface DailyStat {
   date: string;
   count: number;
 }
@@ -166,7 +166,6 @@ export interface PinnedCard {
   alwaysOnTop: boolean;
   title?: string | null;
   color: string;
-  contentOverride?: string | null;
   extraItemIds?: number[];
   createdAt: number;
   updatedAt: number;
@@ -185,7 +184,6 @@ export interface PinnedCardPatch {
   alwaysOnTop?: boolean;
   title?: string;
   color?: string;
-  contentOverride?: string;
   extraItemIds?: number[];
 }
 

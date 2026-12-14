@@ -12,14 +12,18 @@ import {
 } from 'lucide-react';
 import {
   closeScratchpadWindow,
+  confirmWindowDestroy,
   getScratchpadState,
   getSettings,
+  notifyWindowReady,
   saveScratchpadContent,
   setScratchpadAutoCollect,
   subscribeScratchpadUpdated,
   subscribeSettingsUpdated,
 } from '../lib/api';
-import { MarkdownView } from './MarkdownView';
+const LazyMarkdownView = React.lazy(() =>
+  import('./MarkdownView').then((m) => ({ default: m.MarkdownView }))
+);
 import type { ThemeMode } from '../types';
 
 export const ScratchpadWindow: React.FC = () => {
@@ -29,6 +33,20 @@ export const ScratchpadWindow: React.FC = () => {
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const [copiedMsg, setCopiedMsg] = useState(false);
   const saveTimerRef = useRef<number | null>(null);
+  const contentRef = useRef(content);
+  contentRef.current = content;
+  const dirtyRef = useRef(false);
+
+  const flushPendingSave = async () => {
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (dirtyRef.current) {
+      dirtyRef.current = false;
+      await saveScratchpadContent(contentRef.current).catch(() => {});
+    }
+  };
 
   useEffect(() => {
     const apply = (mode: ThemeMode) => {
@@ -48,8 +66,10 @@ export const ScratchpadWindow: React.FC = () => {
 
     let unPad: (() => void) | undefined;
     let unSettings: (() => void) | undefined;
+    let unFlush: (() => void) | undefined;
 
     void subscribeScratchpadUpdated((st) => {
+      dirtyRef.current = false;
       setContent(st.content);
       setAutoCollect(st.autoCollect);
     }).then((fn) => {
@@ -60,15 +80,33 @@ export const ScratchpadWindow: React.FC = () => {
       unSettings = fn;
     });
 
+    void import('@tauri-apps/api/event')
+      .then(({ listen }) =>
+        listen('flush-and-destroy', () => {
+          void flushPendingSave().finally(() => {
+            void confirmWindowDestroy('scratchpad');
+          });
+        })
+      )
+      .then((fn) => {
+        unFlush = fn;
+      })
+      .catch(() => {});
+
+    void notifyWindowReady('scratchpad');
+
     const onFocus = () => {
       void getScratchpadState().then((st) => {
+        dirtyRef.current = false;
         setContent(st.content);
         setAutoCollect(st.autoCollect);
       });
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        void closeScratchpadWindow();
+        void flushPendingSave().finally(() => {
+          void closeScratchpadWindow();
+        });
       }
     };
     window.addEventListener('focus', onFocus);
@@ -78,6 +116,7 @@ export const ScratchpadWindow: React.FC = () => {
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
       unPad?.();
       unSettings?.();
+      unFlush?.();
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('keydown', onKeyDown);
     };
@@ -85,8 +124,10 @@ export const ScratchpadWindow: React.FC = () => {
 
   const handleChangeContent = (next: string) => {
     setContent(next);
+    dirtyRef.current = true;
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     saveTimerRef.current = window.setTimeout(() => {
+      dirtyRef.current = false;
       void saveScratchpadContent(next);
     }, 300);
   };
@@ -147,7 +188,11 @@ export const ScratchpadWindow: React.FC = () => {
           <button
             type="button"
             title="隐藏收集箱 (Esc)"
-            onClick={() => void closeScratchpadWindow()}
+            onClick={() =>
+              void flushPendingSave().finally(() => {
+                void closeScratchpadWindow();
+              })
+            }
             className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-900/6 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
           >
             <X className="h-4 w-4" />
@@ -210,7 +255,15 @@ export const ScratchpadWindow: React.FC = () => {
         {previewMode ? (
           <div className="h-full overflow-y-auto rounded-xl bg-slate-900/[0.03] p-3.5 dark:bg-black/25">
             {content.trim() ? (
-              <MarkdownView content={content} />
+              <React.Suspense
+                fallback={
+                  <pre className="whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-700 dark:text-slate-200">
+                    {content}
+                  </pre>
+                }
+              >
+                <LazyMarkdownView content={content} />
+              </React.Suspense>
             ) : (
               <div className="flex h-full items-center justify-center text-xs text-slate-400">
                 收集箱为空，开启「自动摘录」或输入 Markdown 笔记

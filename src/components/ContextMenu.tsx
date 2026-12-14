@@ -25,7 +25,7 @@ import {
   Trash2,
   Wand2,
 } from 'lucide-react';
-import { hasLatexMath } from './MarkdownView';
+import { hasLatexMath } from '../lib/markdownMath';
 import { translate } from '../lib/i18n';
 import { TEXT_TRANSFORM_OPTIONS, type TextTransformKind } from '../lib/textTransforms';
 import type { AppLanguage, ClipboardItem, Pinboard } from '../types';

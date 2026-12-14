@@ -262,8 +262,8 @@ fn preprocess_image_for_ocr(
     ))
 }
 
-static OCR_CONCURRENCY_GUARD: once_cell::sync::Lazy<std::sync::Mutex<()>> =
-    once_cell::sync::Lazy::new(|| std::sync::Mutex::new(()));
+static OCR_CONCURRENCY_GUARD: std::sync::LazyLock<std::sync::Mutex<()>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(()));
 
 /// Determines whether a primary OCR result looks like non-CJK (English / code / numbers)
 /// or empty, warranting a secondary pass with the `en-US` WinRT OCR engine on CJK systems.

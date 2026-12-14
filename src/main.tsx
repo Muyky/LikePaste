@@ -1,6 +1,5 @@
 import React, { Suspense, lazy } from 'react';
 import ReactDOM from 'react-dom/client';
-import 'katex/dist/katex.min.css';
 import './index.css';
 import { initGlobalI18nBridge } from './lib/i18nDomBridge';
 

@@ -10,7 +10,7 @@ import {
 import type { AppLanguage, CardColorMode, ClipboardItem, Pinboard } from '../types';
 import { isEnglishLanguage } from '../lib/i18nDomBridge';
 
-export interface CompactCardItemProps {
+interface CompactCardItemProps {
   item: ClipboardItem;
   index: number;
   variant: 'drawer' | 'row';
@@ -186,7 +186,7 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
             className="h-8 w-8 shrink-0 cursor-grab overflow-hidden rounded-lg border border-slate-900/10 bg-slate-900/5 active:cursor-grabbing dark:border-white/10"
           >
             <img
-              src={resolveImageSrc(item.textContent)}
+              src={resolveImageSrc(item.textContent, 480)}
               alt={title}
               loading="lazy"
               draggable={false}
@@ -433,7 +433,7 @@ const CompactCardItemInner: React.FC<CompactCardItemProps> = ({
               className="h-12 w-20 shrink-0 cursor-grab overflow-hidden rounded-lg bg-slate-900/5 active:cursor-grabbing dark:bg-black/35"
             >
               <img
-                src={resolveImageSrc(item.textContent)}
+                src={resolveImageSrc(item.textContent, 480)}
                 alt={title}
                 loading="lazy"
                 draggable={false}

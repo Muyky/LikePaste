@@ -1,13 +1,12 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicIsize, Ordering};
-use std::sync::Mutex;
-use once_cell::sync::Lazy;
+use std::sync::{LazyLock, Mutex};
 use sha2::{Digest, Sha256};
 
 static LAST_FOREGROUND_HWND: AtomicIsize = AtomicIsize::new(0);
-static APP_ICON_CACHE: Lazy<Mutex<HashMap<String, (Option<String>, String)>>> =
-    Lazy::new(|| Mutex::new(HashMap::new()));
+static APP_ICON_CACHE: LazyLock<Mutex<HashMap<String, (Option<String>, String)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 #[derive(Debug, Clone)]
 pub struct ForegroundAppInfo {
@@ -80,7 +79,6 @@ pub mod platform {
     };
     use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
     use windows::Win32::System::Ole::{CF_DIB, CF_UNICODETEXT};
-    use windows::Win32::System::ProcessStatus::EmptyWorkingSet;
     use windows::Win32::System::Registry::{
         RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
         HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_SZ,
@@ -267,13 +265,6 @@ pub mod platform {
             };
             let _ = RegCloseKey(hkey);
             res
-        }
-    }
-
-    /// Returns idle physical memory pages back to Windows when the shelf hides.
-    pub fn trim_working_set() {
-        unsafe {
-            let _ = EmptyWorkingSet(GetCurrentProcess());
         }
     }
 
@@ -508,6 +499,9 @@ pub mod platform {
                         None => (None, fallback),
                     };
                     if let Ok(mut cache) = APP_ICON_CACHE.lock() {
+                        if cache.len() >= 64 {
+                            cache.clear();
+                        }
                         cache.insert(cache_key, entry.clone());
                     }
                     entry
@@ -626,6 +620,9 @@ pub mod platform {
                         None => (None, fallback),
                     };
                     if let Ok(mut cache) = APP_ICON_CACHE.lock() {
+                        if cache.len() >= 64 {
+                            cache.clear();
+                        }
                         cache.insert(cache_key, entry.clone());
                     }
                     entry.0

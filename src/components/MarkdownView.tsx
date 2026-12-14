@@ -1,5 +1,6 @@
 import React from 'react';
 import katex from 'katex';
+import 'katex/dist/katex.min.css';
 import { openExternalUrl } from '../lib/api';
 import { highlightCodeHtml } from '../lib/highlight';
 
@@ -32,89 +33,6 @@ function renderKatexHtml(expr: string, displayMode: boolean): string {
   } catch {
     return '';
   }
-}
-
-export function hasLatexMath(text: string): boolean {
-  const t = text.trim();
-  if (t.length < 4) return false;
-  if (/\$\$[\s\S]+?\$\$/.test(t)) return true;
-  if (/\\\[[\s\S]+?\\\]/.test(t)) return true;
-  if (/\\\(.+?\\\)/.test(t)) return true;
-  if (/\\begin\{(equation|align|aligned|gather|matrix|pmatrix|bmatrix|vmatrix|cases)\*?\}/.test(t)) {
-    return true;
-  }
-  // Inline $...$ containing clear LaTeX syntax (commands, superscript/subscript, or operators)
-  if (/\$(?!\s)(?:[^$\n]*?(?:\\[a-zA-Z]+|[_^]\{?[^}\s]+\}?))[^$\n]*?(?<!\s)\$/.test(t)) {
-    return true;
-  }
-  return false;
-}
-
-/// Converts a LaTeX math string (single formula or text with $$...$$ / \[...\] / $...$)
-/// into standard W3C MathML HTML fragment that Microsoft Word natively converts into an editable Word Equation.
-export function latexToWordMathML(raw: string): string | null {
-  const t = raw.trim();
-  if (!t) return null;
-  let expr = t;
-  const blockDollar = /^\$\$([\s\S]+?)\$\$$/.exec(t);
-  const blockBracket = /^\\\[([\s\S]+?)\\\]$/.exec(t);
-  const inlineParen = /^\\\(([\s\S]+?)\\\)$/.exec(t);
-  const inlineDollar = /^\$([^$\n]+)\$$/.exec(t);
-
-  if (blockDollar) {
-    expr = blockDollar[1].trim();
-  } else if (blockBracket) {
-    expr = blockBracket[1].trim();
-  } else if (inlineParen) {
-    expr = inlineParen[1].trim();
-  } else if (inlineDollar) {
-    expr = inlineDollar[1].trim();
-  } else {
-    // Extract first formula block if mixed with prose
-    const firstBlock =
-      /\$\$([\s\S]+?)\$\$/.exec(t) ||
-      /\\\[([\s\S]+?)\\\]/.exec(t) ||
-      /\\\(([\s\S]+?)\\\)/.exec(t) ||
-      /\$(?!\s)([^$\n]*?(?:\\[a-zA-Z]+|[_^]\{?[^}\s]+\}?)[^$\n]*?)(?<!\s)\$/.exec(t);
-    if (firstBlock) {
-      expr = firstBlock[1].trim();
-    }
-  }
-
-  try {
-    const rendered = katex.renderToString(expr, {
-      displayMode: true,
-      output: 'mathml',
-      throwOnError: false,
-      strict: false,
-    });
-    const m = /<math[\s\S]*?<\/math>/.exec(rendered);
-    return m ? m[0] : rendered;
-  } catch {
-    return null;
-  }
-}
-
-export function looksLikeMarkdown(text: string): boolean {
-  const t = text.trim();
-  if (t.length < 6) return false;
-  if (hasLatexMath(t)) return true;
-  if (t.length < 12) return false;
-
-  // Reject obvious code snippets (Python # comments, SQL pipes, JSON, C-like braces)
-  if (/^(import |from |def |class |SELECT |INSERT |UPDATE |CREATE |\{|\[)/i.test(t)) {
-    return false;
-  }
-
-  let score = 0;
-  if (/^#{1,6}\s+[^\s#].+/m.test(t)) score += 2;
-  if (/```[\s\S]*?```/.test(t)) score += 3;
-  if (/^\s*[-*+]\s+\[[ xX]\]\s+.+/m.test(t)) score += 3;
-  if (/\[[^\]]+\]\(https?:\/\/[^)]+\)/.test(t)) score += 2;
-  if (/^\|.+\|\s*\n\|[\s:|-]+\|/m.test(t)) score += 3;
-  if (/\*\*[^*\n]{2,}\*\*/.test(t)) score += 1;
-  if (/^>\s+.+/m.test(t)) score += 1;
-  return score >= 3;
 }
 
 function renderInline(text: string): React.ReactNode[] {

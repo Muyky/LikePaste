@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Code2, FilePlus2, X } from 'lucide-react';
 import { listen } from '@tauri-apps/api/event';
-import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
+  confirmWindowDestroy,
   createManualItem,
   getSettings,
   listPinboards,
+  notifyWindowReady,
   openPinCard,
   subscribeSettingsUpdated,
 } from '../lib/api';
@@ -70,16 +71,26 @@ export const NewCardWindow: React.FC = () => {
       unsubInit = fn;
     });
 
+    let unsubFlush: (() => void) | null = null;
+    void listen('flush-and-destroy', () => {
+      void confirmWindowDestroy('newcard');
+    }).then((fn) => {
+      unsubFlush = fn;
+    });
+
+    void notifyWindowReady('newcard');
+
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        void getCurrentWindow().hide();
+        void confirmWindowDestroy('newcard');
       }
     };
     window.addEventListener('keydown', onKey);
     return () => {
       unsubSettings?.();
       unsubInit?.();
+      unsubFlush?.();
       window.removeEventListener('keydown', onKey);
     };
   }, []);
@@ -102,7 +113,7 @@ export const NewCardWindow: React.FC = () => {
         await openPinCard(created.id, true);
       }
       setBusy(false);
-      await getCurrentWindow().hide();
+      await confirmWindowDestroy('newcard');
     } catch (err) {
       setErrMsg(String(err));
       setBusy(false);
@@ -138,7 +149,7 @@ export const NewCardWindow: React.FC = () => {
           )}
           <button
             type="button"
-            onClick={() => void getCurrentWindow().hide()}
+            onClick={() => void confirmWindowDestroy('newcard')}
             className="rounded-lg p-1 text-slate-400 hover:bg-slate-900/6 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
           >
             <X className="h-4 w-4" />
@@ -262,7 +273,7 @@ export const NewCardWindow: React.FC = () => {
         <div className="flex justify-end gap-2">
           <button
             type="button"
-            onClick={() => void getCurrentWindow().hide()}
+            onClick={() => void confirmWindowDestroy('newcard')}
             className="rounded-xl px-3.5 py-1.5 text-xs text-slate-500 hover:bg-slate-900/6 dark:hover:bg-white/10"
           >
             {t('newCard.cancel')}

@@ -6,7 +6,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 
 use crate::models::{
-    AppSettings, AppStat, BackupData, ClipboardItem, ClipboardStats, ContentType, DailyStat,
+    AppSettings, AppStat, ClipboardItem, ClipboardStats, ContentType, DailyStat,
     NewClipboardPayload, Pinboard, StorageInfo, TypeStat,
 };
 
@@ -705,173 +705,6 @@ impl Database {
         }
 
         Self::get_item_by_id_locked(&conn, id)?.ok_or_else(|| "Item not found".to_string())
-    }
-
-    #[allow(dead_code)]
-    pub fn export_backup(&self) -> Result<BackupData, String> {
-        let settings = self.get_settings();
-        let pinboards = self.list_pinboards()?;
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
-
-        let mut stmt = conn
-            .prepare(
-                "SELECT DISTINCT i.id, i.content_type, i.text_content, i.alias, i.ocr_text, i.preview_title, i.metadata_json,
-                        i.source_app, i.source_color, i.source_icon, i.char_count, i.content_hash,
-                        i.is_favorite, i.is_sensitive, i.has_rich_snapshot, i.expires_at, i.created_at, i.updated_at
-                 FROM items i
-                 LEFT JOIN item_pinboards ip ON i.id = ip.item_id
-                 WHERE ip.item_id IS NOT NULL OR i.is_favorite = 1
-                 ORDER BY i.updated_at DESC",
-            )
-            .map_err(|e| e.to_string())?;
-
-        let rows = stmt
-            .query_map([], |row| {
-                Ok(ClipboardItem {
-                    id: row.get(0)?,
-                    content_type: ContentType::from_str(&row.get::<_, String>(1)?),
-                    text_content: row.get(2)?,
-                    alias: row.get(3)?,
-                    ocr_text: row.get(4)?,
-                    preview_title: row.get(5)?,
-                    metadata_json: row.get(6)?,
-                    source_app: row.get(7)?,
-                    source_color: row.get(8)?,
-                    source_icon: row.get(9)?,
-                    char_count: row.get::<_, i64>(10)? as usize,
-                    content_hash: row.get(11)?,
-                    is_favorite: row.get::<_, i64>(12).unwrap_or(0) != 0,
-                    is_sensitive: row.get::<_, i64>(13).unwrap_or(0) != 0,
-                    has_rich_snapshot: row.get::<_, i64>(14).unwrap_or(0) != 0,
-                    expires_at: row.get(15)?,
-                    created_at: row.get(16)?,
-                    updated_at: row.get(17)?,
-                    sort_order: 0,
-                    pinboard_ids: vec![],
-                })
-            })
-            .map_err(|e| e.to_string())?;
-
-        let mut pinned_items = Vec::new();
-        for r in rows {
-            let mut it = r.map_err(|e| e.to_string())?;
-            it.pinboard_ids = Self::get_pinboard_ids_locked(&conn, it.id)?;
-            pinned_items.push(it);
-        }
-
-        Ok(BackupData {
-            version: "1.4.0".to_string(),
-            exported_at: Utc::now().timestamp_millis(),
-            settings,
-            pinboards,
-            pinned_items,
-        })
-    }
-
-    #[allow(dead_code)]
-    pub fn import_backup(&self, backup: BackupData) -> Result<(usize, usize), String> {
-        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
-        let tx = conn.transaction().map_err(|e| e.to_string())?;
-
-        // Map old pinboard id -> local pinboard id (match by name or insert new)
-        let mut board_map = std::collections::HashMap::<i64, i64>::new();
-        let mut boards_added = 0usize;
-        for pb in &backup.pinboards {
-            let existing: Option<i64> = tx
-                .query_row(
-                    "SELECT id FROM pinboards WHERE name = ?1",
-                    params![pb.name],
-                    |r| r.get(0),
-                )
-                .optional()
-                .unwrap_or(None);
-            let local_id = if let Some(eid) = existing {
-                eid
-            } else {
-                tx.execute(
-                    "INSERT INTO pinboards (name, color, sort_order) VALUES (?1, ?2, ?3)",
-                    params![pb.name, pb.color, pb.sort_order],
-                )
-                .map_err(|e| e.to_string())?;
-                boards_added += 1;
-                tx.last_insert_rowid()
-            };
-            board_map.insert(pb.id, local_id);
-        }
-
-        let mut items_added = 0usize;
-        for it in &backup.pinned_items {
-            // Never accept an image row whose file path lives outside our managed images dir:
-            // a later cleanup would otherwise delete an arbitrary user file.
-            if it.content_type.as_str() == "image" && !self.is_managed_image_path(&it.text_content) {
-                continue;
-            }
-            let existing: Option<i64> = tx
-                .query_row(
-                    "SELECT id FROM items WHERE content_hash = ?1",
-                    params![it.content_hash],
-                    |r| r.get(0),
-                )
-                .optional()
-                .unwrap_or(None);
-
-            let local_item_id = if let Some(eid) = existing {
-                if it.alias.is_some() {
-                    let _ = tx.execute(
-                        "UPDATE items SET alias = COALESCE(alias, ?1) WHERE id = ?2",
-                        params![it.alias, eid],
-                    );
-                }
-                eid
-            } else {
-                tx.execute(
-                    "INSERT INTO items (content_type, text_content, alias, preview_title, metadata_json, source_app, source_color, source_icon, char_count, content_hash, is_favorite, created_at, updated_at, sort_order)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
-                    params![
-                        it.content_type.as_str(),
-                        it.text_content,
-                        it.alias,
-                        it.preview_title,
-                        it.metadata_json,
-                        it.source_app,
-                        it.source_color,
-                        it.source_icon,
-                        it.char_count as i64,
-                        it.content_hash,
-                        if it.is_favorite { 1i64 } else { 0i64 },
-                        it.created_at,
-                        it.updated_at,
-                        it.updated_at,
-                    ],
-                )
-                .map_err(|e| e.to_string())?;
-                items_added += 1;
-                tx.last_insert_rowid()
-            };
-
-            for old_pid in &it.pinboard_ids {
-                if let Some(&new_pid) = board_map.get(old_pid) {
-                    let _ = tx.execute(
-                        "INSERT OR IGNORE INTO item_pinboards (item_id, pinboard_id, sort_order) VALUES (?1, ?2, 0)",
-                        params![local_item_id, new_pid],
-                    );
-                }
-            }
-        }
-
-        let json = serde_json::to_string(&backup.settings).map_err(|e| e.to_string())?;
-        tx.execute(
-            "INSERT INTO kv_settings (key, value) VALUES ('app_settings', ?1)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![json],
-        )
-        .map_err(|e| e.to_string())?;
-
-        tx.commit().map_err(|e| e.to_string())?;
-        if let Ok(pretty) = serde_json::to_string_pretty(&backup.settings) {
-            let _ = self.write_settings_file_atomic(&pretty);
-        }
-        Ok((boards_added, items_added))
     }
 
     fn snapshot_item_in_tx(
@@ -2966,11 +2799,11 @@ impl Database {
         id: i64,
     ) -> Result<Option<crate::models::PinnedCard>, String> {
         conn.query_row(
-            "SELECT id, item_id, kind, x, y, w, h, capsule_w, capsule_h, opacity, form, dock_edge, always_on_top, title, color, content_override, extra_item_ids, created_at, updated_at
+            "SELECT id, item_id, kind, x, y, w, h, capsule_w, capsule_h, opacity, form, dock_edge, always_on_top, title, color, extra_item_ids, created_at, updated_at
              FROM pinned_cards WHERE id = ?1",
             params![id],
             |r| {
-                let extra_raw: Option<String> = r.get(16)?;
+                let extra_raw: Option<String> = r.get(15)?;
                 Ok(crate::models::PinnedCard {
                     id: r.get(0)?,
                     item_id: r.get(1)?,
@@ -2987,10 +2820,9 @@ impl Database {
                     always_on_top: r.get::<_, i64>(12)? != 0,
                     title: r.get(13)?,
                     color: r.get(14)?,
-                    content_override: r.get(15)?,
                     extra_item_ids: Self::parse_extra_ids(extra_raw),
-                    created_at: r.get(17)?,
-                    updated_at: r.get(18)?,
+                    created_at: r.get(16)?,
+                    updated_at: r.get(17)?,
                 })
             },
         )
@@ -3007,13 +2839,13 @@ impl Database {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, item_id, kind, x, y, w, h, capsule_w, capsule_h, opacity, form, dock_edge, always_on_top, title, color, content_override, extra_item_ids, created_at, updated_at
+                "SELECT id, item_id, kind, x, y, w, h, capsule_w, capsule_h, opacity, form, dock_edge, always_on_top, title, color, extra_item_ids, created_at, updated_at
                  FROM pinned_cards ORDER BY updated_at ASC",
             )
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |r| {
-                let extra_raw: Option<String> = r.get(16)?;
+                let extra_raw: Option<String> = r.get(15)?;
                 Ok(crate::models::PinnedCard {
                     id: r.get(0)?,
                     item_id: r.get(1)?,
@@ -3030,10 +2862,9 @@ impl Database {
                     always_on_top: r.get::<_, i64>(12)? != 0,
                     title: r.get(13)?,
                     color: r.get(14)?,
-                    content_override: r.get(15)?,
                     extra_item_ids: Self::parse_extra_ids(extra_raw),
-                    created_at: r.get(17)?,
-                    updated_at: r.get(18)?,
+                    created_at: r.get(16)?,
+                    updated_at: r.get(17)?,
                 })
             })
             .map_err(|e| e.to_string())?
@@ -3068,7 +2899,6 @@ impl Database {
             card.title = if trimmed.is_empty() { None } else { Some(trimmed) };
         }
         if let Some(v) = patch.color { card.color = v; }
-        if let Some(v) = patch.content_override { card.content_override = Some(v); }
         if let Some(v) = patch.extra_item_ids { card.extra_item_ids = v; }
         card.updated_at = Utc::now().timestamp_millis();
 
@@ -3080,8 +2910,8 @@ impl Database {
 
         conn.execute(
             "UPDATE pinned_cards
-             SET x=?1, y=?2, w=?3, h=?4, capsule_w=?5, capsule_h=?6, opacity=?7, form=?8, dock_edge=?9, always_on_top=?10, title=?11, color=?12, content_override=?13, extra_item_ids=?14, updated_at=?15
-             WHERE id=?16",
+             SET x=?1, y=?2, w=?3, h=?4, capsule_w=?5, capsule_h=?6, opacity=?7, form=?8, dock_edge=?9, always_on_top=?10, title=?11, color=?12, extra_item_ids=?13, updated_at=?14
+             WHERE id=?15",
             params![
                 card.x,
                 card.y,
@@ -3095,7 +2925,6 @@ impl Database {
                 if card.always_on_top { 1 } else { 0 },
                 card.title,
                 card.color,
-                card.content_override,
                 extra_json,
                 card.updated_at,
                 id,

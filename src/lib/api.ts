@@ -8,7 +8,6 @@ import type {
   ClipboardStats,
   FileEntryInfo,
   ImageQuickAccessPayload,
-  OcrLayout,
   OcrLayoutPayload,
   Pinboard,
   PinnedCard,
@@ -241,10 +240,6 @@ export async function subscribeSmartActionShow(
 
 // --- Scratchpad / Collector Inbox ---
 let mockScratchpad: ScratchpadState = { content: '', autoCollect: false };
-
-export async function openScratchpadWindow(): Promise<void> {
-  if (isTauriRuntime()) return invoke('open_scratchpad_window');
-}
 
 export async function closeScratchpadWindow(): Promise<void> {
   if (isTauriRuntime()) return invoke('close_scratchpad_window');
@@ -479,7 +474,7 @@ export interface UpdateCheckResult {
   errorMessage?: string;
 }
 
-export function compareSemver(a: string, b: string): number {
+function compareSemver(a: string, b: string): number {
   const parse = (v: string) =>
     v
       .trim()
@@ -684,6 +679,45 @@ export async function getQuickLookItem(): Promise<ClipboardItem | null> {
   return null;
 }
 
+export async function getQuickLookMode(): Promise<'preview' | 'edit' | 'extract'> {
+  if (isTauriRuntime()) {
+    const m = await invoke<string>('get_quicklook_mode');
+    if (m === 'edit' || m === 'extract') return m;
+  }
+  return 'preview';
+}
+
+export async function subscribeQuickLookClosed(onClosed: () => void): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen('quicklook-closed', () => onClosed());
+}
+
+export async function notifyWindowReady(label: string): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('window_ready', { label });
+  }
+}
+
+export async function confirmWindowDestroy(label: string): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('confirm_window_destroy', { label });
+  }
+}
+
+export async function takePendingSmartAction(): Promise<SmartActionPayload | null> {
+  if (isTauriRuntime()) {
+    return invoke<SmartActionPayload | null>('take_pending_smart_action');
+  }
+  return null;
+}
+
+export async function takePendingImageQa(): Promise<ImageQuickAccessPayload[]> {
+  if (isTauriRuntime()) {
+    return invoke<ImageQuickAccessPayload[]>('take_pending_image_qa');
+  }
+  return [];
+}
+
 export async function closeQuickLook(): Promise<void> {
   if (isTauriRuntime()) {
     return invoke('close_quicklook');
@@ -728,17 +762,14 @@ export async function subscribeSettingsUpdated(
   return listen<AppSettings>('settings-updated', (e) => onUpdate(e.payload));
 }
 
-export async function subscribeTriggerPasteNext(onTrigger: () => void): Promise<() => void> {
-  if (!isTauriRuntime()) return () => {};
-  return listen('trigger-paste-next', () => onTrigger());
+export async function applyLayoutMode(layoutMode: string): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('apply_layout_mode', { layoutMode });
+  }
 }
 
 // --- Paste Stack (Independent Window & Rust-backed State) ---
 let mockStackState: StackState = { items: [], autoCollect: false };
-
-export async function openStackWindow(): Promise<void> {
-  if (isTauriRuntime()) return invoke('open_stack_window');
-}
 
 export async function closeStackWindow(): Promise<void> {
   if (isTauriRuntime()) return invoke('close_stack_window');
@@ -1023,13 +1054,6 @@ export async function subscribeShelfVisibility(handlers: {
 
 // --- v1.7.0 Live Text, Image Quick Access, Pin to Screen & Image Studio ---
 
-export async function getItemOcrLayout(id: number): Promise<OcrLayout | null> {
-  if (isTauriRuntime()) {
-    return invoke<OcrLayout | null>('get_item_ocr_layout', { id });
-  }
-  return null;
-}
-
 export async function ensureItemOcrLayout(id: number): Promise<OcrLayoutPayload> {
   if (isTauriRuntime()) {
     return invoke<OcrLayoutPayload>('ensure_item_ocr_layout', { id });
@@ -1211,13 +1235,6 @@ export async function getPinnedCard(cardId: number): Promise<PinnedCard | null> 
   return null;
 }
 
-export async function listPinnedCards(): Promise<PinnedCard[]> {
-  if (isTauriRuntime()) {
-    return invoke<PinnedCard[]>('list_pinned_cards');
-  }
-  return [];
-}
-
 export async function updatePinnedCard(
   cardId: number,
   patch: PinnedCardPatch
@@ -1231,12 +1248,6 @@ export async function updatePinnedCard(
 export async function closePinnedCard(cardId: number): Promise<void> {
   if (isTauriRuntime()) {
     return invoke('close_pinned_card', { cardId });
-  }
-}
-
-export async function showAllPinnedCards(): Promise<void> {
-  if (isTauriRuntime()) {
-    return invoke('show_all_pinned_cards');
   }
 }
 
@@ -1275,12 +1286,6 @@ export async function undockPinnedCard(
 export async function peekPinnedStrip(cardId: number, peeking: boolean): Promise<void> {
   if (isTauriRuntime()) {
     return invoke('peek_pinned_strip', { cardId, peeking });
-  }
-}
-
-export async function hideAllPinnedCards(): Promise<void> {
-  if (isTauriRuntime()) {
-    return invoke('hide_all_pinned_cards');
   }
 }
 
@@ -1371,7 +1376,7 @@ export async function showPinContextMenu(params: {
   }
 }
 
-export interface PopupMenuItemSpec {
+interface PopupMenuItemSpec {
   id: string;
   label: string;
   icon?: string | null;

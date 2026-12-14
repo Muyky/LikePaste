@@ -60,7 +60,7 @@ export const QuickLookModal: React.FC<QuickLookModalProps> = ({
           ) : isImage ? (
             <div className="flex items-center justify-center rounded-xl bg-slate-900/[0.04] p-2 dark:bg-black/40">
               <img
-                src={resolveImageSrc(item.textContent)}
+                src={resolveImageSrc(item.textContent, 480)}
                 alt={item.previewTitle || '剪贴板图片'}
                 className="max-h-[55vh] max-w-full rounded-lg object-contain shadow-md"
               />

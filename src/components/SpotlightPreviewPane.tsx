@@ -168,6 +168,14 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
   const isColor = item.contentType === 'color';
   const isLink = item.contentType === 'link';
   const isFiles = item.contentType === 'files';
+  const [heavyReady, setHeavyReady] = useState(false);
+
+  useEffect(() => {
+    setHeavyReady(false);
+    const timer = window.setTimeout(() => setHeavyReady(true), 120);
+    return () => window.clearTimeout(timer);
+  }, [item.id]);
+
   const isEditableText =
     item.contentType === 'text' || item.contentType === 'code' || item.contentType === 'link';
   const title = getItemDisplayTitle(item, language);
@@ -459,11 +467,18 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
           </div>
         ) : isImage ? (
           <div className="flex h-full items-center justify-center overflow-hidden rounded-xl bg-slate-900/[0.04] p-2.5 dark:bg-black/35">
-            <LiveTextImage
-              item={item}
-              highlightQuery={searchQuery}
-              imgClassName="rounded-lg shadow-md"
-            />
+            {heavyReady ? (
+              <LiveTextImage
+                item={item}
+                highlightQuery={searchQuery}
+                maxDim={1024}
+                imgClassName="rounded-lg shadow-md"
+              />
+            ) : (
+              <div className="text-xs text-slate-400">
+                {en ? 'Loading preview...' : '加载预览中...'}
+              </div>
+            )}
           </div>
         ) : isLink ? (
           <div className="flex flex-col gap-3">

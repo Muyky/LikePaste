@@ -240,7 +240,7 @@ export const PasteStackPopover: React.FC<PasteStackPopoverProps> = ({
                   />
                 ) : item.contentType === 'image' ? (
                   <img
-                    src={resolveImageSrc(item.textContent)}
+                    src={resolveImageSrc(item.textContent, 480)}
                     alt=""
                     className="h-4 w-4 shrink-0 rounded object-cover"
                   />

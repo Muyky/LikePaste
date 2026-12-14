@@ -22,11 +22,14 @@ import {
 import { listen } from '@tauri-apps/api/event';
 import {
   closeQuickLook,
+  confirmWindowDestroy,
   copyTextOnly,
   ensureItemOcrLayout,
   getQuickLookItem,
+  getQuickLookMode,
   getSettings,
   navigateQuickLook,
+  notifyWindowReady,
   openExternalUrl,
   openPinImageWindow,
   pasteItem,
@@ -461,17 +464,52 @@ export const QuickLookWindow: React.FC = () => {
       setMarkdownPreviewEnabled(s.markdownPreviewEnabled !== false);
     });
     void getQuickLookItem().then(setItem);
+    void getQuickLookMode().then((mode) => {
+      setImageEditMode(mode === 'edit');
+      if (mode === 'edit') setExtractOpen(false);
+    });
 
     let unItem: (() => void) | undefined;
     let unMode: (() => void) | undefined;
     let unSettings: (() => void) | undefined;
     let unClip: (() => void) | undefined;
+    let unHideFlush: (() => void) | undefined;
+    let unDestroyFlush: (() => void) | undefined;
 
     void listen<ClipboardItem>('quicklook-item', (e) => {
       setItem(e.payload);
     }).then((fn) => {
       unItem = fn;
     });
+
+    void listen('quicklook-hide-flush', () => {
+      const pending = pendingEditRef.current;
+      pendingEditRef.current = null;
+      if (pending && pending.text !== pending.item.textContent) {
+        void flushSave(pending.item, pending.text);
+      }
+      setItem(null);
+    }).then((fn) => {
+      unHideFlush = fn;
+    });
+
+    void listen('flush-and-destroy', () => {
+      const pending = pendingEditRef.current;
+      pendingEditRef.current = null;
+      if (pending && pending.text !== pending.item.textContent) {
+        void flushSave(pending.item, pending.text)
+          .catch(() => {})
+          .finally(() => {
+            void confirmWindowDestroy('quicklook');
+          });
+      } else {
+        void confirmWindowDestroy('quicklook');
+      }
+    }).then((fn) => {
+      unDestroyFlush = fn;
+    });
+
+    void notifyWindowReady('quicklook');
 
     void listen<ClipboardItem>('clipboard-updated', (e) => {
       if (e.payload && itemRef.current && e.payload.id === itemRef.current.id) {
@@ -514,6 +552,8 @@ export const QuickLookWindow: React.FC = () => {
       unMode?.();
       unSettings?.();
       unClip?.();
+      unHideFlush?.();
+      unDestroyFlush?.();
       window.removeEventListener('blur', resetHover);
       document.removeEventListener('visibilitychange', onVisibility);
     };

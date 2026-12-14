@@ -36,6 +36,7 @@ import {
 import {
   appendBatchToScratchpad,
   appendToScratchpad,
+  applyLayoutMode,
   assignItemToPinboard,
   assignItemsToPinboardBatch,
   clearUnpinned,
@@ -87,6 +88,7 @@ import {
   startCtrlPinDrag,
   subscribeClipboardCleared,
   subscribeClipboardUpdates,
+  subscribeQuickLookClosed,
   subscribeQuickLookNavigate,
   subscribeScratchpadUpdated,
   subscribeSettingsUpdated,
@@ -121,7 +123,7 @@ import {
   MERGE_SEPARATOR_PRESETS,
 } from './lib/textTransforms';
 import { LayoutSwitcherMenu } from './components/LayoutSwitcherMenu';
-import { latexToWordMathML } from './components/MarkdownView';
+import { latexToWordMathML } from './lib/markdownMath';
 import { PasteStackPopover } from './components/PasteStackPopover';
 import { QrCodeModal } from './components/QrCodeModal';
 import { QuickLookModal } from './components/QuickLookModal';
@@ -611,6 +613,22 @@ export function App() {
   // Memory optimization: release heavy modal state and trim loaded items when shelf hides
   useEffect(() => {
     const cleanupOnHide = () => {
+      if (layoutCommitTimerRef.current !== null) {
+        window.clearTimeout(layoutCommitTimerRef.current);
+        layoutCommitTimerRef.current = null;
+      }
+      if (pendingLayoutRef.current !== null) {
+        const pendingMode = pendingLayoutRef.current;
+        pendingLayoutRef.current = null;
+        if (pendingMode !== settingsRef.current.layoutMode) {
+          const next = { ...settingsRef.current, layoutMode: pendingMode };
+          settingsRef.current = next;
+          setSettings(next);
+          if (settingsLoadedRef.current) {
+            void applyLayoutMode(pendingMode).catch(() => {});
+          }
+        }
+      }
       setPanelVisible(false);
       setQuickLookItem(null);
       setContextMenu(null);
@@ -1286,9 +1304,21 @@ export function App() {
         unlisten = fn;
       }
     });
+    let unClosed: (() => void) | undefined;
+    void subscribeQuickLookClosed(() => {
+      quickLookItemIdRef.current = null;
+      setQuickLookItem(null);
+    }).then((fn) => {
+      if (cancelled) {
+        fn();
+      } else {
+        unClosed = fn;
+      }
+    });
     return () => {
       cancelled = true;
       unlisten?.();
+      unClosed?.();
     };
   }, []);
 
@@ -1543,16 +1573,26 @@ export function App() {
     [handleSaveSettings]
   );
 
-  const handleSelectLayoutMode = useCallback(
+  const pendingLayoutRef = useRef<LayoutMode | null>(null);
+  const layoutCommitTimerRef = useRef<number | null>(null);
+
+  const commitLayoutMode = useCallback(
     async (mode: LayoutMode) => {
-      if (mode === layoutMode) return;
-      const next = { ...settings, layoutMode: mode };
+      if (layoutCommitTimerRef.current !== null) {
+        window.clearTimeout(layoutCommitTimerRef.current);
+        layoutCommitTimerRef.current = null;
+      }
+      pendingLayoutRef.current = null;
+      if (mode === settingsRef.current.layoutMode) return;
+      const next = { ...settingsRef.current, layoutMode: mode };
+      settingsRef.current = next;
       setScrollLeft(0);
       setScrollTop(0);
       setSettings(next);
-      settingsRef.current = next;
       setAnimNonce((n) => n + 1);
-      await handleSaveSettings(next);
+      if (settingsLoadedRef.current) {
+        await applyLayoutMode(mode);
+      }
       if (inTauri) {
         window.requestAnimationFrame(() => {
           window.requestAnimationFrame(() => {
@@ -1560,15 +1600,32 @@ export function App() {
           });
         });
       }
-      showToast(`布局已切换：${getLayoutOption(mode).label}`);
     },
-    [layoutMode, settings, handleSaveSettings, showToast, inTauri]
+    [inTauri]
   );
 
-  const handleCycleLayoutMode = useCallback(async () => {
-    const nextMode = getNextLayoutMode(layoutMode);
-    await handleSelectLayoutMode(nextMode);
-  }, [layoutMode, handleSelectLayoutMode]);
+  const handleSelectLayoutMode = useCallback(
+    async (mode: LayoutMode) => {
+      if (mode === (pendingLayoutRef.current ?? settingsRef.current.layoutMode)) return;
+      showToast(`布局已切换：${getLayoutOption(mode).label}`);
+      await commitLayoutMode(mode);
+    },
+    [commitLayoutMode, showToast]
+  );
+
+  const handleCycleLayoutMode = useCallback(() => {
+    const baseMode = pendingLayoutRef.current ?? settingsRef.current.layoutMode;
+    const nextMode = getNextLayoutMode(baseMode);
+    pendingLayoutRef.current = nextMode;
+    showToast(`布局已切换：${getLayoutOption(nextMode).label}`);
+    if (layoutCommitTimerRef.current !== null) {
+      window.clearTimeout(layoutCommitTimerRef.current);
+    }
+    layoutCommitTimerRef.current = window.setTimeout(() => {
+      layoutCommitTimerRef.current = null;
+      void commitLayoutMode(nextMode);
+    }, 120);
+  }, [commitLayoutMode, showToast]);
 
   const handleToggleKeepOpen = useCallback(async () => {
     const nextKeepOpen = !settings.keepOpen;
@@ -1665,7 +1722,8 @@ export function App() {
 
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'l') {
         e.preventDefault();
-        void handleCycleLayoutMode();
+        if (e.repeat) return;
+        handleCycleLayoutMode();
         return;
       }
 
@@ -2532,7 +2590,7 @@ export function App() {
         variant === 'drawer' ? 'px-3 py-2' : 'px-2 py-2',
       ].join(' ')}
     >
-      {initialLoading && items.length === 0 ? (
+      {!panelVisible ? null : initialLoading && items.length === 0 ? (
         <div className="space-y-2">
           {[0, 1, 2, 3].map((i) => (
             <div
@@ -2763,7 +2821,7 @@ export function App() {
               settings.noviceMode !== false ? 'pb-2' : 'pb-3',
             ].join(' ')}
           >
-            {initialLoading && items.length === 0 ? (
+            {!panelVisible ? null : initialLoading && items.length === 0 ? (
               <div className="flex h-full items-center gap-3.5 overflow-hidden">
                 {[0, 1, 2, 3].map((i) => (
                   <div
@@ -2961,6 +3019,7 @@ export function App() {
             </div>
 
             {/* Right Real-time Rich Preview */}
+            {panelVisible && (
             <SpotlightPreviewPane
               item={selectedItem}
               searchQuery={query}
@@ -3003,6 +3062,7 @@ export function App() {
               }
               onDelete={() => selectedItem && void handleDelete(selectedItem.id)}
             />
+            )}
           </div>
 
           {settings.noviceMode !== false && (
@@ -3610,7 +3670,7 @@ export function App() {
             }
           }}
           onPasteWordEquation={async () => {
-            const mathml = latexToWordMathML(contextMenu.item.textContent);
+            const mathml = await latexToWordMathML(contextMenu.item.textContent);
             if (!mathml) {
               showToast('未识别到可转换的 LaTeX 公式');
               return;

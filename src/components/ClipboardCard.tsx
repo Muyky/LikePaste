@@ -24,10 +24,12 @@ import {
   parseFiles,
   TYPE_META,
 } from '../lib/itemUtils';
-import { MarkdownView } from './MarkdownView';
+const LazyMarkdownView = React.lazy(() =>
+  import('./MarkdownView').then((m) => ({ default: m.MarkdownView }))
+);
 import type { AppLanguage, CardColorMode, ClipboardItem, Pinboard } from '../types';
 
-export interface ClipboardCardProps {
+interface ClipboardCardProps {
   item: ClipboardItem;
   index: number;
   cardWidth: number;
@@ -304,7 +306,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
           className="relative flex flex-1 items-center justify-center overflow-hidden bg-slate-900/[0.04] dark:bg-black/35"
         >
           <img
-            src={resolveImageSrc(item.textContent)}
+            src={resolveImageSrc(item.textContent, 480)}
             alt={item.previewTitle || '剪贴板图片'}
             loading="lazy"
             decoding="async"
@@ -442,7 +444,15 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
                 data-user-content="1"
                 className="max-h-full flex-1 overflow-hidden text-slate-700 dark:text-slate-200"
               >
-                <MarkdownView content={item.textContent} compact />
+                <React.Suspense
+                  fallback={
+                    <p className="line-clamp-6 whitespace-pre-wrap break-words text-[12.5px] leading-[1.55] text-slate-700 dark:text-slate-200">
+                      {item.textContent}
+                    </p>
+                  }
+                >
+                  <LazyMarkdownView content={item.textContent} compact />
+                </React.Suspense>
               </div>
             ) : (
               <p

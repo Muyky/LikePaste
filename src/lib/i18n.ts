@@ -1,6 +1,6 @@
 import type { AppLanguage } from '../types';
 
-export type I18nKey =
+type I18nKey =
   | 'app.history'
   | 'app.searchPlaceholder'
   | 'app.newCard'
