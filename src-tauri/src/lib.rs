@@ -5314,7 +5314,7 @@ pub fn run() {
                     img_protocol::ImgResponse::Ok(cached) => tauri::http::Response::builder()
                         .status(200)
                         .header("Content-Type", cached.mime)
-                        .header("Cache-Control", "private, max-age=3600")
+                        .header("Cache-Control", "no-cache")
                         .header("Access-Control-Allow-Origin", "*")
                         .body((*cached.bytes).clone())
                         .unwrap(),

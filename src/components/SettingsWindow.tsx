@@ -152,20 +152,40 @@ export const SettingsWindow: React.FC = () => {
   }, [tab]);
 
   const dirtyRef = useRef(false);
+  const editSeqRef = useRef(0);
+  const syncedFromEventRef = useRef(false);
 
   const updateDraft = (updater: AppSettings | ((prev: AppSettings) => AppSettings)) => {
+    const next = typeof updater === 'function' ? updater(draftRef.current) : updater;
+    editSeqRef.current += 1;
     dirtyRef.current = true;
-    setDraft((prev) => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
-      draftRef.current = next;
-      return next;
-    });
+    draftRef.current = next;
+    setDraft(next);
+  };
+
+  const flushBeforeClose = (onDone: () => void, closeOnError: boolean) => {
+    if (loadedRef.current && dirtyRef.current) {
+      const seqAtSave = editSeqRef.current;
+      void saveSettings(draftRef.current)
+        .then(() => {
+          if (editSeqRef.current === seqAtSave) {
+            dirtyRef.current = false;
+          }
+          onDone();
+        })
+        .catch((err) => {
+          setStatusMsg({ type: 'err', text: String(err) });
+          if (closeOnError) onDone();
+        });
+    } else {
+      onDone();
+    }
   };
 
   useEffect(() => {
     let cancelled = false;
     void getSettings().then((s) => {
-      if (cancelled) return;
+      if (cancelled || syncedFromEventRef.current || dirtyRef.current) return;
       loadedRef.current = true;
       dirtyRef.current = false;
       draftRef.current = s;
@@ -176,6 +196,7 @@ export const SettingsWindow: React.FC = () => {
     let unFlush: (() => void) | undefined;
     void subscribeSettingsUpdated((s) => {
       if (cancelled) return;
+      syncedFromEventRef.current = true;
       loadedRef.current = true;
       if (!dirtyRef.current) {
         draftRef.current = s;
@@ -199,16 +220,7 @@ export const SettingsWindow: React.FC = () => {
     void import('@tauri-apps/api/event')
       .then(({ listen }) =>
         listen('flush-and-destroy', () => {
-          if (loadedRef.current && dirtyRef.current) {
-            dirtyRef.current = false;
-            void saveSettings(draftRef.current)
-              .catch(() => {})
-              .finally(() => {
-                void confirmWindowDestroy('settings');
-              });
-          } else {
-            void confirmWindowDestroy('settings');
-          }
+          flushBeforeClose(() => void confirmWindowDestroy('settings'), false);
         })
       )
       .then((fn) => {
@@ -221,14 +233,7 @@ export const SettingsWindow: React.FC = () => {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (loadedRef.current && dirtyRef.current) {
-          dirtyRef.current = false;
-          void saveSettings(draftRef.current).catch(() => {}).finally(() => {
-            void closeSettings();
-          });
-        } else {
-          void closeSettings();
-        }
+        flushBeforeClose(() => void closeSettings(), false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -247,11 +252,14 @@ export const SettingsWindow: React.FC = () => {
   }, [statusMsg]);
 
   const persist = async (next: AppSettings, successText = '设置已保存并立即生效') => {
+    const seqAtStart = ++editSeqRef.current;
     draftRef.current = next;
     setDraft(next);
     try {
       await saveSettings(next);
-      dirtyRef.current = false;
+      if (editSeqRef.current === seqAtStart) {
+        dirtyRef.current = false;
+      }
       setStatusMsg({ type: 'ok', text: successText });
     } catch (err) {
       setStatusMsg({ type: 'err', text: String(err) });
@@ -309,13 +317,7 @@ export const SettingsWindow: React.FC = () => {
   };
 
   const handleCloseSettings = () => {
-    if (loadedRef.current) {
-      void saveSettings(draftRef.current).catch(() => {}).finally(() => {
-        void closeSettings();
-      });
-    } else {
-      void closeSettings();
-    }
+    flushBeforeClose(() => void closeSettings(), false);
   };
 
   const t = (key: Parameters<typeof translate>[1]) => translate(draft.language, key);

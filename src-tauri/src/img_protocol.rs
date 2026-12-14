@@ -26,7 +26,7 @@ pub struct PreviewCache {
 
 impl Default for PreviewCache {
     fn default() -> Self {
-        Self::new(24, 16 * 1024 * 1024)
+        Self::new(64, 16 * 1024 * 1024)
     }
 }
 
@@ -64,15 +64,20 @@ impl PreviewCache {
     }
 
     pub fn get(&self, key: &str) -> Option<CachedImage> {
-        let cache = self.cache.lock().ok()?;
-        cache
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v.clone())
+        let mut cache = self.cache.lock().ok()?;
+        let pos = cache.iter().position(|(k, _)| k == key)?;
+        let entry = cache.remove(pos);
+        let cloned = entry.1.clone();
+        cache.push(entry);
+        Some(cloned)
     }
 
     pub fn insert(&self, key: String, val: CachedImage) {
+        if val.bytes.len() > self.max_bytes || self.max_entries == 0 {
+            return;
+        }
         if let Ok(mut cache) = self.cache.lock() {
+            cache.retain(|(k, _)| k != &key);
             let mut total_bytes: usize = cache.iter().map(|(_, v)| v.bytes.len()).sum();
             while !cache.is_empty()
                 && (cache.len() >= self.max_entries
@@ -203,18 +208,22 @@ pub fn load_protocol_image(
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Barrier;
     use std::time::Duration;
 
     #[test]
     fn single_flight_deduplicates_concurrent_decodes() {
         let cache = Arc::new(PreviewCache::default());
         let decode_calls = Arc::new(AtomicUsize::new(0));
+        let barrier = Arc::new(Barrier::new(4));
         let mut handles = Vec::new();
 
         for _ in 0..4 {
             let cache_c = cache.clone();
             let calls_c = decode_calls.clone();
+            let barrier_c = barrier.clone();
             handles.push(std::thread::spawn(move || {
+                barrier_c.wait();
                 cache_c
                     .get_or_decode("same-key", || {
                         calls_c.fetch_add(1, Ordering::SeqCst);
@@ -234,15 +243,53 @@ mod tests {
     }
 
     #[test]
-    fn preview_cache_invalidates_on_mtime_change() {
+    fn preview_cache_skips_oversized_and_evicts_lru() {
+        let cache = PreviewCache::new(2, 10);
+        cache.insert("a".to_string(), CachedImage { mime: "image/png", bytes: Arc::new(vec![1; 4]) });
+        cache.insert("b".to_string(), CachedImage { mime: "image/png", bytes: Arc::new(vec![2; 4]) });
+
+        // Promote "a" via LRU get; inserting "c" must evict "b", not "a"
+        assert!(cache.get("a").is_some());
+        cache.insert("c".to_string(), CachedImage { mime: "image/png", bytes: Arc::new(vec![3; 4]) });
+        assert!(cache.get("b").is_none());
+        assert!(cache.get("a").is_some());
+        assert!(cache.get("c").is_some());
+
+        // Oversized entry (> 10B) must be skipped without evicting "a" or "c"
+        cache.insert("huge".to_string(), CachedImage { mime: "image/png", bytes: Arc::new(vec![9; 12]) });
+        assert!(cache.get("huge").is_none());
+        assert!(cache.get("a").is_some());
+        assert!(cache.get("c").is_some());
+    }
+
+    #[test]
+    fn load_protocol_image_invalidates_on_real_mtime_change() {
+        let dir = std::env::temp_dir().join(format!(
+            "likepaste_img_mtime_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let img_path = dir.join("test.png");
+
+        let red = image::RgbaImage::from_pixel(300, 300, image::Rgba([255, 0, 0, 255]));
+        red.save(&img_path).unwrap();
+
         let cache = PreviewCache::default();
-        let first = cache
-            .get_or_decode("a.png@1000@480", || Some(("image/png", vec![10, 20])))
-            .unwrap();
-        let second = cache
-            .get_or_decode("a.png@2000@480", || Some(("image/png", vec![30, 40])))
-            .unwrap();
-        assert_eq!(*first.bytes, vec![10, 20]);
-        assert_eq!(*second.bytes, vec![30, 40]);
+        let bytes1 = match load_protocol_image(&cache, &img_path, "test.png", Some(128), |_| "image/png") {
+            ImgResponse::Ok(c) => c.bytes,
+            _ => panic!("expected Ok on first load"),
+        };
+
+        std::thread::sleep(Duration::from_millis(30));
+        let blue = image::RgbaImage::from_pixel(300, 300, image::Rgba([0, 0, 255, 255]));
+        blue.save(&img_path).unwrap();
+
+        let bytes2 = match load_protocol_image(&cache, &img_path, "test.png", Some(128), |_| "image/png") {
+            ImgResponse::Ok(c) => c.bytes,
+            _ => panic!("expected Ok on second load"),
+        };
+
+        assert_ne!(*bytes1, *bytes2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

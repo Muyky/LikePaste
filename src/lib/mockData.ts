@@ -168,6 +168,7 @@ export const INITIAL_MOCK_ITEMS: ClipboardItem[] = [
   },
 ];
 
+// Intentional browser-preview overrides (dark theme, onboarding completed) on top of DEFAULT_APP_SETTINGS
 export const INITIAL_MOCK_SETTINGS: AppSettings = {
   ...DEFAULT_APP_SETTINGS,
   theme: 'dark',
