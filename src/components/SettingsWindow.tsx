@@ -154,6 +154,7 @@ export const SettingsWindow: React.FC = () => {
   const dirtyRef = useRef(false);
   const editSeqRef = useRef(0);
   const syncedFromEventRef = useRef(false);
+  const flushingRef = useRef(false);
 
   const updateDraft = (updater: AppSettings | ((prev: AppSettings) => AppSettings)) => {
     const next = typeof updater === 'function' ? updater(draftRef.current) : updater;
@@ -163,19 +164,22 @@ export const SettingsWindow: React.FC = () => {
     setDraft(next);
   };
 
-  const flushBeforeClose = (onDone: () => void, closeOnError: boolean) => {
+  const flushBeforeClose = (onDone: () => void) => {
+    if (flushingRef.current) return;
     if (loadedRef.current && dirtyRef.current) {
+      flushingRef.current = true;
       const seqAtSave = editSeqRef.current;
       void saveSettings(draftRef.current)
         .then(() => {
+          flushingRef.current = false;
           if (editSeqRef.current === seqAtSave) {
             dirtyRef.current = false;
           }
           onDone();
         })
         .catch((err) => {
+          flushingRef.current = false;
           setStatusMsg({ type: 'err', text: String(err) });
-          if (closeOnError) onDone();
         });
     } else {
       onDone();
@@ -220,7 +224,7 @@ export const SettingsWindow: React.FC = () => {
     void import('@tauri-apps/api/event')
       .then(({ listen }) =>
         listen('flush-and-destroy', () => {
-          flushBeforeClose(() => void confirmWindowDestroy('settings'), false);
+          flushBeforeClose(() => void confirmWindowDestroy('settings'));
         })
       )
       .then((fn) => {
@@ -233,7 +237,7 @@ export const SettingsWindow: React.FC = () => {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        flushBeforeClose(() => void closeSettings(), false);
+        flushBeforeClose(() => void closeSettings());
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -317,7 +321,7 @@ export const SettingsWindow: React.FC = () => {
   };
 
   const handleCloseSettings = () => {
-    flushBeforeClose(() => void closeSettings(), false);
+    flushBeforeClose(() => void closeSettings());
   };
 
   const t = (key: Parameters<typeof translate>[1]) => translate(draft.language, key);

@@ -30,9 +30,7 @@ import {
   parseFiles,
   TYPE_META,
 } from '../lib/itemUtils';
-const LazyWysiwygMarkdownEditor = React.lazy(() =>
-  import('./WysiwygMarkdownEditor').then((m) => ({ default: m.WysiwygMarkdownEditor }))
-);
+import { LazyMarkdownEditor } from './LazyMarkdownEditor';
 import { isEnglishLanguage } from '../lib/i18nDomBridge';
 import type { AppLanguage, CardColorMode, ClipboardItem, Pinboard } from '../types';
 
@@ -137,7 +135,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
     setSaveState('idle');
     setRevealSensitive(false);
     setMdSourceMode(false);
-    setMdMode(markdownPreviewEnabled && item.contentType === 'text');
+    setMdMode(false);
   }, [item?.id, flushInlineSave, markdownPreviewEnabled]);
 
   useEffect(() => {
@@ -533,22 +531,14 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
           </div>
         ) : mdMode && markdownPreviewEnabled ? (
           <div className="min-h-full rounded-xl bg-slate-900/[0.03] p-3 dark:bg-black/25">
-            <React.Suspense
-              fallback={
-                <div className="whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-slate-700 dark:text-slate-200">
-                  {draftText}
-                </div>
-              }
-            >
-              <LazyWysiwygMarkdownEditor
-                key={item.id}
-                value={draftText}
-                sourceMode={mdSourceMode}
-                compact
-                onChange={handleDraftChange}
-                onBlurFlush={() => void flushInlineSave(item.id, item.textContent, draftText)}
-              />
-            </React.Suspense>
+            <LazyMarkdownEditor
+              key={item.id}
+              value={draftText}
+              sourceMode={mdSourceMode}
+              compact
+              onChange={handleDraftChange}
+              onBlurFlush={() => void flushInlineSave(item.id, item.textContent, draftText)}
+            />
           </div>
         ) : item.contentType === 'code' ? (
           <textarea
