@@ -533,7 +533,13 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
         </div>
 
         {/* Body */}
-        <div className="flex min-h-0 flex-1 items-center gap-2.5 px-3 py-1.5">
+        <div
+          className={`flex min-h-0 flex-1 ${
+            !item.isSensitive && item.contentType === 'text' && renderMarkdown
+              ? 'items-start'
+              : 'items-center'
+          } gap-2.5 px-3 py-1.5`}
+        >
           {item.isSensitive ? (
             <div className="flex flex-1 items-center gap-2 text-amber-600 dark:text-amber-400">
               <Lock className="h-4 w-4 shrink-0" />
@@ -606,6 +612,21 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
             >
               {item.textContent}
             </pre>
+          ) : item.contentType === 'text' && renderMarkdown ? (
+            <div
+              data-user-content="1"
+              className="h-full max-h-full w-full overflow-hidden text-slate-700 dark:text-slate-200"
+            >
+              <React.Suspense
+                fallback={
+                  <p className="line-clamp-2 w-full whitespace-pre-wrap break-words text-[12px] leading-snug text-slate-700 dark:text-slate-200">
+                    {item.textContent}
+                  </p>
+                }
+              >
+                <LazyMarkdownView content={item.textContent} compact />
+              </React.Suspense>
+            </div>
           ) : (
             <p
               data-user-content="1"

@@ -34,13 +34,19 @@ const SHADOW_PAD = 32; // 16px transparent margin on each side so soft outer sha
 function computeCardDisplaySize(
   imgW: number,
   imgH: number,
-  compact = false
+  compact = false,
+  scale = 1
 ): { w: number; h: number } {
-  if (!imgW || !imgH) return compact ? { w: 220, h: 132 } : { w: 240, h: 152 };
-  const maxW = compact ? 260 : 300;
-  const maxH = compact ? 160 : 240;
-  const minW = compact ? 168 : 188;
-  const minH = compact ? 96 : 112;
+  const s = Math.max(0.58, Math.min(1, scale));
+  if (!imgW || !imgH) {
+    return compact
+      ? { w: Math.round(220 * s), h: Math.round(132 * s) }
+      : { w: Math.round(240 * s), h: Math.round(152 * s) };
+  }
+  const maxW = Math.round((compact ? 260 : 300) * s);
+  const maxH = Math.round((compact ? 156 : 240) * s);
+  const minW = Math.round((compact ? 156 : 184) * s);
+  const minH = Math.round((compact ? 88 : 112) * s);
   const fit = Math.min(maxW / imgW, maxH / imgH, 1);
   let w = imgW * fit;
   let h = imgH * fit;
@@ -58,6 +64,7 @@ function computeCardDisplaySize(
 interface QuickAccessCardProps {
   card: StackCard;
   compact: boolean;
+  cardScale: number;
   stackPaused: boolean;
   syncResetNonce: number;
   syncTimer: boolean;
@@ -73,6 +80,7 @@ interface QuickAccessCardProps {
 const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
   card,
   compact,
+  cardScale,
   stackPaused,
   syncResetNonce,
   syncTimer,
@@ -190,7 +198,8 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
     }
   };
 
-  const cardSize = computeCardDisplaySize(card.width, card.height, compact);
+  const cardSize = computeCardDisplaySize(card.width, card.height, compact, cardScale);
+  const [fallbackRawSrc, setFallbackRawSrc] = useState(false);
 
   return (
     <div
@@ -225,9 +234,12 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
         className="relative flex h-full w-full cursor-grab items-center justify-center overflow-hidden active:cursor-grabbing"
       >
         <img
-          src={resolveImageSrc(card.imagePath, 640)}
+          src={fallbackRawSrc ? resolveImageSrc(card.imagePath) : resolveImageSrc(card.imagePath, 640)}
           alt="剪贴板图片"
           draggable={false}
+          onError={() => {
+            if (!fallbackRawSrc) setFallbackRawSrc(true);
+          }}
           className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.02]"
         />
         {/* Subtle bottom vignette to anchor floating glass dock */}
@@ -386,7 +398,18 @@ export const ImageQuickAccessWindow: React.FC = () => {
   useTheme(theme);
 
   const activeCards = cards.filter((c) => !c.vacated);
-  const compactMode = cards.length >= 5;
+  const compactMode = activeCards.length >= 3;
+  const stackScale = React.useMemo(() => {
+    if (cards.length === 0) return 1;
+    const baseSizes = cards.map((c) => computeCardDisplaySize(c.width, c.height, compactMode, 1));
+    const headerExtra = activeCards.length >= 2 ? 40 : 0;
+    const gapsH = Math.max(0, baseSizes.length - 1) * CARD_GAP;
+    const rawCardsH = baseSizes.reduce((acc, s) => acc + s.h, 0);
+    const availH = Math.max(360, Math.floor((window.screen?.availHeight || 900) * 0.8));
+    const maxCardsBudget = availH - SHADOW_PAD - headerExtra - gapsH;
+    if (rawCardsH <= maxCardsBudget || rawCardsH <= 0) return 1;
+    return Math.max(0.62, Math.min(1, maxCardsBudget / rawCardsH));
+  }, [cards, activeCards.length, compactMode]);
 
   // Keep native window tightly sized to exact aspect-ratio card stack + soft shadow margin
   useEffect(() => {
@@ -394,18 +417,21 @@ export const ImageQuickAccessWindow: React.FC = () => {
       setStackHovered(false);
       void hideImageQuickAccess();
     } else {
-      const sizes = cards.map((c) => computeCardDisplaySize(c.width, c.height, compactMode));
+      const sizes = cards.map((c) =>
+        computeCardDisplaySize(c.width, c.height, compactMode, stackScale)
+      );
       const maxW = Math.max(...sizes.map((s) => s.w));
-      const headerExtra = activeCards.length >= 2 ? 36 : 0;
+      const headerExtra = activeCards.length >= 2 ? 40 : 0;
       const sumH =
         sizes.reduce((acc, s) => acc + s.h, 0) +
         Math.max(0, sizes.length - 1) * CARD_GAP +
         headerExtra;
       void resizeImageQuickAccessStack(cards.length, maxW + SHADOW_PAD, sumH + SHADOW_PAD);
     }
-  }, [cards, activeCards.length, compactMode]);
+  }, [cards, activeCards.length, compactMode, stackScale]);
 
   useEffect(() => {
+    let cancelled = false;
     let unlisten: (() => void) | null = null;
     const pushQaCard = (next: ImageQuickAccessPayload) => {
       const uid = `${next.itemId}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -418,17 +444,23 @@ export const ImageQuickAccessWindow: React.FC = () => {
       setSyncResetNonce((n) => n + 1);
     };
 
-    void subscribeImageQuickAccessShow(pushQaCard).then((fn) => {
+    void (async () => {
+      const fn = await subscribeImageQuickAccessShow(pushQaCard);
+      if (cancelled) {
+        fn();
+        return;
+      }
       unlisten = fn;
-    });
-
-    void takePendingImageQa().then((pendingList) => {
+      const pendingList = await takePendingImageQa();
+      if (cancelled) return;
       for (const next of pendingList) {
         pushQaCard(next);
       }
-      void notifyWindowReady('image_quick_access');
-    });
+      await notifyWindowReady('image_quick_access');
+    })();
+
     return () => {
+      cancelled = true;
       unlisten?.();
     };
   }, []);
@@ -461,13 +493,13 @@ export const ImageQuickAccessWindow: React.FC = () => {
 
   const handlePin = useCallback(
     (card: StackCard, rect?: { left: number; top: number }) => {
-      const sz = computeCardDisplaySize(card.width, card.height, compactMode);
+      const sz = computeCardDisplaySize(card.width, card.height, compactMode, stackScale);
       // Launch pin replacing the card's slot while keeping other overlay cards stationary
       void openPinImageWindow(card.itemId, false, sz.w, sz.h, rect?.left, rect?.top).finally(() => {
         vacateOrRemove(card.uid);
       });
     },
-    [vacateOrRemove, compactMode]
+    [vacateOrRemove, compactMode, stackScale]
   );
 
   const handlePinAll = useCallback(async () => {
@@ -478,12 +510,12 @@ export const ImageQuickAccessWindow: React.FC = () => {
         return { card: c, left: rect?.left, top: rect?.top };
       });
     for (const entry of snapshot) {
-      const sz = computeCardDisplaySize(entry.card.width, entry.card.height, compactMode);
+      const sz = computeCardDisplaySize(entry.card.width, entry.card.height, compactMode, stackScale);
       await openPinImageWindow(entry.card.itemId, false, sz.w, sz.h, entry.left, entry.top);
     }
     setCards([]);
     void hideImageQuickAccess();
-  }, [cards, compactMode]);
+  }, [cards, compactMode, stackScale]);
 
   const handleClearAll = useCallback(() => {
     setCards([]);
@@ -492,12 +524,12 @@ export const ImageQuickAccessWindow: React.FC = () => {
 
   const handleCapsule = useCallback(
     (card: StackCard, rect?: { left: number; top: number }) => {
-      const sz = computeCardDisplaySize(card.width, card.height, compactMode);
+      const sz = computeCardDisplaySize(card.width, card.height, compactMode, stackScale);
       void openPinImageWindow(card.itemId, true, sz.w, sz.h, rect?.left, rect?.top).finally(() => {
         vacateOrRemove(card.uid);
       });
     },
-    [vacateOrRemove, compactMode]
+    [vacateOrRemove, compactMode, stackScale]
   );
 
   const handleDelete = useCallback(
@@ -555,50 +587,54 @@ export const ImageQuickAccessWindow: React.FC = () => {
     <div
       onMouseEnter={() => setStackHovered(true)}
       onMouseLeave={() => setStackHovered(false)}
-      className="flex h-screen w-screen flex-col items-end justify-end gap-3 overflow-y-auto bg-transparent p-4 select-none"
+      className="shelf-scroll-y h-screen w-screen overflow-x-hidden overflow-y-auto bg-transparent p-4 select-none"
     >
-      {activeCards.length >= 2 && (
-        <div className="flex shrink-0 items-center gap-2 rounded-full border border-white/16 bg-zinc-900/86 px-2.5 py-1 text-[11px] font-medium text-white shadow-lg ring-1 ring-inset ring-white/10 backdrop-blur-2xl">
-          <span className="text-white/80 tabular-nums">{`${activeCards.length}/${maxCards} 张图片`}</span>
-          <button
-            type="button"
-            onClick={() => void handlePinAll()}
-            className="rounded-full bg-sky-500/25 px-2 py-0.5 text-[10.5px] font-semibold text-sky-300 transition-colors hover:bg-sky-500/40 hover:text-white"
-          >
-            全部贴图
-          </button>
-          <button
-            type="button"
-            onClick={handleClearAll}
-            className="rounded-full bg-white/10 px-2 py-0.5 text-[10.5px] text-white/75 transition-colors hover:bg-white/20 hover:text-white"
-          >
-            全部关闭
-          </button>
-        </div>
-      )}
-      {cards.map((card) => {
-        if (card.vacated) {
-          const sz = computeCardDisplaySize(card.width, card.height, compactMode);
-          return <div key={card.uid} style={{ width: sz.w, height: sz.h }} className="pointer-events-none shrink-0" />;
-        }
-        return (
-          <QuickAccessCard
-            key={card.uid}
-            card={card}
-            compact={compactMode}
-            stackPaused={syncTimer ? stackHovered : false}
-            syncResetNonce={syncResetNonce}
-            syncTimer={syncTimer}
-            registerCardEl={registerCardEl}
-            onDismiss={handleDismiss}
-            onPin={handlePin}
-            onCapsule={handleCapsule}
-            onPreview={handlePreview}
-            onSave={handleSave}
-            onDelete={handleDelete}
-          />
-        );
-      })}
+      <div className="flex min-h-full w-full flex-col items-end gap-3">
+        <div className="mt-auto" />
+        {activeCards.length >= 2 && (
+          <div className="sticky top-0 z-20 flex shrink-0 items-center gap-2 rounded-full border border-white/16 bg-zinc-900/86 px-2.5 py-1 text-[11px] font-medium text-white shadow-lg ring-1 ring-inset ring-white/10 backdrop-blur-2xl">
+            <span className="text-white/80 tabular-nums">{`${activeCards.length}/${maxCards} 张图片`}</span>
+            <button
+              type="button"
+              onClick={() => void handlePinAll()}
+              className="rounded-full bg-sky-500/25 px-2 py-0.5 text-[10.5px] font-semibold text-sky-300 transition-colors hover:bg-sky-500/40 hover:text-white"
+            >
+              全部贴图
+            </button>
+            <button
+              type="button"
+              onClick={handleClearAll}
+              className="rounded-full bg-white/10 px-2 py-0.5 text-[10.5px] text-white/75 transition-colors hover:bg-white/20 hover:text-white"
+            >
+              全部关闭
+            </button>
+          </div>
+        )}
+        {cards.map((card) => {
+          if (card.vacated) {
+            const sz = computeCardDisplaySize(card.width, card.height, compactMode, stackScale);
+            return <div key={card.uid} style={{ width: sz.w, height: sz.h }} className="pointer-events-none shrink-0" />;
+          }
+          return (
+            <QuickAccessCard
+              key={card.uid}
+              card={card}
+              compact={compactMode}
+              cardScale={stackScale}
+              stackPaused={syncTimer ? stackHovered : false}
+              syncResetNonce={syncResetNonce}
+              syncTimer={syncTimer}
+              registerCardEl={registerCardEl}
+              onDismiss={handleDismiss}
+              onPin={handlePin}
+              onCapsule={handleCapsule}
+              onPreview={handlePreview}
+              onSave={handleSave}
+              onDelete={handleDelete}
+            />
+          );
+        })}
+      </div>
     </div>
   );
 };

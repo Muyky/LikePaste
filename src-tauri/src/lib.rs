@@ -45,6 +45,7 @@ enum WindowStatus {
 struct WindowSlot {
     status: WindowStatus,
     gen: u64,
+    instance_gen: u64,
 }
 
 static WINDOW_LIFECYCLE: std::sync::LazyLock<Mutex<std::collections::HashMap<String, WindowSlot>>> =
@@ -113,6 +114,7 @@ fn suspend_main_webview_guarded(app: &AppHandle, expected_gen: u64) {
     #[cfg(target_os = "windows")]
     {
         if let Some(win) = app.get_webview_window("main") {
+            let app_c = app.clone();
             let _ = win.with_webview(move |wv| unsafe {
                 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
                 use webview2_com::TrySuspendCompletedHandler;
@@ -120,9 +122,16 @@ fn suspend_main_webview_guarded(app: &AppHandle, expected_gen: u64) {
                 if let Ok(core) = wv.controller().CoreWebView2() {
                     if let Ok(core3) = core.cast::<ICoreWebView2_3>() {
                         let core3_resume = core3.clone();
+                        let app_cb = app_c.clone();
                         let handler = TrySuspendCompletedHandler::create(Box::new(
                             move |_hr, _ok| {
-                                if MAIN_SUSPEND_GEN.load(Ordering::SeqCst) != expected_gen {
+                                let main_visible = app_cb
+                                    .get_webview_window("main")
+                                    .and_then(|w| w.is_visible().ok())
+                                    .unwrap_or(false);
+                                if MAIN_SUSPEND_GEN.load(Ordering::SeqCst) != expected_gen
+                                    && main_visible
+                                {
                                     let _ = core3_resume.Resume();
                                 }
                                 Ok(())
@@ -138,21 +147,36 @@ fn suspend_main_webview_guarded(app: &AppHandle, expected_gen: u64) {
     let _ = (app, expected_gen);
 }
 
+fn get_window_status(label: &str) -> Option<WindowStatus> {
+    WINDOW_LIFECYCLE
+        .lock()
+        .ok()
+        .and_then(|m| m.get(label).map(|s| s.status))
+}
+
 fn mark_window_creating(label: &str) -> bool {
     let Ok(mut map) = WINDOW_LIFECYCLE.lock() else {
         return false;
     };
     if let Some(slot) = map.get(label) {
-        if matches!(slot.status, WindowStatus::Creating | WindowStatus::Ready) {
+        if matches!(
+            slot.status,
+            WindowStatus::Creating | WindowStatus::Ready | WindowStatus::Destroying
+        ) {
             return false;
         }
     }
-    let next_gen = map.get(label).map(|s| s.gen + 1).unwrap_or(1);
+    let next_gen = map.get(label).map(|s| s.gen.saturating_add(1)).unwrap_or(1);
+    let next_inst = map
+        .get(label)
+        .map(|s| s.instance_gen.saturating_add(1))
+        .unwrap_or(1);
     map.insert(
         label.to_string(),
         WindowSlot {
             status: WindowStatus::Creating,
             gen: next_gen,
+            instance_gen: next_inst,
         },
     );
     true
@@ -164,6 +188,18 @@ fn clear_window_slot(label: &str) {
     }
 }
 
+fn clear_window_slot_if_instance(label: &str, expected_instance_gen: u64) {
+    if let Ok(mut map) = WINDOW_LIFECYCLE.lock() {
+        let matches_inst = map
+            .get(label)
+            .map(|s| s.instance_gen == expected_instance_gen)
+            .unwrap_or(false);
+        if matches_inst {
+            map.remove(label);
+        }
+    }
+}
+
 fn bump_window_gen(label: &str) -> u64 {
     let Ok(mut map) = WINDOW_LIFECYCLE.lock() else {
         return 1;
@@ -171,6 +207,7 @@ fn bump_window_gen(label: &str) -> u64 {
     let entry = map.entry(label.to_string()).or_insert(WindowSlot {
         status: WindowStatus::Ready,
         gen: 0,
+        instance_gen: 1,
     });
     entry.gen = entry.gen.saturating_add(1);
     entry.gen
@@ -185,15 +222,20 @@ fn is_window_ready(label: &str) -> bool {
 }
 
 fn destroy_window_now(app: &AppHandle, label: &str) {
-    if let Ok(mut map) = WINDOW_LIFECYCLE.lock() {
+    let destroy_inst = if let Ok(mut map) = WINDOW_LIFECYCLE.lock() {
         if let Some(slot) = map.get_mut(label) {
             if slot.status == WindowStatus::Destroying {
                 return;
             }
             slot.status = WindowStatus::Destroying;
             slot.gen = slot.gen.saturating_add(1);
+            Some(slot.instance_gen)
+        } else {
+            None
         }
-    }
+    } else {
+        None
+    };
     if label == "quicklook" {
         if let Some(state) = app.try_state::<AppState>() {
             if let Ok(mut slot) = state.quicklook_item.lock() {
@@ -208,7 +250,11 @@ fn destroy_window_now(app: &AppHandle, label: &str) {
         if let Some(w) = app_c.get_webview_window(&lbl) {
             let _ = w.destroy();
         }
-        clear_window_slot(&lbl);
+        if let Some(inst) = destroy_inst {
+            clear_window_slot_if_instance(&lbl, inst);
+        } else {
+            clear_window_slot(&lbl);
+        }
     });
 }
 
@@ -247,6 +293,11 @@ fn attach_flush_on_close(
     label: &'static str,
     needs_flush: bool,
 ) {
+    let attached_instance_gen = WINDOW_LIFECYCLE
+        .lock()
+        .ok()
+        .and_then(|m| m.get(label).map(|s| s.instance_gen))
+        .unwrap_or(0);
     let app_h = app.clone();
     win.on_window_event(move |event| {
         if let WindowEvent::CloseRequested { api, .. } = event {
@@ -281,7 +332,7 @@ fn attach_flush_on_close(
                 destroy_window_now(&app_h, label);
             }
         } else if let WindowEvent::Destroyed = event {
-            clear_window_slot(label);
+            clear_window_slot_if_instance(label, attached_instance_gen);
         }
     });
 }
@@ -1166,12 +1217,31 @@ fn position_settings_window(win: &tauri::WebviewWindow) {
 }
 
 fn show_settings_window(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window("settings") {
-        position_settings_window(&win);
-        let _ = win.show();
-        position_settings_window(&win);
-        let _ = win.set_focus();
-        return;
+    match get_window_status("settings") {
+        Some(WindowStatus::Ready) => {
+            if let Some(win) = app.get_webview_window("settings") {
+                position_settings_window(&win);
+                let _ = win.show();
+                position_settings_window(&win);
+                let _ = win.set_focus();
+                return;
+            }
+        }
+        Some(WindowStatus::Creating) => return,
+        Some(WindowStatus::Destroying) => {
+            let app_c = app.clone();
+            tauri::async_runtime::spawn(async move {
+                for _ in 0..20 {
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                    if get_window_status("settings").is_none() {
+                        show_settings_window(&app_c);
+                        return;
+                    }
+                }
+            });
+            return;
+        }
+        None => {}
     }
     if mark_window_creating("settings") {
         let app_c = app.clone();
@@ -1225,15 +1295,34 @@ fn position_stack_window(win: &tauri::WebviewWindow) {
 }
 
 fn show_stack_window(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window("stack") {
-        let already_visible = win.is_visible().unwrap_or(false);
-        if !already_visible {
-            position_stack_window(&win);
+    match get_window_status("stack") {
+        Some(WindowStatus::Ready) => {
+            if let Some(win) = app.get_webview_window("stack") {
+                let already_visible = win.is_visible().unwrap_or(false);
+                if !already_visible {
+                    position_stack_window(&win);
+                }
+                let _ = win.show();
+                let _ = win.set_focus();
+                emit_stack_updated(app);
+                return;
+            }
         }
-        let _ = win.show();
-        let _ = win.set_focus();
-        emit_stack_updated(app);
-        return;
+        Some(WindowStatus::Creating) => return,
+        Some(WindowStatus::Destroying) => {
+            let app_c = app.clone();
+            tauri::async_runtime::spawn(async move {
+                for _ in 0..20 {
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                    if get_window_status("stack").is_none() {
+                        show_stack_window(&app_c);
+                        return;
+                    }
+                }
+            });
+            return;
+        }
+        None => {}
     }
     if mark_window_creating("stack") {
         let app_c = app.clone();
@@ -1288,15 +1377,34 @@ fn position_scratchpad_window(win: &tauri::WebviewWindow) {
 }
 
 fn show_scratchpad_window(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window("scratchpad") {
-        let already_visible = win.is_visible().unwrap_or(false);
-        if !already_visible {
-            position_scratchpad_window(&win);
+    match get_window_status("scratchpad") {
+        Some(WindowStatus::Ready) => {
+            if let Some(win) = app.get_webview_window("scratchpad") {
+                let already_visible = win.is_visible().unwrap_or(false);
+                if !already_visible {
+                    position_scratchpad_window(&win);
+                }
+                let _ = win.show();
+                let _ = win.set_focus();
+                emit_scratchpad_updated(app);
+                return;
+            }
         }
-        let _ = win.show();
-        let _ = win.set_focus();
-        emit_scratchpad_updated(app);
-        return;
+        Some(WindowStatus::Creating) => return,
+        Some(WindowStatus::Destroying) => {
+            let app_c = app.clone();
+            tauri::async_runtime::spawn(async move {
+                for _ in 0..20 {
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                    if get_window_status("scratchpad").is_none() {
+                        show_scratchpad_window(&app_c);
+                        return;
+                    }
+                }
+            });
+            return;
+        }
+        None => {}
     }
     if mark_window_creating("scratchpad") {
         let app_c = app.clone();
@@ -4566,7 +4674,11 @@ fn save_edited_image(
 
     let path_str = img_path.to_string_lossy().to_string();
     clipboard::suppress_next_event();
-    platform::write_clipboard_image_from_file(&img_path)?;
+    if let Err(err) = platform::write_clipboard_image_from_file(&img_path) {
+        clipboard::clear_suppress_event();
+        state.db.remove_managed_image(&path_str);
+        return Err(err);
+    }
 
     if mode == "overwrite" {
         if let Some(target_id) = item_id {
@@ -5021,6 +5133,7 @@ fn window_ready(app: AppHandle, label: String) {
         let entry = map.entry(label.clone()).or_insert(WindowSlot {
             status: WindowStatus::Ready,
             gen: 0,
+            instance_gen: 1,
         });
         if entry.status == WindowStatus::Destroying {
             return;

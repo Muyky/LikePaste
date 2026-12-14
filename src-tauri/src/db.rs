@@ -892,6 +892,27 @@ impl Database {
         }
     }
 
+    fn prune_undo_stack_for_ids(&self, deleted_ids: &std::collections::HashSet<i64>) {
+        if deleted_ids.is_empty() {
+            return;
+        }
+        if let Ok(mut stack) = self.undo_stack.lock() {
+            stack.retain_mut(|batch| {
+                batch.retain(|snap| {
+                    if deleted_ids.contains(&snap.item.id) {
+                        if let Some((_, ref trash_path)) = snap.trashed_image {
+                            let _ = std::fs::remove_file(trash_path);
+                        }
+                        false
+                    } else {
+                        true
+                    }
+                });
+                !batch.is_empty()
+            });
+        }
+    }
+
     fn push_undo_batch(&self, batch: Vec<DeletedItemSnapshot>) {
         if batch.is_empty() {
             return;
@@ -1838,12 +1859,14 @@ impl Database {
         }
         let count = old_rows.len();
         let mut img_paths = Vec::new();
+        let mut deleted_ids = std::collections::HashSet::with_capacity(count);
         {
             let tx = conn.transaction().map_err(|e| e.to_string())?;
             for (id, ctype, path) in old_rows {
                 tx.execute("DELETE FROM items WHERE id = ?1", params![id])
                     .map_err(|e| e.to_string())?;
                 let _ = tx.execute("DELETE FROM item_ocr_layouts WHERE item_id = ?1", params![id]);
+                deleted_ids.insert(id);
                 if ctype == "image" {
                     img_paths.push(path);
                 }
@@ -1852,7 +1875,8 @@ impl Database {
         }
         let _ = conn.execute_batch("PRAGMA optimize;");
         drop(conn);
-        self.clear_undo_stack();
+        crate::clipboard::reset_payload_signature();
+        self.prune_undo_stack_for_ids(&deleted_ids);
         for path in img_paths {
             self.remove_managed_image(&path);
         }
@@ -1927,6 +1951,7 @@ impl Database {
         }
         let count = expired.len();
         let mut img_paths = Vec::new();
+        let mut deleted_ids = std::collections::HashSet::with_capacity(count);
         let _ = conn.execute("BEGIN IMMEDIATE", []);
         let mut ok = true;
         for (id, ctype, path) in expired {
@@ -1935,13 +1960,15 @@ impl Database {
                 break;
             }
             let _ = conn.execute("DELETE FROM item_ocr_layouts WHERE item_id = ?1", params![id]);
+            deleted_ids.insert(id);
             if ctype == "image" {
                 img_paths.push(path);
             }
         }
         if ok && conn.execute("COMMIT", []).is_ok() {
             drop(conn);
-            self.clear_undo_stack();
+            crate::clipboard::reset_payload_signature();
+            self.prune_undo_stack_for_ids(&deleted_ids);
             for path in img_paths {
                 self.remove_managed_image(&path);
             }
@@ -3821,6 +3848,66 @@ mod tests {
         assert_eq!(restored.len(), 1);
         assert_eq!(restored_cards.len(), 1);
         assert_eq!(restored_cards[0].item_id, Some(restored[0].id));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn purge_expired_items_preserves_unrelated_undo_stack() {
+        let dir = std::env::temp_dir().join(format!(
+            "likepaste_purge_undo_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let db = Database::open(&dir.join("test.db"), dir.join("images")).unwrap();
+
+        let kept = db
+            .upsert_item(
+                NewClipboardPayload {
+                    content_type: ContentType::Text,
+                    text_content: "user-deleted-undoable".to_string(),
+                    preview_title: None,
+                    metadata_json: None,
+                    source_app: "Test".to_string(),
+                    source_color: "#000000".to_string(),
+                    source_icon: None,
+                    is_favorite: false,
+                    is_sensitive: false,
+                    expires_at: None,
+                    html_content: None,
+                    rtf_content: None,
+                },
+                50,
+            )
+            .unwrap();
+        db.delete_item(kept.id).unwrap();
+
+        db.upsert_item(
+            NewClipboardPayload {
+                content_type: ContentType::Text,
+                text_content: "expired-secret".to_string(),
+                preview_title: None,
+                metadata_json: None,
+                source_app: "Test".to_string(),
+                source_color: "#000000".to_string(),
+                source_icon: None,
+                is_favorite: false,
+                is_sensitive: true,
+                expires_at: Some(Utc::now().timestamp_millis() - 1000),
+                html_content: None,
+                rtf_content: None,
+            },
+            50,
+        )
+        .unwrap();
+
+        let purged = db.purge_expired_items().unwrap();
+        assert_eq!(purged, 1);
+
+        // Unrelated user delete must still be undoable after expired sweeper runs
+        let (restored, _) = db.undo_last_delete().unwrap();
+        assert_eq!(restored.len(), 1);
+        assert_eq!(restored[0].text_content, "user-deleted-undoable");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

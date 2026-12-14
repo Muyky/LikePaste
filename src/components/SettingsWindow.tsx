@@ -168,19 +168,23 @@ export const SettingsWindow: React.FC = () => {
     if (flushingRef.current) return;
     if (loadedRef.current && dirtyRef.current) {
       flushingRef.current = true;
-      const seqAtSave = editSeqRef.current;
-      void saveSettings(draftRef.current)
-        .then(() => {
-          flushingRef.current = false;
-          if (editSeqRef.current === seqAtSave) {
-            dirtyRef.current = false;
+      void (async () => {
+        try {
+          while (loadedRef.current && dirtyRef.current) {
+            const seqAtSave = editSeqRef.current;
+            await saveSettings(draftRef.current);
+            if (editSeqRef.current === seqAtSave) {
+              dirtyRef.current = false;
+              break;
+            }
           }
+          flushingRef.current = false;
           onDone();
-        })
-        .catch((err) => {
+        } catch (err) {
           flushingRef.current = false;
           setStatusMsg({ type: 'err', text: String(err) });
-        });
+        }
+      })();
     } else {
       onDone();
     }
@@ -198,42 +202,46 @@ export const SettingsWindow: React.FC = () => {
 
     let unlisten: (() => void) | undefined;
     let unFlush: (() => void) | undefined;
-    void subscribeSettingsUpdated((s) => {
-      if (cancelled) return;
-      syncedFromEventRef.current = true;
-      loadedRef.current = true;
-      if (!dirtyRef.current) {
-        draftRef.current = s;
-        setDraft(s);
-      } else {
-        // Preserve unsaved local edits; only sync external runtime flags
-        const merged: AppSettings = {
-          ...draftRef.current,
-          paused: s.paused,
-          keepOpen: s.keepOpen,
-          layoutMode: s.layoutMode,
-        };
-        draftRef.current = merged;
-        setDraft(merged);
+
+    void (async () => {
+      const [fnSettings, fnFlush] = await Promise.all([
+        subscribeSettingsUpdated((s) => {
+          if (cancelled) return;
+          syncedFromEventRef.current = true;
+          loadedRef.current = true;
+          if (!dirtyRef.current) {
+            draftRef.current = s;
+            setDraft(s);
+          } else {
+            // Preserve unsaved local edits; only sync external runtime flags
+            const merged: AppSettings = {
+              ...draftRef.current,
+              paused: s.paused,
+              keepOpen: s.keepOpen,
+              layoutMode: s.layoutMode,
+            };
+            draftRef.current = merged;
+            setDraft(merged);
+          }
+        }),
+        import('@tauri-apps/api/event')
+          .then(({ listen }) =>
+            listen('flush-and-destroy', () => {
+              flushBeforeClose(() => void confirmWindowDestroy('settings'));
+            })
+          )
+          .catch(() => undefined),
+      ]);
+
+      if (cancelled) {
+        fnSettings();
+        fnFlush?.();
+        return;
       }
-    }).then((fn) => {
-      if (cancelled) fn();
-      else unlisten = fn;
-    });
-
-    void import('@tauri-apps/api/event')
-      .then(({ listen }) =>
-        listen('flush-and-destroy', () => {
-          flushBeforeClose(() => void confirmWindowDestroy('settings'));
-        })
-      )
-      .then((fn) => {
-        if (cancelled) fn();
-        else unFlush = fn;
-      })
-      .catch(() => {});
-
-    void notifyWindowReady('settings');
+      unlisten = fnSettings;
+      unFlush = fnFlush;
+      await notifyWindowReady('settings');
+    })();
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -2541,7 +2549,7 @@ export const SettingsWindow: React.FC = () => {
                       一键全量备份与迁移（含历史、看板、图片与设置）
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      一键导出完整 JSON 备份到桌面，换机或重装系统后可无损合并或覆盖恢复
+                      一键导出 JSON 备份到桌面（含历史、看板、设置与 ≤12MB 图片），支持合并或覆盖恢复
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">

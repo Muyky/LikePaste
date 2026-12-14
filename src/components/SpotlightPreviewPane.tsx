@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { openImageStudio, openPinImageWindow, resolveImageSrc } from '../lib/api';
 import { ImageStage } from './ImageStage';
+import { LazyMarkdownEditor } from './LazyMarkdownEditor';
 import {
   formatRelativeTime,
   getContrastText,
@@ -30,7 +31,9 @@ import {
   parseFiles,
   TYPE_META,
 } from '../lib/itemUtils';
-import { LazyMarkdownEditor } from './LazyMarkdownEditor';
+const LazyMarkdownView = React.lazy(() =>
+  import('./MarkdownView').then((m) => ({ default: m.MarkdownView }))
+);
 import { isEnglishLanguage } from '../lib/i18nDomBridge';
 import type { AppLanguage, CardColorMode, ClipboardItem, Pinboard } from '../types';
 
@@ -87,10 +90,12 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
   const [mdSourceMode, setMdSourceMode] = useState(false);
   const [revealSensitive, setRevealSensitive] = useState(false);
   const [draftText, setDraftText] = useState('');
-  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const saveTimerRef = useRef<number | null>(null);
   const badgeTimerRef = useRef<number | null>(null);
   const pendingInlineRef = useRef<{ id: number; orig: string; next: string } | null>(null);
+  const onInlineSaveRef = useRef(onInlineSave);
+  onInlineSaveRef.current = onInlineSave;
 
   const flushInlineSave = useCallback(
     async (targetId: number, originalText: string, nextText: string) => {
@@ -98,32 +103,36 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
         window.clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
       }
-      if (pendingInlineRef.current?.id === targetId) {
-        pendingInlineRef.current = null;
-      }
-      if (!onInlineSave || nextText === originalText) {
+      if (!onInlineSaveRef.current || nextText === originalText) {
+        if (pendingInlineRef.current?.id === targetId && pendingInlineRef.current.next === nextText) {
+          pendingInlineRef.current = null;
+        }
         setSaveState('idle');
         return;
       }
       setSaveState('saving');
       try {
-        await onInlineSave(targetId, nextText);
+        await onInlineSaveRef.current(targetId, nextText);
+        if (pendingInlineRef.current?.id === targetId && pendingInlineRef.current.next === nextText) {
+          pendingInlineRef.current = null;
+        }
         setSaveState('saved');
         if (badgeTimerRef.current) window.clearTimeout(badgeTimerRef.current);
         badgeTimerRef.current = window.setTimeout(() => setSaveState('idle'), 1500);
       } catch {
-        setSaveState('idle');
+        setSaveState('error');
       }
     },
-    [onInlineSave]
+    []
   );
 
   useEffect(() => {
     if (pendingInlineRef.current && pendingInlineRef.current.id !== item?.id) {
       const p = pendingInlineRef.current;
-      pendingInlineRef.current = null;
       if (p.next !== p.orig) {
         void flushInlineSave(p.id, p.orig, p.next);
+      } else {
+        pendingInlineRef.current = null;
       }
     }
     if (!item) return;
@@ -136,7 +145,14 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
     setRevealSensitive(false);
     setMdSourceMode(false);
     setMdMode(false);
-  }, [item?.id, flushInlineSave, markdownPreviewEnabled]);
+  }, [item?.id]);
+
+  useEffect(() => {
+    if (!markdownPreviewEnabled && mdMode) {
+      setMdMode(false);
+      setMdSourceMode(false);
+    }
+  }, [markdownPreviewEnabled, mdMode]);
 
   useEffect(() => {
     if (!item) return;
@@ -147,8 +163,19 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
 
   useEffect(() => {
     return () => {
-      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
-      if (badgeTimerRef.current) window.clearTimeout(badgeTimerRef.current);
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (badgeTimerRef.current) {
+        window.clearTimeout(badgeTimerRef.current);
+        badgeTimerRef.current = null;
+      }
+      const p = pendingInlineRef.current;
+      if (p && p.next !== p.orig && onInlineSaveRef.current) {
+        pendingInlineRef.current = null;
+        void Promise.resolve(onInlineSaveRef.current(p.id, p.next)).catch(() => {});
+      }
     };
   }, []);
 
@@ -273,8 +300,11 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
                 if (!mdMode) {
                   setMdMode(true);
                   setMdSourceMode(false);
+                } else if (!mdSourceMode) {
+                  setMdSourceMode(true);
                 } else {
-                  setMdSourceMode((v) => !v);
+                  setMdMode(false);
+                  setMdSourceMode(false);
                 }
               }}
               className={[
@@ -460,6 +490,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
           </div>
         ) : isImage ? (
           <ImageStage
+            key={item.id}
             item={item}
             highlightQuery={searchQuery}
             maxDim={1024}
@@ -539,6 +570,23 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
               onChange={handleDraftChange}
               onBlurFlush={() => void flushInlineSave(item.id, item.textContent, draftText)}
             />
+          </div>
+        ) : item.contentType === 'text' && markdownPreviewEnabled && !mdMode ? (
+          <div
+            data-user-content="1"
+            onDoubleClick={() => setMdMode(true)}
+            title="双击进入 Markdown 编辑"
+            className="min-h-full cursor-text rounded-xl bg-slate-900/[0.03] p-3 text-slate-700 dark:bg-black/25 dark:text-slate-200"
+          >
+            <React.Suspense
+              fallback={
+                <div className="whitespace-pre-wrap break-words text-[13px] leading-relaxed">
+                  {draftText}
+                </div>
+              }
+            >
+              <LazyMarkdownView content={draftText} />
+            </React.Suspense>
           </div>
         ) : item.contentType === 'code' ? (
           <textarea

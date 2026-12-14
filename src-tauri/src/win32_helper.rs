@@ -1066,7 +1066,19 @@ pub mod platform {
         let dib_slice = &bmp_bytes[14..];
 
         unsafe {
-            OpenClipboard(HWND::default()).map_err(|e| format!("OpenClipboard failed: {e}"))?;
+            let mut opened = false;
+            for attempt in 0..5 {
+                if OpenClipboard(HWND::default()).is_ok() {
+                    opened = true;
+                    break;
+                }
+                if attempt < 4 {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+            }
+            if !opened {
+                return Err("OpenClipboard failed after retries".to_string());
+            }
             let _ = EmptyClipboard();
 
             let hglobal = GlobalAlloc(GMEM_MOVEABLE, dib_slice.len()).map_err(|e| {

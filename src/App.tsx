@@ -402,41 +402,48 @@ export function App() {
 
   const refreshData = useCallback(async () => {
     const seq = ++refreshSeqRef.current;
-    if (similarSourceItem) {
-      const [similarItems, fetchedBoards] = await Promise.all([
-        findSimilarImages(similarSourceItem.id, 18, 40),
+    try {
+      if (similarSourceItem) {
+        const [similarItems, fetchedBoards] = await Promise.all([
+          findSimilarImages(similarSourceItem.id, 18, 40),
+          listPinboards(),
+        ]);
+        if (seq !== refreshSeqRef.current) return;
+        setItems(similarItems);
+        setHasMore(false);
+        setPinboards(fetchedBoards);
+        setSelectedIndex((prev) =>
+          similarItems.length === 0 ? 0 : Math.min(prev, similarItems.length - 1)
+        );
+        return;
+      }
+
+      const [fetchedItems, fetchedBoards] = await Promise.all([
+        listItems({
+          query: debouncedQuery,
+          pinboardId: activePinboardId,
+          contentType: activeType,
+          imageColor: activeType === 'image' ? imageColor : undefined,
+          imageAspect: activeType === 'image' ? imageAspect : undefined,
+          limit: PAGE_SIZE,
+          offset: 0,
+        }),
         listPinboards(),
       ]);
       if (seq !== refreshSeqRef.current) return;
-      setItems(similarItems);
-      setHasMore(false);
+      setItems(fetchedItems);
+      setHasMore(fetchedItems.length >= PAGE_SIZE);
       setPinboards(fetchedBoards);
       setSelectedIndex((prev) =>
-        similarItems.length === 0 ? 0 : Math.min(prev, similarItems.length - 1)
+        fetchedItems.length === 0 ? 0 : Math.min(prev, fetchedItems.length - 1)
       );
-      return;
+    } catch (err) {
+      console.error('refreshData failed:', err);
+    } finally {
+      if (seq === refreshSeqRef.current) {
+        setInitialLoading(false);
+      }
     }
-
-    const [fetchedItems, fetchedBoards] = await Promise.all([
-      listItems({
-        query: debouncedQuery,
-        pinboardId: activePinboardId,
-        contentType: activeType,
-        imageColor: activeType === 'image' ? imageColor : undefined,
-        imageAspect: activeType === 'image' ? imageAspect : undefined,
-        limit: PAGE_SIZE,
-        offset: 0,
-      }),
-      listPinboards(),
-    ]);
-    if (seq !== refreshSeqRef.current) return;
-    setItems(fetchedItems);
-    setHasMore(fetchedItems.length >= PAGE_SIZE);
-    setPinboards(fetchedBoards);
-    setSelectedIndex((prev) =>
-      fetchedItems.length === 0 ? 0 : Math.min(prev, fetchedItems.length - 1)
-    );
-    setInitialLoading(false);
   }, [debouncedQuery, activePinboardId, activeType, imageColor, imageAspect, similarSourceItem]);
 
   const refreshDataRef = useRef(refreshData);
@@ -479,16 +486,26 @@ export function App() {
 
   const patchItemLocally = useCallback(
     (updated: ClipboardItem, changed: string[]) => {
-      const res = applyItemUpdated(itemsRef.current, updated, changed, filterCtxRef.current);
-      if (res.changedInPlace) {
-        setItems(res.items);
-      }
+      setItems((prev) => {
+        const res = applyItemUpdated(prev, updated, changed, filterCtxRef.current);
+        if (res.needsRefresh) {
+          scheduleDebouncedRefresh();
+        }
+        return res.changedInPlace ? res.items : prev;
+      });
       setQuickLookItem((prev) => (prev && prev.id === updated.id ? updated : prev));
-      if (res.needsRefresh) {
-        scheduleDebouncedRefresh();
-      }
     },
     [scheduleDebouncedRefresh]
+  );
+
+  const handleSpotlightInlineSave = useCallback(
+    async (itemId: number, newText: string) => {
+      const target = itemsRef.current.find((it) => it.id === itemId);
+      if (!target) return;
+      const updated = await updateItemContent(itemId, target.alias ?? null, newText);
+      patchItemLocally(updated, ['content']);
+    },
+    [patchItemLocally]
   );
 
   const loadMoreItems = useCallback(async () => {
@@ -590,12 +607,13 @@ export function App() {
         });
       }
       const ctx = filterCtxRef.current;
-      const res = applyItemCreated(itemsRef.current, newItem, ctx);
-      if (res.inserted) {
-        setItems(res.items);
-      } else if (ctx.query.trim().length > 0 || ctx.isSimilarMode) {
-        scheduleDebouncedRefresh();
-      }
+      setItems((prev) => {
+        const res = applyItemCreated(prev, newItem, ctx);
+        if (!res.inserted && (ctx.query.trim().length > 0 || ctx.isSimilarMode)) {
+          scheduleDebouncedRefresh();
+        }
+        return res.inserted ? res.items : prev;
+      });
       if (newItem.pinboardIds.length > 0) {
         void listPinboards().then(setPinboards).catch(() => {});
       }
@@ -619,11 +637,18 @@ export function App() {
       const hadPinboardItem = itemsRef.current.some(
         (it) => idSet.has(it.id) && it.pinboardIds.length > 0
       );
-      const res = applyItemDeleted(itemsRef.current, deletedIds, selectedIndexRef.current);
-      if (res.removedCount > 0) {
-        setItems(res.items);
-        selectedIndexRef.current = res.selectedIndex;
-        setSelectedIndex(res.selectedIndex);
+      let removedSelectedIdx: number | null = null;
+      setItems((prev) => {
+        const res = applyItemDeleted(prev, deletedIds, selectedIndexRef.current);
+        if (res.removedCount > 0) {
+          removedSelectedIdx = res.selectedIndex;
+          return res.items;
+        }
+        return prev;
+      });
+      if (removedSelectedIdx !== null) {
+        selectedIndexRef.current = removedSelectedIdx;
+        setSelectedIndex(removedSelectedIdx);
       }
       setSelectedIds((prev) => prev.filter((id) => !idSet.has(id)));
       if (quickLookItemIdRef.current !== null && idSet.has(quickLookItemIdRef.current)) {
@@ -2733,6 +2758,13 @@ export function App() {
                   variant={variant}
                   colorMode={settings.cardColorMode || 'app'}
                   language={settings.language}
+                  renderMarkdown={
+                    item.contentType === 'text' &&
+                    settings.markdownPreviewEnabled !== false &&
+                    (cardViewOverrides[item.id] ?? settings.cardMarkdownMode ?? 'markdown') ===
+                      'markdown'
+                  }
+                  searchQuery={query}
                   selected={index === selectedIndex}
                   multiSelected={selectedIds.includes(item.id)}
                   inStackIndex={stackIds.indexOf(item.id)}
@@ -3148,12 +3180,7 @@ export function App() {
                   isImage: selectedItem.contentType === 'image',
                 })
               }
-              onInlineSave={async (itemId, newText) => {
-                const target = items.find((it) => it.id === itemId);
-                if (!target) return;
-                const updated = await updateItemContent(itemId, target.alias ?? null, newText);
-                setItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
-              }}
+              onInlineSave={handleSpotlightInlineSave}
               onOpenUrl={() => selectedItem && void openExternalUrl(selectedItem.textContent)}
               onRevealFile={() => selectedItem && void revealInExplorer(selectedItem.textContent)}
               onToggleStack={() => selectedItem && void handleToggleStack(selectedItem)}

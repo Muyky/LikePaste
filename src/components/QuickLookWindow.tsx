@@ -194,30 +194,53 @@ export const QuickLookWindow: React.FC = () => {
     !!item &&
     (item.contentType === 'text' || item.contentType === 'code' || item.contentType === 'link');
 
-  const flushSave = useCallback(async (targetItem: ClipboardItem, nextText: string) => {
-    if (saveTimerRef.current) {
-      window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    if (nextText === targetItem.textContent) {
-      setSaveState('idle');
-      return targetItem;
-    }
-    setSaveState('saving');
-    try {
-      const updated = await updateItemContent(targetItem.id, targetItem.alias ?? null, nextText);
-      if (itemRef.current?.id === updated.id) {
-        setItem(updated);
+  const flushSaveWithStatus = useCallback(
+    async (
+      targetItem: ClipboardItem,
+      nextText: string
+    ): Promise<{ item: ClipboardItem; ok: boolean }> => {
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
       }
-      setSaveState('saved');
-      if (savedBadgeTimerRef.current) window.clearTimeout(savedBadgeTimerRef.current);
-      savedBadgeTimerRef.current = window.setTimeout(() => setSaveState('idle'), 1600);
-      return updated;
-    } catch {
-      setSaveState('error');
-      return targetItem;
-    }
-  }, []);
+      if (nextText === targetItem.textContent) {
+        if (pendingEditRef.current?.item.id === targetItem.id) {
+          pendingEditRef.current = null;
+        }
+        setSaveState('idle');
+        return { item: targetItem, ok: true };
+      }
+      setSaveState('saving');
+      try {
+        const updated = await updateItemContent(targetItem.id, targetItem.alias ?? null, nextText);
+        if (
+          pendingEditRef.current?.item.id === targetItem.id &&
+          pendingEditRef.current.text === nextText
+        ) {
+          pendingEditRef.current = null;
+        }
+        if (itemRef.current?.id === updated.id) {
+          setItem(updated);
+        }
+        setSaveState('saved');
+        if (savedBadgeTimerRef.current) window.clearTimeout(savedBadgeTimerRef.current);
+        savedBadgeTimerRef.current = window.setTimeout(() => setSaveState('idle'), 1600);
+        return { item: updated, ok: true };
+      } catch {
+        setSaveState('error');
+        return { item: targetItem, ok: false };
+      }
+    },
+    []
+  );
+
+  const flushSave = useCallback(
+    async (targetItem: ClipboardItem, nextText: string) => {
+      const res = await flushSaveWithStatus(targetItem, nextText);
+      return res.item;
+    },
+    [flushSaveWithStatus]
+  );
 
   const handleDraftChange = (nextText: string) => {
     setDraftText(nextText);
@@ -227,8 +250,7 @@ export const QuickLookWindow: React.FC = () => {
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     const snapshot = item;
     saveTimerRef.current = window.setTimeout(() => {
-      pendingEditRef.current = null;
-      void flushSave(snapshot, nextText);
+      void flushSaveWithStatus(snapshot, nextText);
     }, 450);
   };
 
@@ -266,7 +288,7 @@ export const QuickLookWindow: React.FC = () => {
       setImageEditMode(false);
     }
     setMdMode(false);
-  }, [item?.id, flushSave, markdownPreviewEnabled]);
+  }, [item?.id, flushSave]);
 
   useEffect(() => {
     if (!markdownPreviewEnabled && mdMode) {
@@ -478,85 +500,89 @@ export const QuickLookWindow: React.FC = () => {
     let unHideFlush: (() => void) | undefined;
     let unDestroyFlush: (() => void) | undefined;
 
-    void listen<ClipboardItem>('quicklook-item', (e) => {
-      setItem(e.payload);
-    }).then((fn) => {
-      if (cancelled) fn();
-      else unItem = fn;
-    });
+    void (async () => {
+      const [fItem, fHide, fDestroy, fClip, fDel, fMode, fSettings] = await Promise.all([
+        listen<ClipboardItem>('quicklook-item', (e) => {
+          setItem(e.payload);
+        }),
+        listen('quicklook-hide-flush', async () => {
+          const pending = pendingEditRef.current;
+          if (pending && pending.text !== pending.item.textContent) {
+            const res = await flushSaveWithStatus(pending.item, pending.text);
+            if (!res.ok) {
+              flashQuickToast('保存失败，请重试');
+              return;
+            }
+          } else {
+            pendingEditRef.current = null;
+          }
+          setItem(null);
+        }),
+        listen('flush-and-destroy', async () => {
+          const pending = pendingEditRef.current;
+          if (pending && pending.text !== pending.item.textContent) {
+            const res = await flushSaveWithStatus(pending.item, pending.text);
+            if (!res.ok) {
+              flashQuickToast('保存失败，已保留当前编辑内容');
+              return;
+            }
+          } else {
+            pendingEditRef.current = null;
+          }
+          await confirmWindowDestroy('quicklook');
+        }),
+        listen<{ item: ClipboardItem; changed: string[] }>('item-updated', (e) => {
+          const updated = e.payload?.item;
+          if (updated && itemRef.current && updated.id === itemRef.current.id) {
+            setItem(updated);
+            if (!pendingEditRef.current) {
+              setDraftText(updated.textContent);
+            }
+          }
+        }),
+        listen<{ ids: number[] }>('item-deleted', (e) => {
+          if (
+            itemRef.current &&
+            Array.isArray(e.payload?.ids) &&
+            e.payload.ids.includes(itemRef.current.id)
+          ) {
+            void closeQuickLook();
+          }
+        }),
+        listen<string>('quicklook-mode', (e) => {
+          setImageEditMode(e.payload === 'edit');
+          if (e.payload === 'edit') {
+            setExtractOpen(false);
+          }
+        }),
+        listen<AppSettings>('settings-updated', (e) => {
+          setTheme(e.payload.theme);
+          setLanguage(e.payload.language === 'en-US' ? 'en-US' : 'zh-CN');
+          setNoviceMode(e.payload.noviceMode !== false);
+          setMarkdownPreviewEnabled(e.payload.markdownPreviewEnabled !== false);
+        }),
+      ]);
 
-    void listen('quicklook-hide-flush', () => {
-      const pending = pendingEditRef.current;
-      pendingEditRef.current = null;
-      if (pending && pending.text !== pending.item.textContent) {
-        void flushSave(pending.item, pending.text);
+      if (cancelled) {
+        fItem();
+        fHide();
+        fDestroy();
+        fClip();
+        fDel();
+        fMode();
+        fSettings();
+        return;
       }
-      setItem(null);
-    }).then((fn) => {
-      if (cancelled) fn();
-      else unHideFlush = fn;
-    });
 
-    void listen('flush-and-destroy', () => {
-      const pending = pendingEditRef.current;
-      pendingEditRef.current = null;
-      if (pending && pending.text !== pending.item.textContent) {
-        void flushSave(pending.item, pending.text)
-          .catch(() => {})
-          .finally(() => {
-            void confirmWindowDestroy('quicklook');
-          });
-      } else {
-        void confirmWindowDestroy('quicklook');
-      }
-    }).then((fn) => {
-      if (cancelled) fn();
-      else unDestroyFlush = fn;
-    });
-
-    void notifyWindowReady('quicklook');
-
-    void listen<{ item: ClipboardItem; changed: string[] }>('item-updated', (e) => {
-      const updated = e.payload?.item;
-      if (updated && itemRef.current && updated.id === itemRef.current.id) {
-        setItem(updated);
-        if (!pendingEditRef.current) {
-          setDraftText(updated.textContent);
-        }
-      }
-    }).then((fn) => {
-      if (cancelled) fn();
-      else unClip = fn;
-    });
-
-    void listen<{ ids: number[] }>('item-deleted', (e) => {
-      if (itemRef.current && Array.isArray(e.payload?.ids) && e.payload.ids.includes(itemRef.current.id)) {
-        void closeQuickLook();
-      }
-    }).then((fn) => {
-      if (cancelled) fn();
-      else unDel = fn;
-    });
-
-    void listen<string>('quicklook-mode', (e) => {
-      setImageEditMode(e.payload === 'edit');
-      if (e.payload === 'edit') {
-        setExtractOpen(false);
-      }
-    }).then((fn) => {
-      if (cancelled) fn();
-      else unMode = fn;
-    });
-
-    void listen<AppSettings>('settings-updated', (e) => {
-      setTheme(e.payload.theme);
-      setLanguage(e.payload.language === 'en-US' ? 'en-US' : 'zh-CN');
-      setNoviceMode(e.payload.noviceMode !== false);
-      setMarkdownPreviewEnabled(e.payload.markdownPreviewEnabled !== false);
-    }).then((fn) => {
-      if (cancelled) fn();
-      else unSettings = fn;
-    });
+      unItem = fItem;
+      unHideFlush = fHide;
+      unDestroyFlush = fDestroy;
+      unClip = fClip;
+      unDel = fDel;
+      unMode = fMode;
+      unSettings = fSettings;
+      await notifyWindowReady('quicklook');
+    })();
 
     const resetHover = () => setHeaderHovered(false);
     const onVisibility = () => {
@@ -644,7 +670,15 @@ export const QuickLookWindow: React.FC = () => {
       if (inEditable) {
         if (e.key === 'Escape') {
           e.preventDefault();
-          exitTextEditMode();
+          if (mdMode) {
+            setMdMode(false);
+            setMdSourceMode(false);
+            if (item && draftText !== item.textContent) {
+              void flushSave(item, draftText);
+            }
+          } else {
+            exitTextEditMode();
+          }
           activeEl?.blur();
         }
         return;
@@ -909,8 +943,8 @@ export const QuickLookWindow: React.FC = () => {
                 mdMode
                   ? mdSourceMode
                     ? language === 'en-US'
-                      ? 'Back to WYSIWYG'
-                      : '切换回所见即所得'
+                      ? 'Exit Markdown'
+                      : '退出 Markdown 回到只读预览'
                     : language === 'en-US'
                       ? 'Edit Markdown Source'
                       : '切换为 Markdown 源码'
@@ -923,8 +957,11 @@ export const QuickLookWindow: React.FC = () => {
                 if (!mdMode) {
                   setMdMode(true);
                   setMdSourceMode(false);
+                } else if (!mdSourceMode) {
+                  setMdSourceMode(true);
                 } else {
-                  setMdSourceMode((v) => !v);
+                  setMdMode(false);
+                  setMdSourceMode(false);
                 }
               }}
               className={[

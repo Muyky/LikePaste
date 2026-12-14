@@ -689,6 +689,12 @@ const ZH_TO_EN_EXACT: Record<string, string> = {
     'When enabled, every Ctrl+C copy is appended here with source & timestamp',
   '搜索设置项...': 'Search settings...',
   '切换回所见即所得': 'Switch back to WYSIWYG',
+  '一键导出 JSON 备份到桌面（含历史、看板、设置与 ≤12MB 图片），支持合并或覆盖恢复':
+    'Export a JSON backup to Desktop (history, pinboards, settings & images ≤12 MB) for merge or replace restore',
+  '保存失败，请重试': 'Save failed, please retry',
+  '保存失败，已保留当前编辑内容': 'Save failed; current edits have been preserved',
+  '退出 Markdown 回到只读预览': 'Exit Markdown to read-only preview',
+  '双击进入 Markdown 编辑': 'Double-click to edit Markdown',
   '切换为 Markdown 源码': 'Switch to Markdown source',
   '使用 Markdown 所见即所得视图': 'Use Markdown WYSIWYG view',
   '输入内容，支持 Markdown 实时所见即所得排版...': 'Type here — live Markdown WYSIWYG supported...',

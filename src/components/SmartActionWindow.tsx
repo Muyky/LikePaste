@@ -126,16 +126,22 @@ export const SmartActionWindow: React.FC = () => {
       });
     };
 
-    void subscribeSmartActionShow(pushSmartAction).then((fn) => {
+    let cancelled = false;
+    void (async () => {
+      const fn = await subscribeSmartActionShow(pushSmartAction);
+      if (cancelled) {
+        fn();
+        return;
+      }
       unSmart = fn;
-    });
-
-    void takePendingSmartAction().then((pending) => {
+      const pending = await takePendingSmartAction();
+      if (cancelled) return;
       if (pending) pushSmartAction(pending);
-      void notifyWindowReady('smart_action');
-    });
+      await notifyWindowReady('smart_action');
+    })();
 
     return () => {
+      cancelled = true;
       clearTimers();
       unSettings?.();
       unSmart?.();

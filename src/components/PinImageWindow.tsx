@@ -293,8 +293,7 @@ export const PinImageWindow: React.FC = () => {
         if (found) {
           setItem(found);
           setNoteDraft(found.textContent);
-          const mdEnabled = appSettings ? appSettings.markdownPreviewEnabled !== false : true;
-          setMdRender(mdEnabled && found.contentType === 'text');
+          setMdRender(false);
         }
       }
     };
