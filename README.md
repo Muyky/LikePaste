@@ -6,7 +6,7 @@
 
 **A lightweight (~9 MB), 100% local clipboard manager for Windows.**
 
-[![Version](https://img.shields.io/badge/version-v2.2.2-3B82F6.svg)](https://github.com/Muyky/LikePaste/releases)
+[![Version](https://img.shields.io/badge/version-v2.2.3-3B82F6.svg)](https://github.com/Muyky/LikePaste/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6.svg)](#)
 [![License](https://img.shields.io/badge/license-MIT-10B981.svg)](LICENSE)
 [![Offline](https://img.shields.io/badge/privacy-100%25%20Local%20Offline-8B5CF6.svg)](#)
@@ -56,7 +56,7 @@ Built with **Rust + Tauri v2 + React 19**, LikePaste keeps your clipboard histor
 
 ### Quick Start
 
-1. Download **`LikePaste_2.2.2_x64-setup.exe`** (installer) or **`LikePaste_portable.exe`** (portable) from [GitHub Releases](https://github.com/Muyky/LikePaste/releases).
+1. Download **`LikePaste_2.2.3_x64-setup.exe`** (installer) or **`LikePaste_portable.exe`** (portable, uses Windows built-in WebView2 and shares `%APPDATA%\com.likepaste.app`) from [GitHub Releases](https://github.com/Muyky/LikePaste/releases).
 2. Run it—a quick 3-step welcome guide walks you through the basics.
 3. Press `Alt+V` anytime to open the panel, or `Ctrl+/` to view the full shortcut cheatsheet.
 
@@ -118,8 +118,8 @@ pnpm.cmd tauri build
 ### 快速上手
 
 1. 前往 [GitHub Releases](https://github.com/Muyky/LikePaste/releases) 下载：
-   - 安装版：`LikePaste_2.2.2_x64-setup.exe`（覆盖安装会保留全部历史与设置）
-   - 绿色版：`LikePaste_portable.exe`（单文件免安装，放到哪都能直接跑）
+   - 安装版：`LikePaste_2.2.3_x64-setup.exe`（覆盖安装会保留全部历史与设置）
+   - 绿色版：`LikePaste_portable.exe`（免安装便携版，依赖系统内置 WebView2，与安装版共用 `%APPDATA%\com.likepaste.app` 数据目录）
 2. 打开后会有一个简单的 3 步引导，随时按 `Alt+V` 呼出主界面，按 `Ctrl+/` 查看完整快捷键速查卡。
 
 ### 常用快捷键

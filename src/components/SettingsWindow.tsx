@@ -108,6 +108,10 @@ export const SettingsWindow: React.FC = () => {
   const [advancedOverlaysOpen, setAdvancedOverlaysOpen] = useState(false);
   const [backupImportMode, setBackupImportMode] = useState<'merge' | 'replace'>('merge');
   const [backupBusy, setBackupBusy] = useState(false);
+  const [pendingReplaceBackup, setPendingReplaceBackup] = useState<{
+    fileName: string;
+    text: string;
+  } | null>(null);
   const [lastBackupPath, setLastBackupPath] = useState<string | null>(null);
   const [confirmClearUnpinned, setConfirmClearUnpinned] = useState(false);
   const [newRule, setNewRule] = useState<Omit<SmartRule, 'id'>>({
@@ -949,6 +953,74 @@ export const SettingsWindow: React.FC = () => {
                     </button>
                   </div>
 
+                  {/* Max Stacked Overlay Cards */}
+                  <div className="space-y-1.5 rounded-xl bg-slate-900/[0.03] px-2.5 py-2 dark:bg-white/[0.04]">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                          <span>{draft.language === 'en-US' ? 'Max Stacked Overlay Cards' : '多图浮窗卡片上限'}</span>
+                          {(draft.imageQuickAccessMaxCards ?? 3) > 5 && (
+                            <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                              {draft.language === 'en-US' ? '>5 not recommended' : '不推荐 >5'}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                          {draft.language === 'en-US'
+                            ? 'Max screenshot cards stacked at once (more than 5 is not recommended)'
+                            : '同时堆叠显示的截图卡片数量（不推荐设置 5 个以上，以免遮挡屏幕）'}
+                        </div>
+                      </div>
+                      <span className="w-8 shrink-0 text-right font-mono text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                        {Math.max(1, Math.min(8, draft.imageQuickAccessMaxCards ?? 3))}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1}
+                      max={8}
+                      step={1}
+                      value={Math.max(1, Math.min(8, draft.imageQuickAccessMaxCards ?? 3))}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        const next = { ...draftRef.current, imageQuickAccessMaxCards: val };
+                        draftRef.current = next;
+                        setDraft(next);
+                      }}
+                      onMouseUp={() => {
+                        const cur = draftRef.current;
+                        const cnt = Math.max(1, Math.min(8, cur.imageQuickAccessMaxCards ?? 3));
+                        void persist(
+                          cur,
+                          draft.language === 'en-US'
+                            ? `Max stacked overlay cards: ${cnt}`
+                            : `多图浮窗卡片上限已设为 ${cnt} 个`
+                        );
+                      }}
+                      onTouchEnd={() => {
+                        const cur = draftRef.current;
+                        const cnt = Math.max(1, Math.min(8, cur.imageQuickAccessMaxCards ?? 3));
+                        void persist(
+                          cur,
+                          draft.language === 'en-US'
+                            ? `Max stacked overlay cards: ${cnt}`
+                            : `多图浮窗卡片上限已设为 ${cnt} 个`
+                        );
+                      }}
+                      onKeyUp={() => {
+                        const cur = draftRef.current;
+                        const cnt = Math.max(1, Math.min(8, cur.imageQuickAccessMaxCards ?? 3));
+                        void persist(
+                          cur,
+                          draft.language === 'en-US'
+                            ? `Max stacked overlay cards: ${cnt}`
+                            : `多图浮窗卡片上限已设为 ${cnt} 个`
+                        );
+                      }}
+                      className="h-1.5 w-full cursor-pointer accent-blue-500"
+                    />
+                  </div>
+
                   {/* Collapsible Advanced Image Pin & Save Options */}
                   <div className="rounded-xl border border-slate-900/8 bg-slate-900/[0.02] dark:border-white/10 dark:bg-white/[0.03]">
                     <button
@@ -1648,10 +1720,18 @@ export const SettingsWindow: React.FC = () => {
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center gap-2">
                           <span className="truncate font-semibold text-slate-800 dark:text-slate-100">
-                            {rule.name || '未命名规则'}
+                            {draft.language === 'en-US'
+                              ? rule.name === '链接自动净化追踪参数'
+                                ? 'Auto-strip URL Tracking Params'
+                                : rule.name === 'GitHub 链接自动星标置顶'
+                                  ? 'Auto-star GitHub Links'
+                                  : rule.name || 'Untitled Rule'
+                              : rule.name || '未命名规则'}
                           </span>
                           <span className="rounded bg-slate-900/6 px-1.5 py-0.5 text-[10px] text-slate-500 dark:bg-white/10 dark:text-slate-300">
-                            类型: {rule.matchType === 'any' ? '全部' : rule.matchType}
+                            {draft.language === 'en-US'
+                              ? `Type: ${rule.matchType === 'any' ? 'All' : rule.matchType}`
+                              : `类型: ${rule.matchType === 'any' ? '全部' : rule.matchType}`}
                           </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-500 dark:text-slate-400">
@@ -1689,7 +1769,9 @@ export const SettingsWindow: React.FC = () => {
                           )}
                           {rule.actionSensitiveTtl && (
                             <span className="rounded bg-rose-500/12 px-1.5 py-0.2 text-rose-600 dark:text-rose-400">
-                              脱敏 ({rule.actionSensitiveTtl}s 自毁)
+                              {draft.language === 'en-US'
+                                ? `Sensitive (${rule.actionSensitiveTtl}s TTL)`
+                                : `脱敏 (${rule.actionSensitiveTtl}s 自毁)`}
                             </span>
                           )}
                         </div>
@@ -2198,7 +2280,9 @@ export const SettingsWindow: React.FC = () => {
                     }}
                     className="rounded-lg border border-blue-500/30 px-2.5 py-1 text-[11px] font-medium text-blue-600 hover:bg-blue-500/10 dark:text-blue-400"
                   >
-                    立即按 {draft.retentionDays} 天策略清理
+                    {draft.language === 'en-US'
+                      ? `Clean >${draft.retentionDays}d Now`
+                      : `立即按 ${draft.retentionDays} 天策略清理`}
                   </button>
                 </div>
               )}
@@ -2453,10 +2537,14 @@ export const SettingsWindow: React.FC = () => {
                         const file = e.target.files?.[0];
                         e.target.value = '';
                         if (!file) return;
+                        const text = await file.text();
+                        if (backupImportMode === 'replace') {
+                          setPendingReplaceBackup({ fileName: file.name, text });
+                          return;
+                        }
                         setBackupBusy(true);
                         try {
-                          const text = await file.text();
-                          const res = await importBackupFromJson(text, backupImportMode);
+                          const res = await importBackupFromJson(text, 'merge');
                           const [reloaded, info] = await Promise.all([
                             getSettings(),
                             getStorageInfo(),
@@ -2511,6 +2599,60 @@ export const SettingsWindow: React.FC = () => {
                     </button>
                   )}
                 </div>
+
+                {pendingReplaceBackup && (
+                  <div className="mt-2 rounded-xl border border-red-500/35 bg-red-500/8 p-3 text-xs">
+                    <div className="font-semibold text-red-600 dark:text-red-400">
+                      {draft.language === 'en-US'
+                        ? `Confirm Overwrite Restore (${pendingReplaceBackup.fileName})?`
+                        : `确认覆盖恢复（${pendingReplaceBackup.fileName}）？`}
+                    </div>
+                    <p className="mt-1 text-[11px] text-red-600/85 dark:text-red-300/85">
+                      {draft.language === 'en-US'
+                        ? 'This will permanently erase all current clipboard history, pinboards, and desktop pinned cards before restoring the backup.'
+                        : '此操作将永久清空当前全部剪贴板历史、看板与桌面贴图并替换为备份内容（不可撤销）。'}
+                    </p>
+                    <div className="mt-2.5 flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPendingReplaceBackup(null)}
+                        className="rounded-lg px-2.5 py-1 text-[11px] text-slate-600 hover:bg-slate-900/6 dark:text-slate-300 dark:hover:bg-white/10"
+                      >
+                        {draft.language === 'en-US' ? 'Cancel' : '取消'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={backupBusy}
+                        onClick={async () => {
+                          const payload = pendingReplaceBackup;
+                          if (!payload) return;
+                          setPendingReplaceBackup(null);
+                          setBackupBusy(true);
+                          try {
+                            const res = await importBackupFromJson(payload.text, 'replace');
+                            const [reloaded, info] = await Promise.all([
+                              getSettings(),
+                              getStorageInfo(),
+                            ]);
+                            setDraft(reloaded);
+                            setStorageInfo(info);
+                            setStatusMsg({
+                              type: 'ok',
+                              text: `导入成功：新增 ${res.importedItems} 条记录（跳过重复 ${res.skippedItems} 条）、${res.importedPinboards} 个看板、还原 ${res.restoredImages} 张图片`,
+                            });
+                          } catch (err) {
+                            setStatusMsg({ type: 'err', text: String(err) });
+                          } finally {
+                            setBackupBusy(false);
+                          }
+                        }}
+                        className="rounded-lg bg-red-500 px-3 py-1 text-[11px] font-semibold text-white hover:bg-red-600 disabled:opacity-50"
+                      >
+                        {draft.language === 'en-US' ? 'Confirm Overwrite' : '确认覆盖恢复'}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 

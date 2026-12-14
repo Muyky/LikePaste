@@ -887,6 +887,22 @@ const ZH_TO_EN_EXACT: Record<string, string> = {
   '关闭时每张截图各自独立倒计时；开启后悬停任一卡片暂停全部，新图到来重置全部倒计时': 'Off: each card counts down independently. On: hovering one pauses all and new images reset all.',
   '已开启多图浮窗同步倒计时': 'Synced overlay countdown enabled',
   '已切换为各自独立倒计时': 'Independent per-card countdown enabled',
+  '复制图片': 'Copy Image',
+  '复制色值': 'Copy Color',
+  '复制文件路径': 'Copy File Paths',
+  '复制全文': 'Copy All Text',
+  '收起提取文字面板': 'Hide OCR Panel',
+  '提取图片文字 (OCR)': 'Extract Text (OCR)',
+  '完成编辑并保存': 'Done Editing',
+  '编辑正文内容': 'Edit Content',
+  '切换 Markdown 所见即所得': 'Open Markdown WYSIWYG',
+  '同时堆叠显示的截图卡片数量（不推荐设置 5 个以上，以免遮挡屏幕）': 'Max screenshot cards stacked at once (more than 5 is not recommended)',
+  '此操作将永久清空当前全部剪贴板历史、看板与桌面贴图并替换为备份内容（不可撤销）。': 'This will permanently erase all current clipboard history, pinboards, and desktop pinned cards before restoring the backup.',
+  '在任意软件按': 'Press',
+  '选择/拖动标注 ·': 'Select / Drag ·',
+  '删除选中 ·': 'Delete Selected ·',
+  '链接自动净化追踪参数': 'Auto-strip URL Tracking Params',
+  'GitHub 链接自动星标置顶': 'Auto-star GitHub Links',
 };
 
 type PatternReplacement = string | ((match: string, ...groups: string[]) => string);
@@ -1007,6 +1023,14 @@ const ZH_TO_EN_PATTERNS: Array<[RegExp, PatternReplacement]> = [
   [/^归类至「(.+)」$/, 'Assign to "$1"'],
   [/^图片:\s*(\d+)\s*张\s*\((.+)\)$/, 'Images: $1 ($2)'],
   [/^屏蔽指定程序\s*\/\s*进程（(\d+)）$/, 'Ignored Apps / Processes ($1)'],
+  [/^(\d+)\/(\d+)\s*张图片$/, '$1/$2 images'],
+  [/^多图浮窗卡片上限已设为\s*(\d+)\s*个$/, 'Max stacked overlay cards: $1'],
+  [/^LikePaste v([^\s·]+)\s*·\s*智能动作浮窗.*$/, 'LikePaste v$1 · Smart Pill + Scratchpad + History Cleanup'],
+  [/^生成二维码失败：(.+)$/, 'QR generation failed: $1'],
+  [/^脱敏\s*\((\d+)s\s*自毁\)$/, 'Sensitive ($1s TTL)'],
+  [/^自动归类\s*→\s*(.+)$/, 'Auto-assign → $1'],
+  [/^立即按\s*(\d+)\s*天策略清理$/, 'Clean >$1d now'],
+  [/^确认覆盖恢复（(.+)）？$/, 'Confirm Overwrite Restore ($1)?'],
 ];
 
 const CJK_RE = /[\u4e00-\u9fff]/;

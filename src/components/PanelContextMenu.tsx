@@ -70,8 +70,9 @@ export const PanelContextMenu: React.FC<PanelContextMenuProps> = ({
 
   const menuW = 248;
   const menuH = 340;
+  const maxMenuH = Math.max(120, window.innerHeight - 16);
   const clampedX = Math.max(8, Math.min(x, window.innerWidth - menuW - 8));
-  const clampedY = Math.max(8, Math.min(y, window.innerHeight - menuH - 8));
+  const clampedY = Math.max(8, Math.min(y, window.innerHeight - Math.min(menuH, maxMenuH) - 8));
 
   const itemCls =
     'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-slate-700 transition-colors hover:bg-slate-900/6 hover:text-slate-950 dark:text-slate-200 dark:hover:bg-white/10 dark:hover:text-white';
@@ -89,7 +90,7 @@ export const PanelContextMenu: React.FC<PanelContextMenuProps> = ({
         ref={menuRef}
         onClick={(e) => e.stopPropagation()}
         style={{ left: clampedX, top: clampedY, width: menuW }}
-        className="fixed rounded-xl border border-slate-900/12 bg-white/95 p-1.5 shadow-2xl backdrop-blur-2xl dark:border-white/15 dark:bg-zinc-900/95"
+        className="fixed max-h-[calc(100vh-16px)] overflow-y-auto rounded-xl border border-slate-900/12 bg-white/95 p-1.5 shadow-2xl backdrop-blur-2xl dark:border-white/15 dark:bg-zinc-900/95"
       >
         <button
           type="button"

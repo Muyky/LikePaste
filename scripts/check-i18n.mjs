@@ -53,10 +53,15 @@ const patterns = [];
 {
   const bridge = readUtf8('src/lib/i18nDomBridge.ts');
   const exactBlock = bridge.split('const ZH_TO_EN_EXACT')[1]?.split('const ZH_TO_EN_PATTERNS')[0] ?? '';
-  for (const m of exactBlock.matchAll(/^\s*'((?:\\'|[^'])+)':/gm)) {
+  const ALLOW_SAME_EXACT = new Set(['简体中文']);
+  for (const m of exactBlock.matchAll(/^\s*'((?:\\'|[^'])+)'\s*:\s*'((?:\\'|[^'])*)'/gm)) {
     const key = unescapeJsString(m[1]).trim();
+    const val = unescapeJsString(m[2]).trim();
     if (exactKeys.has(key)) {
       errors.push(`[app] Duplicate key in ZH_TO_EN_EXACT: "${key}"`);
+    }
+    if (!ALLOW_SAME_EXACT.has(key) && (CJK_RE.test(val) || val === key)) {
+      errors.push(`[app] Invalid EN value in ZH_TO_EN_EXACT for "${key}": "${val}"`);
     }
     exactKeys.add(key);
   }
@@ -200,10 +205,22 @@ for (const absPath of walkSrc(path.join(ROOT, 'src'))) {
     }
   }
 
-  // 4b. JSX text nodes (>...<)
-  for (const m of clean.matchAll(/>([^<>{}]+)</g)) {
-    const t = m[1].replace(/\s+/g, ' ').trim();
-    if (CJK_RE.test(t) && !ALLOWLIST_UI.has(t) && !isCovered(t)) {
+  // 4b. JSX text nodes (>...<, including interpolated fragments like >{n} 条<)
+  for (const m of clean.matchAll(/>([^<>]*[\u4e00-\u9fff][^<>]*)</g)) {
+    const rawSeg = m[1];
+    if (
+      /[;=]|=>|`|\?[^:]+:|\b(?:const|let|var|return|if|else|await|async)\b|\b(isEn|en)\s*\?|language\s*===\s*'en-US'/.test(rawSeg) ||
+      /^\s*\)/.test(rawSeg)
+    ) {
+      continue;
+    }
+    const t = rawSeg
+      .replace(/\$\{[^}]*\}/g, '123')
+      .replace(/\{[^}]*\}/g, '123')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const tNoPh = t.replace(/123/g, '').trim();
+    if (CJK_RE.test(t) && !ALLOWLIST_UI.has(t) && !isCovered(t) && !(tNoPh && isCovered(tNoPh))) {
       errors.push(`[app] Untranslated JSX text in ${rel}: "${t}"`);
     }
   }

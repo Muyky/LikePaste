@@ -998,9 +998,11 @@ export function App() {
     }, 4500);
   }, []);
 
+  const deletingRef = useRef(false);
   const executeDeleteIds = useCallback(
     async (ids: number[]) => {
-      if (ids.length === 0) return;
+      if (ids.length === 0 || deletingRef.current) return;
+      deletingRef.current = true;
       try {
         if (ids.length === 1) {
           const targetId = ids[0];
@@ -1019,6 +1021,8 @@ export function App() {
         }
       } catch (err) {
         showToast(`删除失败：${String(err)}`);
+      } finally {
+        deletingRef.current = false;
       }
     },
     [refreshData, showToast]
@@ -1048,6 +1052,7 @@ export function App() {
 
   const handleDelete = useCallback(
     async (id: number) => {
+      if (deletingRef.current) return;
       if (selectedIds.length > 1 && selectedIds.includes(id)) {
         armPendingDelete(selectedIds, 'batch');
         return;
@@ -1183,11 +1188,11 @@ export function App() {
 
   const handleBatchDelete = useCallback(async () => {
     if (selectedIds.length === 0) return;
-    const count = await deleteItemsBatch(selectedIds);
-    setSelectedIds([]);
-    await refreshData();
-    showToast(`已批量删除 ${count} 条记录`);
-  }, [selectedIds, refreshData, showToast]);
+    setConfirmBatchDelete(false);
+    setMergeMenuOpen(false);
+    setBatchPinMenuOpen(false);
+    await executeDeleteIds(selectedIds);
+  }, [selectedIds, executeDeleteIds]);
 
   const handleToggleStack = useCallback(
     async (item: ClipboardItem) => {
@@ -1803,6 +1808,7 @@ export function App() {
 
       if (
         !inInput &&
+        !pendingDeleteConfirm &&
         (e.ctrlKey || e.metaKey) &&
         !e.shiftKey &&
         !e.altKey &&
@@ -3083,42 +3089,64 @@ export function App() {
       )}
 
       {/* Floating Multi-Select Batch Action Bar */}
-      {selectedIds.length > 0 && (
-        <div className="animate-menu-pop fixed bottom-8 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-2xl border border-blue-500/30 bg-white/95 px-3 py-1.5 text-xs shadow-2xl backdrop-blur-2xl dark:bg-zinc-900/95">
-          <span className="rounded-lg bg-blue-500 px-2 py-0.5 font-mono text-[11px] font-bold text-white">
-            {settings.language === 'en-US'
-              ? `${selectedIds.length} Selected`
-              : `已选 ${selectedIds.length} 项`}
+      {selectedIds.length > 0 && (() => {
+        const isNarrowLayout =
+          settings.layoutMode === 'side-left' ||
+          settings.layoutMode === 'side-right' ||
+          settings.layoutMode === 'cursor-popover';
+        const isEn = settings.language === 'en-US';
+        const btnCls = isNarrowLayout
+          ? 'flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-medium'
+          : 'flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2.5 py-1 font-medium';
+
+        const countBadge = (
+          <span className="shrink-0 whitespace-nowrap rounded-lg bg-blue-500 px-2 py-0.5 font-mono text-[11px] font-bold text-white">
+            {isEn ? `${selectedIds.length} Selected` : `已选 ${selectedIds.length} 项`}
           </span>
+        );
+
+        const stackBtn = (
           <button
             type="button"
             onClick={() => void handleBatchPushStack()}
-            className="flex items-center gap-1 rounded-xl px-2.5 py-1 font-medium text-slate-700 hover:bg-blue-500/12 hover:text-blue-600 dark:text-slate-200 dark:hover:text-blue-400"
+            className={`${btnCls} text-slate-700 hover:bg-blue-500/12 hover:text-blue-600 dark:text-slate-200 dark:hover:text-blue-400`}
           >
-            <Layers className="h-3.5 w-3.5" />
+            <Layers className="h-3.5 w-3.5 shrink-0" />
             加入队列
           </button>
-          <div className="relative flex items-center">
+        );
+
+        const mergeControl = (
+          <div className="relative flex shrink-0 items-center">
             <button
               type="button"
               onClick={() => void handleBatchMergePaste()}
-              className="flex items-center gap-1 rounded-l-xl px-2.5 py-1 font-medium text-slate-700 hover:bg-blue-500/12 hover:text-blue-600 dark:text-slate-200 dark:hover:text-blue-400"
+              className={`flex shrink-0 items-center gap-1 whitespace-nowrap font-medium text-slate-700 hover:bg-blue-500/12 hover:text-blue-600 dark:text-slate-200 dark:hover:text-blue-400 ${
+                isNarrowLayout ? 'rounded-l-lg px-2 py-1 text-[11px]' : 'rounded-l-xl px-2.5 py-1'
+              }`}
             >
-              <ListChecks className="h-3.5 w-3.5" />
+              <ListChecks className="h-3.5 w-3.5 shrink-0" />
               合并粘贴
             </button>
             <button
               type="button"
               title="选择合并分隔符"
               onClick={() => setMergeMenuOpen((v) => !v)}
-              className="rounded-r-xl border-l border-slate-900/10 px-1.5 py-1 text-[10px] font-medium text-slate-500 hover:bg-blue-500/12 hover:text-blue-600 dark:border-white/10 dark:text-slate-400"
+              className={`shrink-0 border-l border-slate-900/10 px-1.5 py-1 text-[10px] font-medium text-slate-500 hover:bg-blue-500/12 hover:text-blue-600 dark:border-white/10 dark:text-slate-400 ${
+                isNarrowLayout ? 'rounded-r-lg' : 'rounded-r-xl'
+              }`}
             >
               ▾
             </button>
             {mergeMenuOpen && (
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="animate-menu-pop absolute bottom-10 left-0 z-50 w-56 rounded-xl border border-slate-900/12 bg-white/96 p-2 shadow-2xl backdrop-blur-2xl dark:border-white/12 dark:bg-zinc-900/96"
+                className={[
+                  'animate-menu-pop z-50 max-h-[min(240px,calc(100vh-110px))] overflow-y-auto rounded-xl border border-slate-900/12 bg-white/96 p-2 shadow-2xl backdrop-blur-2xl dark:border-white/12 dark:bg-zinc-900/96',
+                  isNarrowLayout
+                    ? 'fixed right-2.5 bottom-24 left-2.5'
+                    : 'absolute bottom-10 left-0 w-56 max-w-[calc(100vw-24px)]',
+                ].join(' ')}
               >
                 <div className="mb-1.5 text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
                   合并分隔符（按选择顺序）
@@ -3137,7 +3165,7 @@ export function App() {
                         className={[
                           'rounded-lg px-2 py-1 text-left text-[11px] transition-colors',
                           active
-                            ? 'bg-blue-500 text-white font-semibold'
+                            ? 'bg-blue-500 font-semibold text-white'
                             : 'bg-slate-900/5 text-slate-700 hover:bg-blue-500/15 hover:text-blue-600 dark:bg-white/6 dark:text-slate-200',
                         ].join(' ')}
                       >
@@ -3176,6 +3204,9 @@ export function App() {
               </div>
             )}
           </div>
+        );
+
+        const scratchpadBtn = (
           <button
             type="button"
             onClick={async () => {
@@ -3187,41 +3218,50 @@ export function App() {
               setSelectedIds([]);
               showToast(`已将 ${picked.length} 项摘录到临时收集箱`);
             }}
-            className="flex items-center gap-1 rounded-xl px-2.5 py-1 font-medium text-slate-700 hover:bg-emerald-500/12 hover:text-emerald-600 dark:text-slate-200 dark:hover:text-emerald-400"
+            className={`${btnCls} text-slate-700 hover:bg-emerald-500/12 hover:text-emerald-600 dark:text-slate-200 dark:hover:text-emerald-400`}
           >
-            <NotebookPen className="h-3.5 w-3.5" />
+            <NotebookPen className="h-3.5 w-3.5 shrink-0" />
             摘录笔记
           </button>
-          {pinboards.length > 0 && (
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setBatchPinMenuOpen((v) => !v)}
-                className="flex items-center gap-1 rounded-xl px-2.5 py-1 font-medium text-slate-700 hover:bg-amber-500/12 hover:text-amber-600 dark:text-slate-200 dark:hover:text-amber-400"
+        );
+
+        const pinboardControl = pinboards.length > 0 && (
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setBatchPinMenuOpen((v) => !v)}
+              className={`${btnCls} text-slate-700 hover:bg-amber-500/12 hover:text-amber-600 dark:text-slate-200 dark:hover:text-amber-400`}
+            >
+              <FolderKanban className="h-3.5 w-3.5 shrink-0" />
+              归类看板
+            </button>
+            {batchPinMenuOpen && (
+              <div
+                className={[
+                  'animate-menu-pop z-50 max-h-[min(220px,calc(100vh-110px))] w-40 overflow-y-auto rounded-xl border border-slate-900/12 bg-white/96 p-1 shadow-xl backdrop-blur-xl dark:border-white/14 dark:bg-zinc-900/96',
+                  isNarrowLayout ? 'fixed right-2.5 bottom-24' : 'absolute bottom-9 left-0',
+                ].join(' ')}
               >
-                <FolderKanban className="h-3.5 w-3.5" />
-                归类看板
-              </button>
-              {batchPinMenuOpen && (
-                <div className="animate-menu-pop absolute bottom-9 left-0 z-50 w-40 rounded-xl border border-slate-900/12 bg-white/96 p-1 shadow-xl backdrop-blur-xl dark:border-white/14 dark:bg-zinc-900/96">
-                  {pinboards.map((pb) => (
-                    <button
-                      key={pb.id}
-                      type="button"
-                      onClick={() => void handleBatchAssignPinboard(pb.id)}
-                      className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] hover:bg-slate-900/6 dark:hover:bg-white/10"
-                    >
-                      <span
-                        style={{ backgroundColor: pb.color }}
-                        className="h-2.5 w-2.5 shrink-0 rounded-full"
-                      />
-                      <span className="truncate">{pb.name}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+                {pinboards.map((pb) => (
+                  <button
+                    key={pb.id}
+                    type="button"
+                    onClick={() => void handleBatchAssignPinboard(pb.id)}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] hover:bg-slate-900/6 dark:hover:bg-white/10"
+                  >
+                    <span
+                      style={{ backgroundColor: pb.color }}
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    />
+                    <span className="truncate">{pb.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+
+        const deleteBtn = (
           <button
             type="button"
             onClick={() => {
@@ -3234,32 +3274,68 @@ export function App() {
               void handleBatchDelete();
             }}
             className={[
-              'flex items-center gap-1 rounded-xl px-2.5 py-1 font-medium transition-colors',
+              `${btnCls} transition-colors`,
               confirmBatchDelete
                 ? 'bg-red-500 text-white shadow-xs hover:bg-red-600'
                 : 'text-red-500 hover:bg-red-500/12',
             ].join(' ')}
           >
-            <Trash2 className="h-3.5 w-3.5" />
+            <Trash2 className="h-3.5 w-3.5 shrink-0" />
             {confirmBatchDelete ? '确认删除' : '删除'}
           </button>
+        );
+
+        const closeBtn = (
           <button
             type="button"
             title="取消多选 (Esc)"
             onClick={() => {
               setSelectedIds([]);
               setBatchPinMenuOpen(false);
+              setMergeMenuOpen(false);
             }}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-900/8 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+            className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-slate-900/8 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
           >
             <X className="h-3.5 w-3.5" />
           </button>
-        </div>
-      )}
+        );
+
+        if (isNarrowLayout) {
+          return (
+            <div className="animate-menu-pop fixed right-2.5 bottom-3 left-2.5 z-40 flex flex-col gap-1.5 rounded-2xl border border-blue-500/30 bg-white/96 p-2 text-xs shadow-2xl backdrop-blur-2xl dark:bg-zinc-900/96">
+              <div className="flex items-center justify-between gap-1.5">
+                {countBadge}
+                <div className="flex items-center gap-1">
+                  {deleteBtn}
+                  {closeBtn}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                {stackBtn}
+                {mergeControl}
+                {scratchpadBtn}
+                {pinboardControl}
+              </div>
+            </div>
+          );
+        }
+
+        return (
+          <div className="animate-menu-pop fixed bottom-5 left-1/2 z-40 flex max-w-[calc(100vw-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-2xl border border-blue-500/30 bg-white/95 px-2.5 py-1.5 text-xs shadow-2xl backdrop-blur-2xl dark:bg-zinc-900/95">
+            {countBadge}
+            {stackBtn}
+            {mergeControl}
+            {scratchpadBtn}
+            {pinboardControl}
+            {deleteBtn}
+            {closeBtn}
+          </div>
+        );
+      })()}
 
       {/* Pending Delete Confirmation Pill (Batch or Rapid-Delete Streak) */}
       {pendingDeleteConfirm && (
-        <div className="animate-menu-pop fixed bottom-10 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-red-500/35 bg-white/96 px-3.5 py-2 text-xs shadow-2xl backdrop-blur-2xl dark:bg-zinc-900/96">
+        <div className="animate-menu-pop fixed bottom-10 left-1/2 z-50 flex max-w-[calc(100vw-20px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-2xl border border-red-500/35 bg-white/96 px-3.5 py-2 text-xs shadow-2xl backdrop-blur-2xl dark:bg-zinc-900/96">
           <Trash2 className="h-3.5 w-3.5 shrink-0 text-red-500" />
           <span className="font-medium text-slate-800 dark:text-slate-100">
             {pendingDeleteConfirm.reason === 'batch'
@@ -3312,7 +3388,7 @@ export function App() {
               width: 180,
             }}
             onClick={(e) => e.stopPropagation()}
-            className="fixed rounded-xl border border-slate-900/12 bg-white/95 p-1.5 text-xs text-slate-700 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/95 dark:text-slate-200"
+            className="fixed max-h-[calc(100vh-16px)] overflow-y-auto rounded-xl border border-slate-900/12 bg-white/95 p-1.5 text-xs text-slate-700 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/95 dark:text-slate-200"
           >
             <button
               type="button"
@@ -3370,12 +3446,12 @@ export function App() {
       {editingBoard && (
         <div
           onClick={() => setEditingBoard(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-2.5 backdrop-blur-[2px]"
         >
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleSaveEditBoard}
-            className="w-72 rounded-2xl border border-slate-900/12 bg-white/95 p-4 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/95"
+            className="max-h-[calc(100vh-20px)] w-full max-w-[min(288px,calc(100vw-20px))] overflow-y-auto rounded-2xl border border-slate-900/12 bg-white/95 p-4 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/95"
           >
             <div className="mb-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
               编辑固定看板
@@ -3427,12 +3503,12 @@ export function App() {
       {editingItem && (
         <div
           onClick={() => setEditingItem(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-2.5 backdrop-blur-[2px]"
         >
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleSaveEditItem}
-            className="w-full max-w-md rounded-2xl border border-slate-900/12 bg-white/96 p-4 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/96"
+            className="max-h-[calc(100vh-20px)] w-full max-w-[min(448px,calc(100vw-20px))] overflow-y-auto rounded-2xl border border-slate-900/12 bg-white/96 p-4 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/96"
           >
             <div className="mb-3 text-xs font-semibold text-slate-700 dark:text-slate-200">
               {editingItem.isImage ? '编辑图片别名' : '编辑卡片别名与内容'}

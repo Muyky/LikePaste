@@ -59,13 +59,13 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({ text, title, onClose }
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-2.5 backdrop-blur-xs"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="animate-menu-pop w-full max-w-xs overflow-hidden rounded-2xl border border-slate-900/12 bg-white/96 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/96"
+        className="animate-menu-pop flex max-h-[calc(100vh-20px)] w-full max-w-[min(320px,calc(100vw-20px))] flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white/96 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/96"
       >
-        <div className="flex items-center justify-between border-b border-slate-900/8 px-4 py-2.5 dark:border-white/10">
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-900/8 px-4 py-2.5 dark:border-white/10">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
             <QrCode className="h-4 w-4 text-blue-500" />
             <span>{title || '手机扫码传输'}</span>
@@ -79,17 +79,21 @@ export const QrCodeModal: React.FC<QrCodeModalProps> = ({ text, title, onClose }
           </button>
         </div>
 
-        <div className="flex flex-col items-center gap-3 p-4">
+        <div className="flex min-h-0 flex-1 flex-col items-center gap-2.5 overflow-y-auto p-3">
           {err ? (
             <div className="rounded-xl bg-red-500/10 px-3 py-2 text-xs text-red-500">
               生成二维码失败：{err}
             </div>
           ) : dataUrl ? (
-            <div className="rounded-2xl border border-slate-900/8 bg-white p-3 shadow-inner">
-              <img src={dataUrl} alt="QR Code" className="h-52 w-52 object-contain" />
+            <div className="shrink-0 rounded-2xl border border-slate-900/8 bg-white p-2.5 shadow-inner">
+              <img
+                src={dataUrl}
+                alt="QR Code"
+                className="h-[clamp(112px,calc(100vh-195px),208px)] w-[clamp(112px,calc(100vh-195px),208px)] object-contain"
+              />
             </div>
           ) : (
-            <div className="flex h-52 w-52 items-center justify-center text-xs text-slate-400">
+            <div className="flex h-[clamp(112px,calc(100vh-195px),208px)] w-[clamp(112px,calc(100vh-195px),208px)] shrink-0 items-center justify-center text-xs text-slate-400">
               正在生成...
             </div>
           )}

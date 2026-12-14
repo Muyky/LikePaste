@@ -86,8 +86,10 @@ pub mod platform {
         HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_SZ,
     };
     use windows::Win32::System::Threading::{
-        CreateMutexW, GetCurrentProcess, GetCurrentProcessId, OpenProcess, OpenProcessToken,
-        QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        AttachThreadInput, CreateEventW, CreateMutexW, GetCurrentProcess, GetCurrentProcessId,
+        GetCurrentThreadId, OpenEventW, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW,
+        SetEvent, WaitForSingleObject, EVENT_MODIFY_STATE, INFINITE, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
     use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
@@ -97,10 +99,11 @@ pub mod platform {
     };
     use windows::Win32::UI::Shell::{DragQueryFileW, ExtractIconExW, ShellExecuteW, HDROP};
     use windows::Win32::UI::WindowsAndMessaging::{
-        DestroyIcon, DrawIconEx, EnumWindows, GetCursorPos, GetForegroundWindow, GetWindowLongW,
-        GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
-        SetForegroundWindow, SetWindowLongW, ShowWindow, DI_NORMAL, GWL_EXSTYLE, HICON, SW_HIDE,
-        SW_SHOWNOACTIVATE, SW_SHOWNORMAL, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+        BringWindowToTop, DestroyIcon, DrawIconEx, EnumWindows, GetCursorPos, GetForegroundWindow,
+        GetWindowLongW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
+        IsWindowVisible, SetForegroundWindow, SetWindowLongW, ShowWindow, DI_NORMAL, GWL_EXSTYLE,
+        HICON, SW_HIDE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_EX_TRANSPARENT,
     };
 
     const CF_HDROP_ID: u32 = 15;
@@ -1534,6 +1537,80 @@ pub mod platform {
     pub fn is_vk_pressed(vk: i32) -> bool {
         unsafe { (GetAsyncKeyState(vk) as u16) & 0x8000 != 0 }
     }
+
+    pub fn is_foreground_own_process() -> bool {
+        unsafe {
+            let fg = GetForegroundWindow();
+            if fg.0.is_null() {
+                return false;
+            }
+            let mut pid: u32 = 0;
+            GetWindowThreadProcessId(fg, Some(&mut pid));
+            pid == GetCurrentProcessId()
+        }
+    }
+
+    pub fn is_mouse_button_down() -> bool {
+        unsafe {
+            ((GetAsyncKeyState(0x01) as u16) & 0x8000 != 0)
+                || ((GetAsyncKeyState(0x02) as u16) & 0x8000 != 0)
+        }
+    }
+
+    const WAKE_EVENT_NAME: &str = "Local\\LikePaste_WakeEvent_v1\0";
+
+    pub fn signal_existing_instance() {
+        unsafe {
+            let wide: Vec<u16> = WAKE_EVENT_NAME.encode_utf16().collect();
+            if let Ok(h) = OpenEventW(EVENT_MODIFY_STATE, false, windows::core::PCWSTR(wide.as_ptr())) {
+                let _ = SetEvent(h);
+                let _ = CloseHandle(h);
+            }
+        }
+    }
+
+    pub fn spawn_wake_event_listener<F>(on_wake: F)
+    where
+        F: Fn() + Send + 'static,
+    {
+        std::thread::spawn(move || unsafe {
+            let wide: Vec<u16> = WAKE_EVENT_NAME.encode_utf16().collect();
+            let Ok(h) = CreateEventW(None, false, false, windows::core::PCWSTR(wide.as_ptr())) else {
+                return;
+            };
+            loop {
+                let wait = WaitForSingleObject(h, INFINITE);
+                if wait.0 == 0 {
+                    on_wake();
+                } else {
+                    break;
+                }
+            }
+            let _ = CloseHandle(h);
+        });
+    }
+
+    pub fn force_foreground_window(hwnd_raw: isize) {
+        if hwnd_raw == 0 {
+            return;
+        }
+        unsafe {
+            let target = HWND(hwnd_raw as *mut core::ffi::c_void);
+            let fg = GetForegroundWindow();
+            let fg_tid = if !fg.0.is_null() {
+                GetWindowThreadProcessId(fg, None)
+            } else {
+                0
+            };
+            let cur_tid = GetCurrentThreadId();
+            let attached = fg_tid != 0 && fg_tid != cur_tid && AttachThreadInput(cur_tid, fg_tid, true).as_bool();
+            let _ = BringWindowToTop(target);
+            let _ = SetForegroundWindow(target);
+            if attached {
+                let _ = AttachThreadInput(cur_tid, fg_tid, false);
+            }
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -1541,6 +1618,14 @@ pub mod platform {
     use super::*;
     use crate::models::RunningAppInfo;
     pub fn is_vk_pressed(_vk: i32) -> bool { false }
+    pub fn is_foreground_own_process() -> bool { false }
+    pub fn is_mouse_button_down() -> bool { false }
+    pub fn signal_existing_instance() {}
+    pub fn spawn_wake_event_listener<F>(_on_wake: F)
+    where
+        F: Fn() + Send + 'static,
+    {}
+    pub fn force_foreground_window(_hwnd_raw: isize) {}
     pub fn list_running_apps(_icons_dir: &Path) -> Vec<RunningAppInfo> { Vec::new() }
     pub fn make_window_click_through_no_activate(_hwnd_raw: isize) {}
     pub fn make_window_no_activate_clickable(_hwnd_raw: isize) {}

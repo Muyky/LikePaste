@@ -96,8 +96,8 @@ export const PopupMenuWindow: React.FC = () => {
       }
     };
 
-    void getSettings().then((s) => setTheme(s.theme));
-    void getPendingPopupMenu().then(applyPayload);
+    void getSettings().then((s) => setTheme(s.theme)).catch(() => {});
+    void getPendingPopupMenu().then(applyPayload).catch(() => {});
 
     let unsubMenu: (() => void) | null = null;
     let unsubSettings: (() => void) | null = null;
@@ -108,11 +108,14 @@ export const PopupMenuWindow: React.FC = () => {
       })
       .then((fn) => {
         unsubMenu = fn;
-      });
+      })
+      .catch(() => {});
 
-    void subscribeSettingsUpdated((s) => setTheme(s.theme)).then((fn) => {
-      unsubSettings = fn;
-    });
+    void subscribeSettingsUpdated((s) => setTheme(s.theme))
+      .then((fn) => {
+        unsubSettings = fn;
+      })
+      .catch(() => {});
 
     const onFocus = () => {
       openedAtRef.current = Date.now();

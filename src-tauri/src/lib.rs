@@ -97,7 +97,7 @@ fn position_image_qa_window(
     logical_h_override: Option<f64>,
     position: &str,
 ) {
-    let count = card_count.clamp(1, 3);
+    let count = card_count.clamp(1, 8);
     let logical_w = logical_w_override
         .unwrap_or(IMAGE_QA_LOGICAL_WIDTH)
         .clamp(180.0, 360.0);
@@ -577,7 +577,108 @@ fn apply_shelf_geometry(app: &AppHandle, settings: &AppSettings) {
     }
 }
 
+static SHELF_WATCHER_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static SHELF_CLOAK_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static LAST_SHELF_SHOW_MS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+#[cfg(target_os = "windows")]
+fn cloak_main_with_fallback(hwnd_raw: isize, fallback_ms: u64) {
+    let gen = SHELF_CLOAK_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    platform::set_window_cloaked(hwnd_raw, true);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(fallback_ms));
+        if SHELF_CLOAK_GEN.load(Ordering::SeqCst) == gen {
+            platform::set_window_cloaked(hwnd_raw, false);
+        }
+    });
+}
+
+#[cfg(target_os = "windows")]
+fn uncloak_main_now(hwnd_raw: isize) {
+    SHELF_CLOAK_GEN.fetch_add(1, Ordering::SeqCst);
+    platform::set_window_cloaked(hwnd_raw, false);
+}
+
+fn is_safe_local_path(raw: &str) -> bool {
+    let p = raw.trim().trim_matches('"');
+    if p.is_empty() {
+        return false;
+    }
+    if p.starts_with("\\\\") || p.starts_with("//") {
+        return false;
+    }
+    let lower = p.to_ascii_lowercase();
+    if lower.starts_with("\\\\?\\unc\\") {
+        return false;
+    }
+    true
+}
+
+fn start_shelf_outside_click_watcher(app: &AppHandle) {
+    let gen = SHELF_WATCHER_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let app_handle = app.clone();
+    std::thread::spawn(move || {
+        // Settle grace period while show() + focus activation completes
+        std::thread::sleep(std::time::Duration::from_millis(220));
+        let mut saw_own_focus = platform::is_foreground_own_process();
+        loop {
+            if SHELF_WATCHER_GEN.load(Ordering::SeqCst) != gen {
+                break;
+            }
+            let Some(state) = app_handle.try_state::<AppState>() else {
+                break;
+            };
+            if state.keep_open.load(Ordering::SeqCst) {
+                break;
+            }
+            let main_visible = app_handle
+                .get_webview_window("main")
+                .and_then(|w| w.is_visible().ok())
+                .unwrap_or(false);
+            if !main_visible {
+                break;
+            }
+            let is_dragging = state
+                .dragging_item
+                .lock()
+                .map(|g| g.is_some())
+                .unwrap_or(false);
+            if !is_dragging {
+                let fg_own = platform::is_foreground_own_process();
+                if fg_own {
+                    saw_own_focus = true;
+                } else if saw_own_focus {
+                    hide_shelf_and_quicklook(&app_handle);
+                    break;
+                } else if platform::is_mouse_button_down() {
+                    if let Some((cx, cy)) = platform::get_cursor_position() {
+                        let inside_any_visible = app_handle.webview_windows().values().any(|w| {
+                            if !w.is_visible().unwrap_or(false) {
+                                return false;
+                            }
+                            if let (Ok(pos), Ok(sz)) = (w.outer_position(), w.outer_size()) {
+                                cx >= pos.x
+                                    && cx <= pos.x + sz.width as i32
+                                    && cy >= pos.y
+                                    && cy <= pos.y + sz.height as i32
+                            } else {
+                                false
+                            }
+                        });
+                        if !inside_any_visible {
+                            hide_shelf_and_quicklook(&app_handle);
+                            break;
+                        }
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(70));
+        }
+    });
+}
+
 fn show_shelf_on_active_monitor(app: &AppHandle) {
+    LAST_SHELF_SHOW_MS.store(chrono::Utc::now().timestamp_millis(), Ordering::SeqCst);
     platform::capture_foreground_hwnd();
     let settings = app
         .try_state::<AppState>()
@@ -586,12 +687,12 @@ fn show_shelf_on_active_monitor(app: &AppHandle) {
     let target_bounds = platform::get_cursor_monitor_work_area()
         .map(|work| compute_main_geometry(&work, &settings));
     if let Some(window) = app.get_webview_window("main") {
-        // Cloak at DWM level before show() so WebView2 settles cross-DPI & paints the fresh frame invisibly
+        // Cloak at DWM level before show() with immediate generation-guarded fallback uncloak
         #[cfg(target_os = "windows")]
         let hwnd_raw_opt = window.hwnd().ok().map(|h| h.0 as isize);
         #[cfg(target_os = "windows")]
         if let Some(hwnd_raw) = hwnd_raw_opt {
-            platform::set_window_cloaked(hwnd_raw, true);
+            cloak_main_with_fallback(hwnd_raw, 140);
         }
 
         apply_shelf_geometry(app, &settings);
@@ -613,15 +714,15 @@ fn show_shelf_on_active_monitor(app: &AppHandle) {
             }
         }
         let _ = window.set_focus();
-        let _ = app.emit("shelf-shown", &settings);
-
-        // Safety fallback: always uncloak within 140ms even if frontend fails to invoke reveal_main_shelf
         #[cfg(target_os = "windows")]
         if let Some(hwnd_raw) = hwnd_raw_opt {
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(140));
-                platform::set_window_cloaked(hwnd_raw, false);
-            });
+            if !platform::is_foreground_own_process() {
+                platform::force_foreground_window(hwnd_raw);
+            }
+        }
+        let _ = app.emit("shelf-shown", &settings);
+        if !settings.keep_open {
+            start_shelf_outside_click_watcher(app);
         }
     }
 }
@@ -631,7 +732,7 @@ fn reveal_main_shelf(app: AppHandle) {
     #[cfg(target_os = "windows")]
     if let Some(window) = app.get_webview_window("main") {
         if let Ok(hwnd) = window.hwnd() {
-            platform::set_window_cloaked(hwnd.0 as isize, false);
+            uncloak_main_now(hwnd.0 as isize);
         }
     }
 }
@@ -1034,8 +1135,8 @@ fn open_external_url(url: String) -> Result<(), String> {
 #[tauri::command]
 fn reveal_in_explorer(file_path: String) -> Result<(), String> {
     let first = file_path.lines().next().unwrap_or("").trim();
-    if first.is_empty() {
-        return Err("无效的文件路径".to_string());
+    if !is_safe_local_path(first) {
+        return Err("无效或不安全的本地文件路径".to_string());
     }
     #[cfg(windows)]
     {
@@ -1056,12 +1157,16 @@ fn close_pinned_card_windows(app: &AppHandle, card_ids: &[i64]) {
             anchors.remove(cid);
         }
     }
-    for cid in card_ids {
-        let label = format!("pin_card_{cid}");
-        if let Some(win) = app.get_webview_window(&label) {
-            let _ = win.close();
+    let app_handle = app.clone();
+    let ids = card_ids.to_vec();
+    tauri::async_runtime::spawn(async move {
+        for cid in ids {
+            let label = format!("pin_card_{cid}");
+            if let Some(win) = app_handle.get_webview_window(&label) {
+                let _ = win.close();
+            }
         }
-    }
+    });
 }
 
 #[tauri::command]
@@ -1092,15 +1197,24 @@ fn test_copy_toast(app: AppHandle, position: String) {
 }
 
 #[tauri::command]
-fn delete_item(app: AppHandle, state: State<AppState>, id: i64) -> Result<(), String> {
-    let card_ids = state.db.delete_item(id)?;
+async fn delete_item(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    let db = state.db.clone();
+    let card_ids = tauri::async_runtime::spawn_blocking(move || db.delete_item(id))
+        .await
+        .map_err(|e| format!("删除记录异常: {e}"))??;
     close_pinned_card_windows(&app, &card_ids);
     Ok(())
 }
 
 #[tauri::command]
-fn undo_last_delete(app: AppHandle, state: State<AppState>) -> Result<Vec<ClipboardItem>, String> {
-    let restored = state.db.undo_last_delete()?;
+async fn undo_last_delete(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<ClipboardItem>, String> {
+    let db = state.db.clone();
+    let restored = tauri::async_runtime::spawn_blocking(move || db.undo_last_delete())
+        .await
+        .map_err(|e| format!("撤回删除异常: {e}"))??;
     if let Some(latest) = restored.last() {
         let _ = app.emit("clipboard-updated", latest.clone());
     }
@@ -1219,13 +1333,23 @@ fn save_settings(
         || prev.paste_next_shortcut != settings.paste_next_shortcut
         || prev.pause_shortcut != settings.pause_shortcut
     {
-        sync_global_shortcuts(&app, &settings)?;
+        if let Err(err) = sync_global_shortcuts(&app, &settings) {
+            let _ = sync_global_shortcuts(&app, &prev);
+            return Err(err);
+        }
     }
     if prev.launch_at_startup != settings.launch_at_startup {
         platform::set_launch_at_startup(settings.launch_at_startup)?;
     }
     state.keep_open.store(settings.keep_open, Ordering::SeqCst);
     state.db.save_settings(&settings)?;
+    if !settings.keep_open {
+        if let Some(main) = app.get_webview_window("main") {
+            if main.is_visible().unwrap_or(false) {
+                start_shelf_outside_click_watcher(&app);
+            }
+        }
+    }
     if let Some(main) = app.get_webview_window("main") {
         if main.is_visible().unwrap_or(false) {
             let layout_changed = prev.layout_mode != settings.layout_mode;
@@ -1240,11 +1364,7 @@ fn save_settings(
                 #[cfg(target_os = "windows")]
                 if let Some(hwnd_raw) = hwnd_opt {
                     // Cloak while resizing & letting React commit the new layout DOM (atomic anti-flash)
-                    platform::set_window_cloaked(hwnd_raw, true);
-                    std::thread::spawn(move || {
-                        std::thread::sleep(std::time::Duration::from_millis(160));
-                        platform::set_window_cloaked(hwnd_raw, false);
-                    });
+                    cloak_main_with_fallback(hwnd_raw, 160);
                 }
                 apply_shelf_geometry(&app, &settings);
             } else if size_changed && settings.layout_mode != "cursor-popover" {
@@ -1271,6 +1391,13 @@ fn set_keep_open(
     settings.keep_open = keep_open;
     state.keep_open.store(keep_open, Ordering::SeqCst);
     state.db.save_settings(&settings)?;
+    if !keep_open {
+        if let Some(main) = app.get_webview_window("main") {
+            if main.is_visible().unwrap_or(false) {
+                start_shelf_outside_click_watcher(&app);
+            }
+        }
+    }
     let _ = app.emit("settings-updated", settings);
     Ok(())
 }
@@ -2156,6 +2283,9 @@ fn resize_image_quick_access_stack(
 
 #[tauri::command]
 async fn start_native_file_drag(app: AppHandle, file_path: String) -> Result<(), String> {
+    if !is_safe_local_path(&file_path) {
+        return Err("无效或不安全的本地文件路径".to_string());
+    }
     // Run Shell OLE drag-and-drop on main UI thread so Windows mouse capture cooperates cleanly
     let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
     let path_buf = PathBuf::from(file_path);
@@ -3309,21 +3439,23 @@ async fn show_pin_context_menu(
 }
 
 #[tauri::command]
-fn close_pinned_card(app: AppHandle, state: State<AppState>, card_id: i64) -> Result<(), String> {
-    let _ = state.db.delete_pinned_card(card_id);
-    if let Ok(mut anchors) = CAPSULE_PREVIEW_ANCHORS.lock() {
-        anchors.remove(&card_id);
-    }
-    let label = format!("pin_card_{card_id}");
-    if let Some(win) = app.get_webview_window(&label) {
-        let _ = win.close();
-    }
+async fn close_pinned_card(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    card_id: i64,
+) -> Result<(), String> {
+    let db = state.db.clone();
+    let _ = tauri::async_runtime::spawn_blocking(move || db.delete_pinned_card(card_id)).await;
+    close_pinned_card_windows(&app, &[card_id]);
     Ok(())
 }
 
 #[tauri::command]
-fn show_all_pinned_cards(app: AppHandle, state: State<AppState>) -> Result<(), String> {
-    let cards = state.db.list_pinned_cards()?;
+async fn show_all_pinned_cards(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let db = state.db.clone();
+    let cards = tauri::async_runtime::spawn_blocking(move || db.list_pinned_cards())
+        .await
+        .map_err(|e| format!("加载桌面贴图失败: {e}"))??;
     for card in cards {
         let label = format!("pin_card_{}", card.id);
         if let Some(win) = app.get_webview_window(&label) {
@@ -3901,6 +4033,9 @@ fn save_item_image_to_desktop(state: State<AppState>, item_id: i64) -> Result<St
     if item.content_type != ContentType::Image {
         return Err("仅支持保存图片".to_string());
     }
+    if !is_safe_local_path(&item.text_content) || !state.db.is_managed_image_path(&item.text_content) {
+        return Err("仅支持导出受管缓存图片".to_string());
+    }
     let src = Path::new(&item.text_content);
     if !src.exists() {
         return Err("源图片文件不存在".to_string());
@@ -3946,7 +4081,7 @@ async fn inspect_file_paths(paths: Vec<String>) -> Result<Vec<models::FileEntryI
         let mut out = Vec::with_capacity(paths.len().min(50));
         for raw in paths.into_iter().take(50) {
             let trimmed = raw.trim().trim_matches('"').to_string();
-            if trimmed.is_empty() {
+            if !is_safe_local_path(&trimmed) {
                 continue;
             }
             let p = Path::new(&trimmed);
@@ -4068,15 +4203,18 @@ fn set_item_sensitive(
 }
 
 #[tauri::command]
-fn delete_items_batch(
+async fn delete_items_batch(
     app: AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     ids: Vec<i64>,
 ) -> Result<usize, String> {
     if let Ok(mut guard) = state.stack_items.lock() {
         guard.retain(|it| !ids.contains(&it.id));
     }
-    let (n, card_ids) = state.db.delete_items_batch(ids)?;
+    let db = state.db.clone();
+    let (n, card_ids) = tauri::async_runtime::spawn_blocking(move || db.delete_items_batch(ids))
+        .await
+        .map_err(|e| format!("批量删除异常: {e}"))??;
     close_pinned_card_windows(&app, &card_ids);
     emit_stack_updated(&app);
     let _ = app.emit("clipboard-cleared", ());
@@ -4222,7 +4360,7 @@ fn execute_smart_action(kind: String, value: String) -> Result<(), String> {
                 "exe" | "bat" | "cmd" | "ps1" | "vbs" | "vbe" | "js" | "jse" | "wsf" | "wsh"
                     | "msi" | "msp" | "scr" | "com" | "pif" | "lnk" | "hta" | "cpl" | "reg"
                     | "url" | "scf" | "appref-ms" | "iso" | "img" | "vhd" | "vhdx" | "jar"
-                    | "chm" | "msc" | "inf"
+                    | "chm" | "msc" | "inf" | "docm" | "xlsm" | "pptm" | "svg" | "application"
             ) {
                 return Err("出于安全考虑，禁止直接运行可执行文件".to_string());
             }
@@ -4405,6 +4543,7 @@ fn guess_image_mime(path: &Path) -> &'static str {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if !platform::acquire_single_instance_lock() {
+        platform::signal_existing_instance();
         return;
     }
     tauri::Builder::default()
@@ -4575,6 +4714,11 @@ pub fn run() {
                 dragging_item: Mutex::new(None),
             });
 
+            let wake_app = app.handle().clone();
+            platform::spawn_wake_event_listener(move || {
+                show_shelf_on_active_monitor(&wake_app);
+            });
+
             if let Some(window) = app.get_webview_window("main") {
                 let initial_round = matches!(
                     initial_settings.layout_mode.as_str(),
@@ -4593,29 +4737,37 @@ pub fn run() {
                         if keep_open {
                             return;
                         }
-                        let ql_visible = app_handle
-                            .get_webview_window("quicklook")
-                            .and_then(|w| w.is_visible().ok())
-                            .unwrap_or(false);
-                        let settings_visible = app_handle
-                            .get_webview_window("settings")
-                            .and_then(|w| w.is_visible().ok())
-                            .unwrap_or(false);
-                        let newcard_visible = app_handle
-                            .get_webview_window("newcard")
-                            .and_then(|w| w.is_visible().ok())
-                            .unwrap_or(false);
-                        let stack_focused = app_handle
-                            .get_webview_window("stack")
-                            .and_then(|w| w.is_focused().ok())
-                            .unwrap_or(false);
-                        let scratchpad_focused = app_handle
-                            .get_webview_window("scratchpad")
-                            .and_then(|w| w.is_focused().ok())
-                            .unwrap_or(false);
-                        if !ql_visible && !settings_visible && !newcard_visible && !stack_focused && !scratchpad_focused {
-                            hide_shelf_and_quicklook(&app_handle);
-                        }
+                        let app_bg = app_handle.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(std::time::Duration::from_millis(55));
+                            if chrono::Utc::now().timestamp_millis()
+                                - LAST_SHELF_SHOW_MS.load(Ordering::SeqCst)
+                                < 220
+                            {
+                                return;
+                            }
+                            let Some(state) = app_bg.try_state::<AppState>() else {
+                                return;
+                            };
+                            if state.keep_open.load(Ordering::SeqCst) {
+                                return;
+                            }
+                            let main_visible = app_bg
+                                .get_webview_window("main")
+                                .and_then(|w| w.is_visible().ok())
+                                .unwrap_or(false);
+                            if !main_visible {
+                                return;
+                            }
+                            let is_dragging = state
+                                .dragging_item
+                                .lock()
+                                .map(|g| g.is_some())
+                                .unwrap_or(false);
+                            if !is_dragging && !platform::is_foreground_own_process() {
+                                hide_shelf_and_quicklook(&app_bg);
+                            }
+                        });
                     }
                 });
             }

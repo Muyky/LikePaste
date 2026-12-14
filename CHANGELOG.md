@@ -2,6 +2,27 @@
 
 All notable changes to **LikePaste** will be documented in this file.
 
+## [2.2.3] - 2026-12-14
+
+### Added
+- **QuickLook Format-Aware Right-Click Context Menu**: Right-clicking inside QuickLook opens a unified context menu tailored to the active content format (copy selection, paste/plain paste, edit/Markdown WYSIWYG toggle, in-page find, OCR text extraction, image annotation, QR code, rename title, and prev/next navigation).
+- **Customizable Multi-Image Quick-Access Card Limit**: Added a Settings slider (`1–8`, default `3`, with a warning above `5`) respected by both the Rust clipboard emitter and the floating overlay stack.
+- **Second-Instance Auto-Wake**: Launching LikePaste again while already running in the tray now wakes and focuses the existing main panel instead of exiting silently.
+- **Backup Overwrite Confirmation**: Choosing Replace mode on JSON backup import now requires explicit confirmation before clearing current data.
+
+### Fixed & Improved
+- **Data-Safety & Undo Hardening**:
+  - Moved deleted managed images to a dedicated `trash/` directory instead of bounded in-memory buffers so large/4K screenshots undo losslessly; added `peek → commit → pop` rollback safety and invalidated `undo_stack` on `clear_unpinned`, `cleanup_old_history`, `purge_expired_items`, and replace-mode imports.
+  - Replace-mode backup import now persists imported settings atomically to `settings.json` (primary source of truth) and broadcasts `settings-updated`.
+  - Tightened sensitive-token prefix detection with word/delimiter left boundaries and case-sensitive cloud key prefixes (`AKIA`, `AIza`) so normal URLs like `.../task-management-platform` are never misclassified and auto-purged.
+- **Batch Delete & Window Lifecycle Stability**:
+  - Converted `delete_items_batch`, `delete_item`, `undo_last_delete`, `close_pinned_card`, and `show_all_pinned_cards` to async commands with `spawn_blocking` and off-lock file handling, eliminating WebView2 COM re-entrancy freezes.
+  - Added generation-guarded DWM cloaking (`SHELF_CLOAK_GEN`) with immediate uncloak fallback, hotkey registration rollback on failure, and Win32 outside-click + foreground-process auto-hide detection for the unpinned main panel.
+- **Markdown Sync, Multi-Select Layout, QR Modal & i18n Gate**:
+  - Fixed WYSIWYG ↔ Markdown source / plain-text synchronization across `WysiwygMarkdownEditor`, `QuickLookWindow`, and `SpotlightPreviewPane`.
+  - Redesigned the multi-select floating action bar for narrow layouts (`side-left`, `side-right`, `cursor-popover`) and prevented `QrCodeModal` and popovers from clipping against window edges.
+  - Hardened `scripts/check-i18n.mjs` to catch interpolated JSX Chinese fragments and validate English bridge values.
+
 ## [2.2.2] - 2026-12-13
 
 ### Added

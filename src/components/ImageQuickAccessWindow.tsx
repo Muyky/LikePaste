@@ -29,12 +29,16 @@ const RING_C = 2 * Math.PI * RING_R;
 const CARD_GAP = 12;
 const SHADOW_PAD = 32; // 16px transparent margin on each side so soft outer shadow never clips
 
-function computeCardDisplaySize(imgW: number, imgH: number): { w: number; h: number } {
-  if (!imgW || !imgH) return { w: 240, h: 152 };
-  const maxW = 300;
-  const maxH = 240;
-  const minW = 188;
-  const minH = 112;
+function computeCardDisplaySize(
+  imgW: number,
+  imgH: number,
+  compact = false
+): { w: number; h: number } {
+  if (!imgW || !imgH) return compact ? { w: 220, h: 132 } : { w: 240, h: 152 };
+  const maxW = compact ? 260 : 300;
+  const maxH = compact ? 160 : 240;
+  const minW = compact ? 168 : 188;
+  const minH = compact ? 96 : 112;
   const fit = Math.min(maxW / imgW, maxH / imgH, 1);
   let w = imgW * fit;
   let h = imgH * fit;
@@ -51,6 +55,7 @@ function computeCardDisplaySize(imgW: number, imgH: number): { w: number; h: num
 
 interface QuickAccessCardProps {
   card: StackCard;
+  compact: boolean;
   stackPaused: boolean;
   syncResetNonce: number;
   syncTimer: boolean;
@@ -65,6 +70,7 @@ interface QuickAccessCardProps {
 
 const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
   card,
+  compact,
   stackPaused,
   syncResetNonce,
   syncTimer,
@@ -182,7 +188,7 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
     }
   };
 
-  const cardSize = computeCardDisplaySize(card.width, card.height);
+  const cardSize = computeCardDisplaySize(card.width, card.height, compact);
 
   return (
     <div
@@ -336,6 +342,8 @@ export const ImageQuickAccessWindow: React.FC = () => {
   const [cards, setCards] = useState<StackCard[]>([]);
   const [stackHovered, setStackHovered] = useState(false);
   const [syncTimer, setSyncTimer] = useState(false);
+  const [maxCards, setMaxCards] = useState(3);
+  const maxCardsRef = useRef(3);
   const [syncResetNonce, setSyncResetNonce] = useState(0);
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const cardElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -352,12 +360,19 @@ export const ImageQuickAccessWindow: React.FC = () => {
       .then((s) => {
         setTheme(s.theme);
         setSyncTimer(s.imageQuickAccessSyncTimer === true);
+        const cap = Math.max(1, Math.min(8, s.imageQuickAccessMaxCards ?? 3));
+        maxCardsRef.current = cap;
+        setMaxCards(cap);
       })
       .catch(() => {});
     let unsub: (() => void) | null = null;
     void subscribeSettingsUpdated((s) => {
       setTheme(s.theme);
       setSyncTimer(s.imageQuickAccessSyncTimer === true);
+      const cap = Math.max(1, Math.min(8, s.imageQuickAccessMaxCards ?? 3));
+      maxCardsRef.current = cap;
+      setMaxCards(cap);
+      setCards((prev) => (prev.length > cap ? prev.slice(-cap) : prev));
     }).then((fn) => {
       unsub = fn;
     });
@@ -369,6 +384,7 @@ export const ImageQuickAccessWindow: React.FC = () => {
   useTheme(theme);
 
   const activeCards = cards.filter((c) => !c.vacated);
+  const compactMode = cards.length >= 5;
 
   // Keep native window tightly sized to exact aspect-ratio card stack + soft shadow margin
   useEffect(() => {
@@ -376,7 +392,7 @@ export const ImageQuickAccessWindow: React.FC = () => {
       setStackHovered(false);
       void hideImageQuickAccess();
     } else {
-      const sizes = cards.map((c) => computeCardDisplaySize(c.width, c.height));
+      const sizes = cards.map((c) => computeCardDisplaySize(c.width, c.height, compactMode));
       const maxW = Math.max(...sizes.map((s) => s.w));
       const headerExtra = activeCards.length >= 2 ? 36 : 0;
       const sumH =
@@ -385,7 +401,7 @@ export const ImageQuickAccessWindow: React.FC = () => {
         headerExtra;
       void resizeImageQuickAccessStack(cards.length, maxW + SHADOW_PAD, sumH + SHADOW_PAD);
     }
-  }, [cards, activeCards.length]);
+  }, [cards, activeCards.length, compactMode]);
 
   useEffect(() => {
     let unlisten: (() => void) | null = null;
@@ -395,7 +411,7 @@ export const ImageQuickAccessWindow: React.FC = () => {
         // Deduplicate same itemId and drop vacated slots when new images arrive
         const filtered = prev.filter((c) => !c.closing && !c.vacated && c.itemId !== next.itemId);
         const nextList = [...filtered, { ...next, uid }];
-        return nextList.slice(-3); // max 3 stacked cards
+        return nextList.slice(-maxCardsRef.current);
       });
       setSyncResetNonce((n) => n + 1);
     }).then((fn) => {
@@ -434,13 +450,13 @@ export const ImageQuickAccessWindow: React.FC = () => {
 
   const handlePin = useCallback(
     (card: StackCard, rect?: { left: number; top: number }) => {
-      const sz = computeCardDisplaySize(card.width, card.height);
+      const sz = computeCardDisplaySize(card.width, card.height, compactMode);
       // Launch pin replacing the card's slot while keeping other overlay cards stationary
       void openPinImageWindow(card.itemId, false, sz.w, sz.h, rect?.left, rect?.top).finally(() => {
         vacateOrRemove(card.uid);
       });
     },
-    [vacateOrRemove]
+    [vacateOrRemove, compactMode]
   );
 
   const handlePinAll = useCallback(async () => {
@@ -451,12 +467,12 @@ export const ImageQuickAccessWindow: React.FC = () => {
         return { card: c, left: rect?.left, top: rect?.top };
       });
     for (const entry of snapshot) {
-      const sz = computeCardDisplaySize(entry.card.width, entry.card.height);
+      const sz = computeCardDisplaySize(entry.card.width, entry.card.height, compactMode);
       await openPinImageWindow(entry.card.itemId, false, sz.w, sz.h, entry.left, entry.top);
     }
     setCards([]);
     void hideImageQuickAccess();
-  }, [cards]);
+  }, [cards, compactMode]);
 
   const handleClearAll = useCallback(() => {
     setCards([]);
@@ -465,12 +481,12 @@ export const ImageQuickAccessWindow: React.FC = () => {
 
   const handleCapsule = useCallback(
     (card: StackCard, rect?: { left: number; top: number }) => {
-      const sz = computeCardDisplaySize(card.width, card.height);
+      const sz = computeCardDisplaySize(card.width, card.height, compactMode);
       void openPinImageWindow(card.itemId, true, sz.w, sz.h, rect?.left, rect?.top).finally(() => {
         vacateOrRemove(card.uid);
       });
     },
-    [vacateOrRemove]
+    [vacateOrRemove, compactMode]
   );
 
   const handleDelete = useCallback(
@@ -528,11 +544,11 @@ export const ImageQuickAccessWindow: React.FC = () => {
     <div
       onMouseEnter={() => setStackHovered(true)}
       onMouseLeave={() => setStackHovered(false)}
-      className="flex h-screen w-screen flex-col items-end justify-end gap-3 bg-transparent p-4 select-none"
+      className="flex h-screen w-screen flex-col items-end justify-end gap-3 overflow-y-auto bg-transparent p-4 select-none"
     >
       {activeCards.length >= 2 && (
-        <div className="flex items-center gap-2 rounded-full border border-white/16 bg-zinc-900/86 px-2.5 py-1 text-[11px] font-medium text-white shadow-lg ring-1 ring-inset ring-white/10 backdrop-blur-2xl">
-          <span className="text-white/80 tabular-nums">{`${activeCards.length} 张图片`}</span>
+        <div className="flex shrink-0 items-center gap-2 rounded-full border border-white/16 bg-zinc-900/86 px-2.5 py-1 text-[11px] font-medium text-white shadow-lg ring-1 ring-inset ring-white/10 backdrop-blur-2xl">
+          <span className="text-white/80 tabular-nums">{`${activeCards.length}/${maxCards} 张图片`}</span>
           <button
             type="button"
             onClick={() => void handlePinAll()}
@@ -551,13 +567,14 @@ export const ImageQuickAccessWindow: React.FC = () => {
       )}
       {cards.map((card) => {
         if (card.vacated) {
-          const sz = computeCardDisplaySize(card.width, card.height);
+          const sz = computeCardDisplaySize(card.width, card.height, compactMode);
           return <div key={card.uid} style={{ width: sz.w, height: sz.h }} className="pointer-events-none shrink-0" />;
         }
         return (
           <QuickAccessCard
             key={card.uid}
             card={card}
+            compact={compactMode}
             stackPaused={syncTimer ? stackHovered : false}
             syncResetNonce={syncResetNonce}
             syncTimer={syncTimer}

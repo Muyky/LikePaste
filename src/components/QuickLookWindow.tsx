@@ -27,6 +27,7 @@ import {
   getQuickLookItem,
   getSettings,
   navigateQuickLook,
+  openExternalUrl,
   openPinImageWindow,
   pasteItem,
   resizeQuickLookForMode,
@@ -47,6 +48,7 @@ import { WysiwygMarkdownEditor } from './WysiwygMarkdownEditor';
 import { translate } from '../lib/i18n';
 import { useTheme } from '../hooks/useTheme';
 import { QrCodeModal } from './QrCodeModal';
+import { QuickLookContextMenu } from './QuickLookContextMenu';
 import {
   CodePreview,
   ColorPreviewCard,
@@ -168,6 +170,11 @@ export const QuickLookWindow: React.FC = () => {
   const [ocrLoading, setOcrLoading] = useState(false);
   const [ocrError, setOcrError] = useState<string | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    selectedText: string;
+  } | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
   const [quickToast, setQuickToast] = useState<string | null>(null);
@@ -247,6 +254,7 @@ export const QuickLookWindow: React.FC = () => {
     setFindQuery('');
     setFindMatchIdx(0);
     setEditingTitle(false);
+    setContextMenu(null);
     setTitleDraft(item.alias ?? '');
     setOcrLayout(getCachedOcrLayout(item.id) ?? parseOcrLayout(item.metadataJson));
     setExtractedText('');
@@ -468,6 +476,9 @@ export const QuickLookWindow: React.FC = () => {
     void listen<ClipboardItem>('clipboard-updated', (e) => {
       if (e.payload && itemRef.current && e.payload.id === itemRef.current.id) {
         setItem(e.payload);
+        if (!pendingEditRef.current) {
+          setDraftText(e.payload.textContent);
+        }
       }
     }).then((fn) => {
       unClip = fn;
@@ -1051,11 +1062,18 @@ export const QuickLookWindow: React.FC = () => {
           }}
         />
       ) : (
-      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+      <div
+        onContextMenu={(e) => {
+          e.preventDefault();
+          const selectedText = window.getSelection()?.toString() ?? '';
+          setContextMenu({ x: e.clientX, y: e.clientY, selectedText });
+        }}
+        className="relative flex min-h-0 flex-1 overflow-hidden"
+      >
         {/* In-Page Find Bar (Ctrl+F) */}
         {findOpen && isEditableText && (
-          <div className="absolute top-2.5 right-5 z-30 flex items-center gap-1.5 rounded-xl border border-slate-900/12 bg-white/95 px-2.5 py-1.5 text-xs shadow-lg backdrop-blur-xl dark:border-white/15 dark:bg-zinc-900/95">
-            <Search className="h-3.5 w-3.5 text-slate-400" />
+          <div className="absolute top-2.5 right-3 z-30 flex max-w-[calc(100%-24px)] items-center gap-1.5 rounded-xl border border-slate-900/12 bg-white/95 px-2.5 py-1.5 text-xs shadow-lg backdrop-blur-xl dark:border-white/15 dark:bg-zinc-900/95">
+            <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
             <input
               ref={findInputRef}
               type="text"
@@ -1080,7 +1098,7 @@ export const QuickLookWindow: React.FC = () => {
                 }
               }}
               placeholder="页内查找..."
-              className="w-40 bg-transparent text-xs text-slate-800 outline-none dark:text-slate-100"
+              className="min-w-0 flex-1 bg-transparent text-xs text-slate-800 outline-none sm:w-40 dark:text-slate-100"
             />
             {findQuery.trim() && (
               <span className="font-mono text-[10.5px] text-slate-400">
@@ -1363,13 +1381,103 @@ export const QuickLookWindow: React.FC = () => {
         )}
       </div>
       )}
+      </div>
 
       <QrCodeModal
-        text={qrOpen ? item.textContent : null}
-        title="手机扫码获取内容"
+        text={qrOpen ? (isEditableText ? draftText : item.textContent) : null}
+        title={language === 'en-US' ? 'Scan QR Code' : '手机扫码获取内容'}
         onClose={() => setQrOpen(false)}
       />
-      </div>
+
+      {contextMenu && (
+        <QuickLookContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          item={item}
+          selectedText={contextMenu.selectedText}
+          language={language}
+          isEditableText={isEditableText}
+          textEditMode={textEditMode}
+          mdMode={mdMode}
+          mdSourceMode={mdSourceMode}
+          markdownPreviewEnabled={markdownPreviewEnabled}
+          revealSensitive={revealSensitive}
+          extractOpen={extractOpen}
+          onClose={() => setContextMenu(null)}
+          onCopySelection={() => {
+            if (contextMenu.selectedText.trim()) {
+              void copyTextOnly(contextMenu.selectedText).then(() => {
+                flashQuickToast(language === 'en-US' ? 'Copied selection' : '已复制选中内容');
+              });
+            }
+          }}
+          onPaste={(plain) => {
+            void (async () => {
+              const latest = isEditableText ? await flushSave(item, draftText) : item;
+              await pasteItem(latest, plain, true);
+            })();
+          }}
+          onCopyContent={() => {
+            if (isImage) {
+              void handleCopyImage();
+            } else {
+              const textToCopy = isEditableText ? draftText : item.textContent;
+              void copyTextOnly(textToCopy).then(() => {
+                flashQuickToast(language === 'en-US' ? 'Copied to clipboard' : '已复制到剪贴板');
+              });
+            }
+          }}
+          onToggleEdit={() => {
+            if (textEditMode) exitTextEditMode();
+            else enterTextEditMode();
+          }}
+          onToggleMarkdown={() => {
+            setTextEditMode(false);
+            if (!mdMode) {
+              setMdMode(true);
+              setMdSourceMode(false);
+            } else {
+              setMdSourceMode((v) => !v);
+            }
+          }}
+          onOpenFind={() => {
+            setMdMode(false);
+            setTextEditMode(false);
+            setFindOpen(true);
+            window.setTimeout(() => {
+              findInputRef.current?.focus();
+              findInputRef.current?.select();
+            }, 20);
+          }}
+          onOpenUrl={() => {
+            const url = (isEditableText ? draftText : item.textContent).trim();
+            if (url) void openExternalUrl(url);
+          }}
+          onPinToDesktop={() => void openPinImageWindow(item.id, false)}
+          onOpenQr={() => setQrOpen(true)}
+          onExtractText={() => void handleTriggerExtractText()}
+          onOpenImageEdit={() => {
+            setExtractOpen(false);
+            setImageEditMode(true);
+            void resizeQuickLookForMode('edit');
+          }}
+          onSaveImage={() => void handleSaveImage()}
+          onRevealInExplorer={() => {
+            const firstPath =
+              item.contentType === 'files'
+                ? item.textContent.split(/\r?\n/).find((l) => l.trim())?.trim() || item.textContent
+                : item.textContent;
+            void revealInExplorer(firstPath);
+          }}
+          onRenameTitle={() => {
+            setTitleDraft(item.alias ?? '');
+            setEditingTitle(true);
+          }}
+          onToggleSensitive={() => setRevealSensitive((v) => !v)}
+          onNavigate={(delta) => void navigateQuickLook(delta)}
+          onClosePreview={() => void closeQuickLook()}
+        />
+      )}
     </div>
   );
 };

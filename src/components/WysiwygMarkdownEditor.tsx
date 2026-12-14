@@ -42,7 +42,7 @@ export const WysiwygMarkdownEditor: React.FC<WysiwygMarkdownEditorProps> = ({
   autoFocus = false,
 }) => {
   const isInternalSyncRef = useRef(false);
-  const lastEmittedRef = useRef<string>(value);
+  const lastEditorEmittedRef = useRef<string>(value);
   const valueRef = useRef(value);
   valueRef.current = value;
   const onChangeRef = useRef(onChange);
@@ -111,7 +111,7 @@ export const WysiwygMarkdownEditor: React.FC<WysiwygMarkdownEditorProps> = ({
         if (isInternalSyncRef.current) return;
         const md = getEditorMarkdown(ed);
         if (md !== valueRef.current) {
-          lastEmittedRef.current = md;
+          lastEditorEmittedRef.current = md;
           onChangeRef.current(md);
         }
       },
@@ -124,24 +124,24 @@ export const WysiwygMarkdownEditor: React.FC<WysiwygMarkdownEditorProps> = ({
 
   // Sync external value changes (item switch or edits in sourceMode) without marking dirty
   useEffect(() => {
-    if (!editor) return;
-    if (value === lastEmittedRef.current) return;
+    if (!editor || sourceMode) return;
     const currentMd = getEditorMarkdown(editor);
-    if (value === currentMd) {
-      lastEmittedRef.current = value;
-      return;
+    if (value !== lastEditorEmittedRef.current && value !== currentMd) {
+      isInternalSyncRef.current = true;
+      editor.commands.setContent(value, false);
+      lastEditorEmittedRef.current = getEditorMarkdown(editor);
+      isInternalSyncRef.current = false;
+    } else {
+      lastEditorEmittedRef.current = currentMd;
     }
-    isInternalSyncRef.current = true;
-    editor.commands.setContent(value, false);
-    lastEmittedRef.current = value;
-    isInternalSyncRef.current = false;
   }, [editor, value, sourceMode]);
 
   useEffect(() => {
     if (sourceMode && editor) {
       // Flush pending WYSIWYG state if needed when switching to source
       const md = getEditorMarkdown(editor);
-      if (md !== valueRef.current && lastEmittedRef.current === md) {
+      if (md !== valueRef.current && lastEditorEmittedRef.current !== valueRef.current) {
+        lastEditorEmittedRef.current = md;
         onChangeRef.current(md);
       }
     }
@@ -153,7 +153,6 @@ export const WysiwygMarkdownEditor: React.FC<WysiwygMarkdownEditorProps> = ({
         autoFocus={autoFocus}
         value={value}
         onChange={(e) => {
-          lastEmittedRef.current = e.target.value;
           onChange(e.target.value);
         }}
         onBlur={() => onBlurFlush?.()}

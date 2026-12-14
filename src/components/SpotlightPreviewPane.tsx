@@ -139,6 +139,13 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
   }, [item?.id, flushInlineSave, markdownPreviewEnabled]);
 
   useEffect(() => {
+    if (!item) return;
+    if (!pendingInlineRef.current || pendingInlineRef.current.id !== item.id) {
+      setDraftText(item.textContent);
+    }
+  }, [item?.id, item?.textContent]);
+
+  useEffect(() => {
     return () => {
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
       if (badgeTimerRef.current) window.clearTimeout(badgeTimerRef.current);

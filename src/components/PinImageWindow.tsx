@@ -231,10 +231,16 @@ export const PinImageWindow: React.FC = () => {
       const updated = ev.payload;
       if (!updated) return;
       if (itemRef.current && updated.id === itemRef.current.id) {
+        const prevItem = itemRef.current;
         setItem(updated);
         setNoteDraft(updated.textContent);
         setCard((prev) => (prev ? { ...prev, title: updated.alias || null } : prev));
-        if (updated.contentType === 'image') {
+        const imagePayloadChanged =
+          updated.contentType === 'image' &&
+          (updated.textContent !== prevItem.textContent ||
+            updated.metadataJson !== prevItem.metadataJson ||
+            (updated.updatedAt !== prevItem.updatedAt && updated.alias === prevItem.alias));
+        if (imagePayloadChanged) {
           setImgVersion((v) => v + 1);
           setNaturalPx({ w: 0, h: 0 });
           flashHint('已同步最新图片');

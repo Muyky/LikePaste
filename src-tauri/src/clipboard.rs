@@ -431,29 +431,58 @@ pub fn detect_sensitive_text(text: &str) -> bool {
     if lower.contains("-----begin") && lower.contains("private key-----") {
         return true;
     }
-    let token_prefixes = [
-        "sk-",
-        "sk_live_",
-        "sk_test_",
-        "ghp_",
-        "gho_",
-        "ghu_",
-        "github_pat_",
-        "akia",
-        "aiza",
-        "xoxb-",
-        "xoxp-",
-        "xoxa-",
-        "bearer eyj",
+    // Case-sensitive cloud provider token prefixes
+    for p in ["AKIA", "AIza"] {
+        for (pos, _) in trimmed.match_indices(p) {
+            let left_ok = pos == 0
+                || trimmed[..pos]
+                    .chars()
+                    .next_back()
+                    .map(|c| !c.is_ascii_alphanumeric() && c != '_' && c != '-' && c != '/')
+                    .unwrap_or(true);
+            if !left_ok {
+                continue;
+            }
+            let rest = &trimmed[pos + p.len()..];
+            let body_len = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+                .count();
+            if (p == "AKIA" && body_len >= 16) || (p == "AIza" && body_len >= 30) {
+                return true;
+            }
+        }
+    }
+    let token_prefixes: &[(&str, usize)] = &[
+        ("sk-", 20),
+        ("sk_live_", 16),
+        ("sk_test_", 16),
+        ("ghp_", 16),
+        ("gho_", 16),
+        ("ghu_", 16),
+        ("github_pat_", 20),
+        ("xoxb-", 16),
+        ("xoxp-", 16),
+        ("xoxa-", 16),
+        ("bearer eyj", 24),
     ];
-    for p in token_prefixes {
-        if let Some(pos) = lower.find(p) {
+    for &(p, min_len) in token_prefixes {
+        for (pos, _) in lower.match_indices(p) {
+            let left_ok = pos == 0
+                || trimmed[..pos]
+                    .chars()
+                    .next_back()
+                    .map(|c| !c.is_ascii_alphanumeric() && c != '_' && c != '-' && c != '/')
+                    .unwrap_or(true);
+            if !left_ok {
+                continue;
+            }
             let rest = &trimmed[pos..];
             let token_len = rest
                 .chars()
                 .take_while(|c| !c.is_whitespace())
                 .count();
-            if token_len >= 16 {
+            if token_len >= min_len {
                 return true;
             }
         }
@@ -942,7 +971,8 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
             // Image Quick Access Overlay (CleanShot-style) or Text Smart Action Pill
             let mut smart_shown = false;
             if item.content_type == ContentType::Image && settings.image_quick_access_enabled {
-                if total_payloads == 1 || idx + 3 >= total_payloads {
+                let qa_cap = (settings.image_quick_access_max_cards as usize).clamp(1, 8);
+                if total_payloads == 1 || idx + qa_cap >= total_payloads {
                     let (w, h) = item
                         .metadata_json
                         .as_deref()
@@ -1111,5 +1141,22 @@ mod tests {
 
         let cli = "git commit -m \"fix: update\"";
         assert_eq!(classify_text(cli).0, ContentType::Code);
+    }
+
+    #[test]
+    fn sensitive_detection_avoids_url_and_word_substring_false_positives() {
+        assert!(!super::detect_sensitive_text(
+            "https://jira.corp/browse/task-management-platform"
+        ));
+        assert!(!super::detect_sensitive_text(
+            "Check out task-runner-documentation for details"
+        ));
+        assert!(!super::detect_sensitive_text(
+            "https://example.com/path/sk-not-a-secret-key-at-all"
+        ));
+        assert!(super::detect_sensitive_text(
+            "OPENAI_API_KEY=sk-proj-1234567890abcdef12345678"
+        ));
+        assert!(super::detect_sensitive_text("AKIAIOSFODNN7EXAMPLE"));
     }
 }

@@ -40,6 +40,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   imageQuickAccessPosition: 'bottom-right',
   imageQuickAccessDurationMs: 5000,
   imageQuickAccessSyncTimer: false,
+  imageQuickAccessMaxCards: 3,
   imageSaveDir: '',
   pinImageSizeMode: 'adaptive',
   pinImageScalePercent: 100,

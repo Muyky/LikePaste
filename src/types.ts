@@ -274,6 +274,7 @@ export interface AppSettings {
   imageQuickAccessPosition: CopyToastPosition;
   imageQuickAccessDurationMs: number;
   imageQuickAccessSyncTimer?: boolean;
+  imageQuickAccessMaxCards?: number;
   imageSaveDir: string;
   pinImageSizeMode: PinImageSizeMode;
   pinImageScalePercent: number;

@@ -131,6 +131,10 @@ fn default_card_markdown_mode() -> String {
     "markdown".to_string()
 }
 
+fn default_image_qa_max_cards() -> u32 {
+    3
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
@@ -172,6 +176,8 @@ pub struct AppSettings {
     pub image_quick_access_duration_ms: u32,
     #[serde(default)]
     pub image_quick_access_sync_timer: bool,
+    #[serde(default = "default_image_qa_max_cards")]
+    pub image_quick_access_max_cards: u32,
     #[serde(default)]
     pub image_save_dir: String,
     #[serde(default = "default_pin_image_size_mode")]
@@ -239,6 +245,7 @@ impl Default for AppSettings {
             image_quick_access_position: "bottom-right".to_string(),
             image_quick_access_duration_ms: 5000,
             image_quick_access_sync_timer: false,
+            image_quick_access_max_cards: default_image_qa_max_cards(),
             image_save_dir: String::new(),
             pin_image_size_mode: default_pin_image_size_mode(),
             pin_image_scale_percent: default_pin_image_scale_percent(),

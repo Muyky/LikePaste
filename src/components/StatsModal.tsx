@@ -231,11 +231,11 @@ export const StatsModal: React.FC<StatsModalProps> = ({ open, onClose }) => {
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-2.5 backdrop-blur-xs"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="animate-menu-pop flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white/96 text-slate-800 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/96 dark:text-slate-100"
+        className="animate-menu-pop flex max-h-[calc(100vh-20px)] w-full max-w-[min(512px,calc(100vw-20px))] flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white/96 text-slate-800 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/96 dark:text-slate-100"
       >
         <div className="flex h-12 shrink-0 items-center justify-between border-b border-slate-900/8 px-4 dark:border-white/10">
           <div className="flex items-center gap-2 text-sm font-semibold">
