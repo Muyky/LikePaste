@@ -105,16 +105,19 @@ pub fn hamming_distance_hex(a: &str, b: &str) -> Option<u32> {
 }
 
 pub fn analyze_image_file(path: &Path) -> Option<ImageAnalysis> {
-    if !path.exists() {
+    if !path.exists() || !crate::img_protocol::image_within_pixel_limit(path) {
         return None;
     }
-    let img = image::open(path).ok()?;
-    let width = img.width();
-    let height = img.height();
+    let (width, height, dhash, thumb) = {
+        let _permit = crate::img_protocol::DecodePermit::acquire();
+        let img = image::open(path).ok()?;
+        let w = img.width();
+        let h = img.height();
+        let dh = compute_dhash(&img);
+        let t = img.resize_exact(32, 32, FilterType::Nearest).to_rgba8();
+        (w, h, dh, t)
+    };
     let aspect = classify_aspect(width, height).to_string();
-    let dhash = compute_dhash(&img);
-
-    let thumb = img.resize_exact(32, 32, FilterType::Nearest).to_rgba8();
     let mut bucket_counts: HashMap<&'static str, (u64, u64, u64, u64)> = HashMap::new();
     let mut total_pixels: u64 = 0;
 

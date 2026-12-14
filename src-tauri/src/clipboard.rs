@@ -397,9 +397,12 @@ fn cache_image_file(src_path: &std::path::Path, images_dir: &std::path::Path) ->
 }
 
 fn save_raw_png(png_bytes: &[u8], images_dir: &std::path::Path) -> Option<(String, u32, u32)> {
-    let img = image::load_from_memory_with_format(png_bytes, image::ImageFormat::Png).ok()?;
-    let width = img.width();
-    let height = img.height();
+    let (width, height) = image::ImageReader::with_format(
+        std::io::Cursor::new(png_bytes),
+        image::ImageFormat::Png,
+    )
+    .into_dimensions()
+    .ok()?;
 
     let mut hasher = Sha256::new();
     hasher.update(png_bytes);

@@ -4727,114 +4727,146 @@ fn decode_base64_standard(input: &str) -> Result<Vec<u8>, String> {
 }
 
 #[tauri::command]
-fn save_edited_image(
+async fn save_edited_image(
     app: AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     base64_png: String,
     mode: String,
     item_id: Option<i64>,
 ) -> Result<String, String> {
-    let bytes = decode_base64_standard(&base64_png)?;
-    if bytes.is_empty() {
-        return Err("导出图片数据为空".to_string());
+    const MAX_EDITED_BASE64_BYTES: usize = 48 * 1024 * 1024;
+    if base64_png.len() > MAX_EDITED_BASE64_BYTES {
+        return Err("导出图片体积过大".to_string());
     }
 
-    if mode == "save_file" {
-        let settings = state.db.get_settings();
-        let custom_dir = settings.image_save_dir.trim();
-        let (target_dir, silent_custom) = if !custom_dir.is_empty() {
-            let p = PathBuf::from(custom_dir);
-            if p.exists() && p.is_dir() {
-                (p, true)
-            } else {
-                let desktop = std::env::var("USERPROFILE")
-                    .map(|u| PathBuf::from(u).join("Desktop"))
-                    .unwrap_or_else(|_| state.db.images_dir().to_path_buf());
-                (if desktop.exists() { desktop } else { state.db.images_dir().to_path_buf() }, false)
+    let db = state.db.clone();
+    let app_c = app.clone();
+
+    let (result_path, ql_updated) = tauri::async_runtime::spawn_blocking(
+        move || -> Result<(String, Option<ClipboardItem>), String> {
+            let bytes = decode_base64_standard(&base64_png)?;
+            if bytes.is_empty() {
+                return Err("导出图片数据为空".to_string());
             }
-        } else {
-            let desktop = std::env::var("USERPROFILE")
-                .map(|u| PathBuf::from(u).join("Desktop"))
-                .unwrap_or_else(|_| state.db.images_dir().to_path_buf());
-            (if desktop.exists() { desktop } else { state.db.images_dir().to_path_buf() }, false)
-        };
-        let fname = format!("LikePaste_{}.png", chrono::Local::now().format("%Y%m%d_%H%M%S"));
-        let out_path = target_dir.join(fname);
-        std::fs::write(&out_path, &bytes).map_err(|e| format!("保存图片失败: {e}"))?;
-        let out_str = out_path.to_string_lossy().to_string();
-        if !silent_custom {
-            let _ = reveal_in_explorer(out_str.clone());
-        }
-        return Ok(out_str);
-    }
 
-    let fname = format!("studio_{}.png", chrono::Utc::now().timestamp_millis());
-    let img_path = state.db.images_dir().join(fname);
-    std::fs::write(&img_path, &bytes).map_err(|e| format!("写入图片缓存失败: {e}"))?;
+            if mode == "save_file" {
+                let settings = db.get_settings();
+                let custom_dir = settings.image_save_dir.trim();
+                let (target_dir, silent_custom) = if !custom_dir.is_empty() {
+                    let p = PathBuf::from(custom_dir);
+                    if p.exists() && p.is_dir() {
+                        (p, true)
+                    } else {
+                        let desktop = std::env::var("USERPROFILE")
+                            .map(|u| PathBuf::from(u).join("Desktop"))
+                            .unwrap_or_else(|_| db.images_dir().to_path_buf());
+                        (
+                            if desktop.exists() {
+                                desktop
+                            } else {
+                                db.images_dir().to_path_buf()
+                            },
+                            false,
+                        )
+                    }
+                } else {
+                    let desktop = std::env::var("USERPROFILE")
+                        .map(|u| PathBuf::from(u).join("Desktop"))
+                        .unwrap_or_else(|_| db.images_dir().to_path_buf());
+                    (
+                        if desktop.exists() {
+                            desktop
+                        } else {
+                            db.images_dir().to_path_buf()
+                        },
+                        false,
+                    )
+                };
+                let fname =
+                    format!("LikePaste_{}.png", chrono::Local::now().format("%Y%m%d_%H%M%S"));
+                let out_path = target_dir.join(fname);
+                std::fs::write(&out_path, &bytes).map_err(|e| format!("保存图片失败: {e}"))?;
+                let out_str = out_path.to_string_lossy().to_string();
+                if !silent_custom {
+                    let _ = reveal_in_explorer(out_str.clone());
+                }
+                return Ok((out_str, None));
+            }
 
-    let (w, h) = image::image_dimensions(&img_path).unwrap_or((0, 0));
-    let mut meta = serde_json::json!({ "width": w, "height": h }).to_string();
-    if let Some(analysis) = image_meta::analyze_image_file(&img_path) {
-        meta = image_meta::merge_analysis_into_metadata(Some(&meta), &analysis);
-    }
+            let fname = format!("studio_{}.png", chrono::Utc::now().timestamp_millis());
+            let img_path = db.images_dir().join(fname);
+            std::fs::write(&img_path, &bytes).map_err(|e| format!("写入图片缓存失败: {e}"))?;
 
-    let path_str = img_path.to_string_lossy().to_string();
-    clipboard::suppress_next_event();
-    if let Err(err) = platform::write_clipboard_image_from_file(&img_path) {
-        clipboard::clear_suppress_event();
-        state.db.remove_managed_image(&path_str);
-        return Err(err);
-    }
+            let (w, h) = image::image_dimensions(&img_path).unwrap_or((0, 0));
+            let mut meta = serde_json::json!({ "width": w, "height": h }).to_string();
+            if let Some(analysis) = image_meta::analyze_image_file(&img_path) {
+                meta = image_meta::merge_analysis_into_metadata(Some(&meta), &analysis);
+            }
 
-    if mode == "overwrite" {
-        if let Some(target_id) = item_id {
-            let title = if w > 0 && h > 0 {
-                Some(format!("{} × {} · PNG", w, h))
-            } else {
-                None
+            let path_str = img_path.to_string_lossy().to_string();
+            clipboard::suppress_next_event();
+            if let Err(err) = platform::write_clipboard_image_from_file(&img_path) {
+                clipboard::clear_suppress_event();
+                db.remove_managed_image(&path_str);
+                return Err(err);
+            }
+
+            if mode == "overwrite" {
+                if let Some(target_id) = item_id {
+                    let title = if w > 0 && h > 0 {
+                        Some(format!("{} × {} · PNG", w, h))
+                    } else {
+                        None
+                    };
+                    let (updated, old_path) =
+                        db.overwrite_image_item(target_id, &path_str, title, Some(meta))?;
+                    if let Some(old_p) = old_path {
+                        if old_p != path_str {
+                            db.remove_managed_image(&old_p);
+                        }
+                    }
+                    return Ok((path_str, Some(updated)));
+                }
+            }
+
+            let payload = crate::models::NewClipboardPayload {
+                content_type: ContentType::Image,
+                text_content: path_str.clone(),
+                preview_title: Some(format!("{} × {} · 编辑导出", w, h)),
+                metadata_json: Some(meta),
+                source_app: "LikePaste Studio".to_string(),
+                source_color: "#8B5CF6".to_string(),
+                source_icon: None,
+                is_favorite: false,
+                is_sensitive: false,
+                expires_at: None,
+                html_content: None,
+                rtf_content: None,
             };
-            let (updated, old_path) =
-                state.db.overwrite_image_item(target_id, &path_str, title, Some(meta))?;
-            if let Some(old_p) = old_path {
-                if old_p != path_str {
-                    state.db.remove_managed_image(&old_p);
+            if let Ok((saved, is_new)) =
+                db.upsert_item_with_status(payload, db.get_settings().max_history)
+            {
+                if is_new {
+                    emit_item_created(&app_c, saved);
+                } else {
+                    emit_item_updated(&app_c, saved, &["recopy"]);
                 }
             }
-            if let Ok(mut guard) = state.quicklook_item.lock() {
-                if guard.as_ref().map(|it| it.id) == Some(updated.id) {
-                    *guard = Some(updated.clone());
-                }
-            }
-            emit_item_updated(&app, updated, &["image", "metadata"]);
-            return Ok(path_str);
-        }
-    }
+            Ok((path_str, None))
+        },
+    )
+    .await
+    .map_err(|e| format!("保存图片失败: {e}"))??;
 
-    let payload = crate::models::NewClipboardPayload {
-        content_type: ContentType::Image,
-        text_content: path_str.clone(),
-        preview_title: Some(format!("{} × {} · 编辑导出", w, h)),
-        metadata_json: Some(meta),
-        source_app: "LikePaste Studio".to_string(),
-        source_color: "#8B5CF6".to_string(),
-        source_icon: None,
-        is_favorite: false,
-        is_sensitive: false,
-        expires_at: None,
-        html_content: None,
-        rtf_content: None,
-    };
-    if let Ok((saved, is_new)) = state
-        .db
-        .upsert_item_with_status(payload, state.db.get_settings().max_history)
-    {
-        if is_new {
-            emit_item_created(&app, saved);
-        } else {
-            emit_item_updated(&app, saved, &["recopy"]);
+    if let Some(updated) = ql_updated {
+        if let Ok(mut guard) = state.quicklook_item.lock() {
+            if guard.as_ref().map(|it| it.id) == Some(updated.id) {
+                *guard = Some(updated.clone());
+            }
         }
+        emit_item_updated(&app, updated, &["image", "metadata"]);
     }
-    Ok(path_str)
+    Ok(result_path)
 }
 
 #[tauri::command]

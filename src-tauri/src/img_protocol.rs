@@ -3,14 +3,15 @@ use std::path::Path;
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
 
+pub(crate) const MAX_IMAGE_DECODE_PIXELS: u64 = 48_000_000;
 const MAX_CONCURRENT_DECODES: usize = 2;
 static DECODE_SEMAPHORE: LazyLock<(Mutex<usize>, Condvar)> =
     LazyLock::new(|| (Mutex::new(0), Condvar::new()));
 
-struct DecodePermit;
+pub(crate) struct DecodePermit;
 
 impl DecodePermit {
-    fn acquire() -> Self {
+    pub(crate) fn acquire() -> Self {
         let (lock, cvar) = &*DECODE_SEMAPHORE;
         let mut active = lock.lock().unwrap_or_else(|e| e.into_inner());
         while *active >= MAX_CONCURRENT_DECODES {
@@ -19,6 +20,12 @@ impl DecodePermit {
         *active += 1;
         Self
     }
+}
+
+pub(crate) fn image_within_pixel_limit(path: &Path) -> bool {
+    image::image_dimensions(path)
+        .map(|(iw, ih)| (iw as u64).saturating_mul(ih as u64) <= MAX_IMAGE_DECODE_PIXELS)
+        .unwrap_or(false)
 }
 
 impl Drop for DecodePermit {
@@ -191,7 +198,7 @@ pub fn load_protocol_image(
 
     let dims_opt = image::image_dimensions(path).ok();
     if dims_opt
-        .map(|(iw, ih)| (iw as u64).saturating_mul(ih as u64) > 64_000_000)
+        .map(|(iw, ih)| (iw as u64).saturating_mul(ih as u64) > MAX_IMAGE_DECODE_PIXELS)
         .unwrap_or(false)
     {
         return ImgResponse::PayloadTooLarge;
@@ -345,5 +352,45 @@ mod tests {
         }
 
         assert!(max_seen.load(Ordering::SeqCst) <= MAX_CONCURRENT_DECODES);
+    }
+
+    #[test]
+    fn load_protocol_image_rejects_over_pixel_limit() {
+        let dir = std::env::temp_dir().join(format!(
+            "likepaste_img_pixlim_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let img_path = dir.join("huge_header.png");
+
+        // Create a valid 1x1 PNG and patch IHDR width/height to 10000x6000 (60MP > 48MP)
+        let tiny = image::RgbaImage::from_pixel(1, 1, image::Rgba([0, 0, 0, 255]));
+        tiny.save(&img_path).unwrap();
+        let mut bytes = std::fs::read(&img_path).unwrap();
+        // PNG IHDR starts at byte 16: width (4 bytes BE), height (4 bytes BE)
+        bytes[16..20].copy_from_slice(&10000u32.to_be_bytes());
+        bytes[20..24].copy_from_slice(&6000u32.to_be_bytes());
+        // Recompute CRC32 over IHDR chunk type + data (bytes 12..29)
+        let mut crc: u32 = 0xFFFF_FFFF;
+        for &b in &bytes[12..29] {
+            crc ^= b as u32;
+            for _ in 0..8 {
+                crc = if (crc & 1) != 0 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        bytes[29..33].copy_from_slice(&(!crc).to_be_bytes());
+        std::fs::write(&img_path, &bytes).unwrap();
+
+        assert!(!image_within_pixel_limit(&img_path));
+        let cache = PreviewCache::default();
+        assert!(matches!(
+            load_protocol_image(&cache, &img_path, "huge_header.png", Some(480), |_| "image/png"),
+            ImgResponse::PayloadTooLarge
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

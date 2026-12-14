@@ -243,7 +243,7 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [boxSize, setBoxSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [imgReady, setImgReady] = useState(false);
-  const [fullAllowed, setFullAllowed] = useState(() => !(deferFullMs > 0 && thumbDim));
+  const [fullAllowed, setFullAllowed] = useState(() => !(thumbDim && thumbDim < maxDim));
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const zoomRef = useRef(zoom);
@@ -285,13 +285,16 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
     setPanMode(false);
     setUseOriginalSrc(!zoomable);
     setImgReady(false);
-    if (deferFullMs > 0 && thumbDim) {
+    if (thumbDim && thumbDim < maxDim) {
       setFullAllowed(false);
-      const timer = window.setTimeout(() => setFullAllowed(true), deferFullMs);
+      const timer = window.setTimeout(
+        () => setFullAllowed(true),
+        deferFullMs > 0 ? deferFullMs : 350
+      );
       return () => window.clearTimeout(timer);
     }
     setFullAllowed(true);
-  }, [item.id, zoomable, deferFullMs, thumbDim]);
+  }, [item.id, zoomable, deferFullMs, thumbDim, maxDim]);
 
   // Sync layout and reset natural size when item changes.
   // IMPORTANT: callbacks are stored in refs so parent re-renders never cancel an in-flight OCR request.
@@ -691,7 +694,7 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
   const coordH = localLayout?.height || effectiveNatural.h || 1;
   const layerScale = renderedSize.w > 0 && coordW > 0 ? renderedSize.w / coordW : 1;
   const thumbSrc = thumbDim && thumbDim < maxDim ? resolveImageSrc(item.textContent, thumbDim) : null;
-  const fullSrc = fullAllowed ? resolveImageSrc(item.textContent, useOriginalSrc ? undefined : maxDim) : null;
+  const fullSrc = fullAllowed ? resolveImageSrc(item.textContent, useOriginalSrc ? 4096 : maxDim) : null;
   const showThumb = Boolean(thumbSrc && !imgReady);
   const isPixelated = zoomable && actualPct >= 400;
 
@@ -756,7 +759,9 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
                   h: target.naturalHeight,
                 });
               }
+              setFullAllowed(true);
             }}
+            onError={() => setFullAllowed(true)}
             className={
               renderedSize.w > 0 && renderedSize.h > 0
                 ? `pointer-events-none block h-full w-full select-none object-contain ${imgClassName}`

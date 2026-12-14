@@ -160,11 +160,17 @@ fn preprocess_image_for_ocr(
 ) -> Option<(Vec<u8>, u32, u32, u32, u32, f32, f32, f32)> {
     use image::{imageops, GrayImage, Luma};
 
-    let dyn_img = image::open(image_path).ok()?;
-    let orig_w = dyn_img.width().max(1);
-    let orig_h = dyn_img.height().max(1);
+    if !crate::img_protocol::image_within_pixel_limit(image_path) {
+        return None;
+    }
 
-    let mut gray = dyn_img.to_luma8();
+    let (orig_w, orig_h, mut gray) = {
+        let _permit = crate::img_protocol::DecodePermit::acquire();
+        let dyn_img = image::open(image_path).ok()?;
+        let w = dyn_img.width().max(1);
+        let h = dyn_img.height().max(1);
+        (w, h, dyn_img.to_luma8())
+    };
 
     // 1. Detect dark-mode background via mean luminance
     let pixels = gray.as_raw();
