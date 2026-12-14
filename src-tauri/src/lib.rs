@@ -32,6 +32,19 @@ static POPUP_MENU_SEQ: AtomicU64 = AtomicU64::new(1);
 static CTRL_PIN_DRAG_ACTIVE: AtomicBool = AtomicBool::new(false);
 static OVERLAY_COORD: std::sync::LazyLock<Mutex<overlay::OverlayCoordinator>> =
     std::sync::LazyLock::new(|| Mutex::new(overlay::OverlayCoordinator::new()));
+static PENDING_OVERLAY_MODE: std::sync::LazyLock<Mutex<Option<serde_json::Value>>> =
+    std::sync::LazyLock::new(|| Mutex::new(None));
+
+fn set_pending_overlay_mode(val: Option<serde_json::Value>) {
+    if let Ok(mut pending) = PENDING_OVERLAY_MODE.lock() {
+        *pending = val;
+    }
+}
+
+fn emit_unified_overlay_mode(win: &tauri::WebviewWindow, payload: serde_json::Value) {
+    set_pending_overlay_mode(Some(payload.clone()));
+    let _ = win.emit("overlay-mode", payload);
+}
 
 fn is_unified_overlay_enabled(app: &AppHandle) -> bool {
     app.try_state::<AppState>()
@@ -44,15 +57,45 @@ fn hide_unified_overlay(
     expected_mode: overlay::OverlayMode,
     expected_gen: Option<u64>,
 ) {
-    let released = OVERLAY_COORD
+    let Some(next_gen) = OVERLAY_COORD
         .lock()
         .ok()
-        .map(|mut coord| coord.try_release(expected_mode, expected_gen))
-        .unwrap_or(false);
-    if !released {
+        .and_then(|mut coord| coord.try_release(expected_mode, expected_gen))
+    else {
         return;
+    };
+    set_pending_overlay_mode(None);
+    if let Some(win) = app.get_webview_window("overlay") {
+        let _ = win.emit(
+            "overlay-mode",
+            serde_json::json!({ "mode": "idle", "gen": next_gen }),
+        );
+        // Re-check generation right before native hide so a concurrent try_acquire is never hidden
+        let still_idle = OVERLAY_COORD
+            .lock()
+            .ok()
+            .map(|c| c.gen() == next_gen)
+            .unwrap_or(false);
+        if !still_idle {
+            return;
+        }
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd) = win.hwnd() {
+            platform::hide_window_direct(hwnd.0 as isize);
+            platform::make_window_click_through_no_activate(hwnd.0 as isize);
+        }
+        let _ = win.hide();
+        set_webview_low_memory(&win, true);
     }
-    let next_gen = OVERLAY_COORD.lock().ok().map(|c| c.gen()).unwrap_or(0);
+}
+
+fn force_hide_unified_overlay(app: &AppHandle) {
+    let next_gen = OVERLAY_COORD
+        .lock()
+        .ok()
+        .map(|mut coord| coord.force_idle())
+        .unwrap_or(0);
+    set_pending_overlay_mode(None);
     if let Some(win) = app.get_webview_window("overlay") {
         let _ = win.emit(
             "overlay-mode",
@@ -651,8 +694,8 @@ pub fn show_image_quick_access_batch(
                 };
                 position_image_qa_window(&win, payloads.len(), lw, lh, position, false);
             }
-            let _ = win.emit(
-                "overlay-mode",
+            emit_unified_overlay_mode(
+                &win,
                 serde_json::json!({ "mode": "image-quick-access", "gen": gen }),
             );
             if already_in_qa {
@@ -779,8 +822,8 @@ pub fn show_smart_action(app: &AppHandle, payload: SmartActionPayload, position:
             }
             set_webview_low_memory(&win, false);
             position_smart_action_window(&win, position);
-            let _ = win.emit(
-                "overlay-mode",
+            emit_unified_overlay_mode(
+                &win,
                 serde_json::json!({ "mode": "smart-action", "gen": gen }),
             );
             if already_in_sa {
@@ -957,16 +1000,17 @@ pub fn show_copy_toast(app: &AppHandle, item: ClipboardItem, position: &str) {
     }
 
     if is_unified {
-        let _ = toast.emit(
-            "overlay-mode",
+        emit_unified_overlay_mode(
+            &toast,
             serde_json::json!({
                 "mode": "toast",
                 "gen": overlay_gen.unwrap_or(0),
                 "payload": { "kind": "copy", "item": &item }
             }),
         );
+    } else {
+        let _ = toast.emit("copy-toast", item);
     }
-    let _ = toast.emit("copy-toast", item);
     set_webview_low_memory(&toast, false);
 
     #[cfg(target_os = "windows")]
@@ -1035,16 +1079,17 @@ pub fn show_system_notice_toast(app: &AppHandle, message: &str) {
         let _ = toast.set_position(target_pos);
     }
     if is_unified {
-        let _ = toast.emit(
-            "overlay-mode",
+        emit_unified_overlay_mode(
+            &toast,
             serde_json::json!({
                 "mode": "toast",
                 "gen": overlay_gen.unwrap_or(0),
                 "payload": { "kind": "notice", "message": message }
             }),
         );
+    } else {
+        let _ = toast.emit("system-notice-toast", serde_json::json!({ "message": message }));
     }
-    let _ = toast.emit("system-notice-toast", serde_json::json!({ "message": message }));
     set_webview_low_memory(&toast, false);
 
     #[cfg(target_os = "windows")]
@@ -2231,6 +2276,9 @@ fn save_settings(
     }
     state.keep_open.store(settings.keep_open, Ordering::SeqCst);
     state.db.save_settings(&settings)?;
+    if prev.unified_overlay_enabled && !settings.unified_overlay_enabled {
+        force_hide_unified_overlay(&app);
+    }
     if prev.keep_open && !settings.keep_open {
         if let Some(main) = app.get_webview_window("main") {
             if main.is_visible().unwrap_or(false) {
@@ -3921,17 +3969,20 @@ async fn open_pin_image_window(
 
 struct CtrlDragGuard {
     app: AppHandle,
+    drag_gen: Option<u64>,
 }
 
 impl Drop for CtrlDragGuard {
     fn drop(&mut self) {
         CTRL_PIN_DRAG_ACTIVE.store(false, Ordering::SeqCst);
-        let _ = self.app.emit_to(
-            "overlay",
-            "ctrl-drag-ghost",
-            serde_json::json!({ "active": false }),
-        );
-        hide_unified_overlay(&self.app, overlay::OverlayMode::DragGhost, None);
+        if let Some(g) = self.drag_gen {
+            let _ = self.app.emit_to(
+                "overlay",
+                "ctrl-drag-ghost",
+                serde_json::json!({ "active": false }),
+            );
+            hide_unified_overlay(&self.app, overlay::OverlayMode::DragGhost, Some(g));
+        }
         if let Some(t) = self.app.get_webview_window("toast") {
             #[cfg(target_os = "windows")]
             if let Ok(hwnd) = t.hwnd() {
@@ -3952,7 +4003,7 @@ fn start_ctrl_pin_drag(app: AppHandle, state: State<AppState>, item_id: i64) -> 
         return Ok(());
     }
     TOAST_SEQ.fetch_add(1, Ordering::SeqCst);
-    let _ = OVERLAY_COORD
+    let drag_gen = OVERLAY_COORD
         .lock()
         .ok()
         .and_then(|mut c| c.try_acquire(overlay::OverlayMode::DragGhost));
@@ -3987,7 +4038,7 @@ fn start_ctrl_pin_drag(app: AppHandle, state: State<AppState>, item_id: i64) -> 
     let app_bg = app.clone();
     let db_bg = state.db.clone();
     std::thread::spawn(move || {
-        let _guard = CtrlDragGuard { app: app_bg.clone() };
+        let _guard = CtrlDragGuard { app: app_bg.clone(), drag_gen };
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         // Brief grace so the initial click is registered
         std::thread::sleep(std::time::Duration::from_millis(40));
@@ -4047,8 +4098,12 @@ fn start_ctrl_pin_drag(app: AppHandle, state: State<AppState>, item_id: i64) -> 
             }
 
             if let Some((cx, cy)) = cursor_opt {
-                if let Some(toast) = app_bg
-                    .get_webview_window("overlay")
+                let can_use_overlay = drag_gen
+                    .map(|g| OVERLAY_COORD.lock().ok().map(|c| c.gen() == g).unwrap_or(false))
+                    .unwrap_or(false);
+                if let Some(toast) = can_use_overlay
+                    .then(|| app_bg.get_webview_window("overlay"))
+                    .flatten()
                     .or_else(|| app_bg.get_webview_window("toast"))
                 {
                     if let Some(work) = platform::get_cursor_monitor_work_area() {
@@ -4089,18 +4144,19 @@ fn start_ctrl_pin_drag(app: AppHandle, state: State<AppState>, item_id: i64) -> 
                             "insideMain": inside_main,
                         });
                         if toast.label() == "overlay" {
-                            let g = OVERLAY_COORD.lock().ok().map(|c| c.gen()).unwrap_or(0);
-                            let _ = app_bg.emit_to(
-                                "overlay",
-                                "overlay-mode",
-                                serde_json::json!({
-                                    "mode": "drag-ghost",
-                                    "gen": g,
-                                    "payload": payload,
-                                }),
-                            );
+                            if let Some(g) = drag_gen {
+                                emit_unified_overlay_mode(
+                                    &toast,
+                                    serde_json::json!({
+                                        "mode": "drag-ghost",
+                                        "gen": g,
+                                        "payload": payload,
+                                    }),
+                                );
+                            }
+                        } else {
+                            let _ = app_bg.emit_to(toast.label(), "ctrl-drag-ghost", payload);
                         }
-                        let _ = app_bg.emit_to(toast.label(), "ctrl-drag-ghost", payload);
                     }
                 }
             }
@@ -4219,8 +4275,8 @@ fn open_custom_popup_menu(
                     platform::make_window_focusable_popup(hwnd.0 as isize);
                     platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, phys_w, phys_h);
                 }
-                let _ = win.emit(
-                    "overlay-mode",
+                emit_unified_overlay_mode(
+                    &win,
                     serde_json::json!({ "mode": "popup-menu", "gen": gen }),
                 );
                 let _ = app.emit_to("overlay", "popup-menu-open", payload);
@@ -5518,6 +5574,9 @@ fn toggle_scratchpad_window(app: AppHandle) {
 
 #[tauri::command]
 fn window_ready(app: AppHandle, label: String) {
+    let Some(win) = app.get_webview_window(&label) else {
+        return;
+    };
     if let Ok(mut map) = WINDOW_LIFECYCLE.lock() {
         let entry = map.entry(label.clone()).or_insert(WindowSlot {
             status: WindowStatus::Ready,
@@ -5530,9 +5589,6 @@ fn window_ready(app: AppHandle, label: String) {
         entry.status = WindowStatus::Ready;
         entry.gen = entry.gen.saturating_add(1);
     }
-    let Some(win) = app.get_webview_window(&label) else {
-        return;
-    };
     set_webview_low_memory(&win, false);
     match label.as_str() {
         "settings" => {
@@ -5625,6 +5681,11 @@ fn window_ready(app: AppHandle, label: String) {
 #[tauri::command]
 fn confirm_window_destroy(app: AppHandle, label: String) {
     destroy_window_now(&app, &label);
+}
+
+#[tauri::command]
+fn take_pending_overlay_mode() -> Option<serde_json::Value> {
+    PENDING_OVERLAY_MODE.lock().ok().and_then(|mut g| g.take())
 }
 
 #[tauri::command]
@@ -6255,6 +6316,7 @@ pub fn run() {
             set_scratchpad_auto_collect,
             window_ready,
             confirm_window_destroy,
+            take_pending_overlay_mode,
             take_pending_smart_action,
             take_pending_image_qa,
             append_to_scratchpad,

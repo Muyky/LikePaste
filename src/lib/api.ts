@@ -704,6 +704,13 @@ export async function confirmWindowDestroy(label: string): Promise<void> {
   }
 }
 
+export async function takePendingOverlayMode(): Promise<unknown | null> {
+  if (isTauriRuntime()) {
+    return invoke<unknown | null>('take_pending_overlay_mode');
+  }
+  return null;
+}
+
 export async function takePendingSmartAction(): Promise<SmartActionPayload | null> {
   if (isTauriRuntime()) {
     return invoke<SmartActionPayload | null>('take_pending_smart_action');

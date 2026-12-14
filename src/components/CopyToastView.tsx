@@ -30,12 +30,14 @@ export interface DragGhostState {
 }
 
 export interface CopyToastViewProps {
+  embedded?: boolean;
   initialItem?: ClipboardItem | null;
   initialSystemNotice?: string | null;
   initialDragGhost?: DragGhostState | null;
 }
 
 export const CopyToastView: React.FC<CopyToastViewProps> = ({
+  embedded = false,
   initialItem = null,
   initialSystemNotice = null,
   initialDragGhost = null,
@@ -46,6 +48,19 @@ export const CopyToastView: React.FC<CopyToastViewProps> = ({
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [dragGhost, setDragGhost] = useState<DragGhostState | null>(initialDragGhost);
   const [systemNotice, setSystemNotice] = useState<string | null>(initialSystemNotice);
+
+  useEffect(() => {
+    setItem(initialItem);
+    if (initialItem) setSeq((n) => n + 1);
+  }, [initialItem]);
+
+  useEffect(() => {
+    setSystemNotice(initialSystemNotice);
+  }, [initialSystemNotice]);
+
+  useEffect(() => {
+    setDragGhost(initialDragGhost);
+  }, [initialDragGhost]);
 
   useEffect(() => {
     const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -64,22 +79,24 @@ export const CopyToastView: React.FC<CopyToastViewProps> = ({
     let unGhost: (() => void) | undefined;
     let unNotice: (() => void) | undefined;
 
-    void listen<ClipboardItem>('copy-toast', (e) => {
-      setSystemNotice(null);
-      setItem(e.payload);
-      setSeq((n) => n + 1);
-    }).then((fn) => {
-      unToast = fn;
-    });
+    if (!embedded) {
+      void listen<ClipboardItem>('copy-toast', (e) => {
+        setSystemNotice(null);
+        setItem(e.payload);
+        setSeq((n) => n + 1);
+      }).then((fn) => {
+        unToast = fn;
+      });
 
-    void listen<{ message?: string }>('system-notice-toast', (e) => {
-      const msg = e.payload?.message?.trim();
-      if (msg) {
-        setSystemNotice(msg);
-      }
-    }).then((fn) => {
-      unNotice = fn;
-    });
+      void listen<{ message?: string }>('system-notice-toast', (e) => {
+        const msg = e.payload?.message?.trim();
+        if (msg) {
+          setSystemNotice(msg);
+        }
+      }).then((fn) => {
+        unNotice = fn;
+      });
+    }
 
     void listen<AppSettings>('settings-updated', (e) => {
       setTheme(e.payload.theme);
@@ -88,15 +105,17 @@ export const CopyToastView: React.FC<CopyToastViewProps> = ({
       unSettings = fn;
     });
 
-    void listen<DragGhostState>('ctrl-drag-ghost', (e) => {
-      if (e.payload?.active) {
-        setDragGhost(e.payload);
-      } else {
-        setDragGhost(null);
-      }
-    }).then((fn) => {
-      unGhost = fn;
-    });
+    if (!embedded) {
+      void listen<DragGhostState>('ctrl-drag-ghost', (e) => {
+        if (e.payload?.active) {
+          setDragGhost(e.payload);
+        } else {
+          setDragGhost(null);
+        }
+      }).then((fn) => {
+        unGhost = fn;
+      });
+    }
 
     return () => {
       unToast?.();
@@ -104,7 +123,7 @@ export const CopyToastView: React.FC<CopyToastViewProps> = ({
       unGhost?.();
       unNotice?.();
     };
-  }, []);
+  }, [embedded]);
 
   useEffect(() => {
     if (seq > 0 && soundEnabled) {

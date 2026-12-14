@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { notifyWindowReady, takePendingOverlayMode } from '../lib/api';
 import { CopyToastView, type DragGhostState } from './CopyToastView';
 import { PopupMenuWindow } from './PopupMenuWindow';
 import type { ClipboardItem } from '../types';
@@ -36,43 +37,65 @@ export const OverlayHostWindow: React.FC = () => {
     document.documentElement.style.background = 'transparent';
     document.body.style.background = 'transparent';
 
+    let cancelled = false;
     let unlisten: (() => void) | null = null;
-    void getCurrentWindow()
-      .listen<OverlayModeEventPayload>('overlay-mode', (ev) => {
-        const nextMode = ev.payload?.mode ?? 'idle';
-        const nextGen = ev.payload?.gen ?? 0;
-        const p = ev.payload?.payload as Record<string, unknown> | undefined;
 
-        if (nextMode === 'toast') {
-          setInitialDragGhost(null);
-          if (p?.kind === 'copy' && p.item) {
-            setInitialSystemNotice(null);
-            setInitialToastItem(p.item as ClipboardItem);
-          } else if (p?.kind === 'notice' && typeof p.message === 'string') {
-            setInitialToastItem(null);
-            setInitialSystemNotice(p.message);
-          }
-        } else if (nextMode === 'drag-ghost') {
-          setInitialToastItem(null);
+    const applyOverlayPayload = (raw: unknown) => {
+      const data = raw as OverlayModeEventPayload | null | undefined;
+      if (!data) return;
+      const nextMode = data.mode ?? 'idle';
+      const nextGen = data.gen ?? 0;
+      const p = data.payload as Record<string, unknown> | undefined;
+
+      if (nextMode === 'toast') {
+        setInitialDragGhost(null);
+        if (p?.kind === 'copy' && p.item) {
           setInitialSystemNotice(null);
-          if (p && typeof p === 'object') {
-            setInitialDragGhost(p as unknown as DragGhostState);
-          }
-        } else {
+          setInitialToastItem(p.item as ClipboardItem);
+        } else if (p?.kind === 'notice' && typeof p.message === 'string') {
           setInitialToastItem(null);
-          setInitialSystemNotice(null);
-          setInitialDragGhost(null);
+          setInitialSystemNotice(p.message);
         }
+      } else if (nextMode === 'drag-ghost') {
+        setInitialToastItem(null);
+        setInitialSystemNotice(null);
+        if (p && typeof p === 'object') {
+          setInitialDragGhost(p as unknown as DragGhostState);
+        }
+      } else {
+        setInitialToastItem(null);
+        setInitialSystemNotice(null);
+        setInitialDragGhost(null);
+      }
 
-        setGen(nextGen);
-        setMode(nextMode);
-      })
-      .then((fn) => {
+      setGen(nextGen);
+      setMode(nextMode);
+    };
+
+    void (async () => {
+      try {
+        const fn = await getCurrentWindow().listen<OverlayModeEventPayload>('overlay-mode', (ev) => {
+          applyOverlayPayload(ev.payload);
+        });
+        if (cancelled) {
+          fn();
+          return;
+        }
         unlisten = fn;
-      })
-      .catch(() => {});
+        const pending = await takePendingOverlayMode().catch(() => null);
+        if (cancelled) return;
+        if (pending) {
+          applyOverlayPayload(pending);
+        }
+      } finally {
+        if (!cancelled) {
+          await notifyWindowReady('overlay').catch(() => {});
+        }
+      }
+    })();
 
     return () => {
+      cancelled = true;
       unlisten?.();
     };
   }, []);
@@ -85,6 +108,7 @@ export const OverlayHostWindow: React.FC = () => {
     return (
       <CopyToastView
         key={`toast-${gen}`}
+        embedded={true}
         initialItem={initialToastItem}
         initialSystemNotice={initialSystemNotice}
         initialDragGhost={initialDragGhost}
@@ -93,13 +117,13 @@ export const OverlayHostWindow: React.FC = () => {
   }
 
   if (mode === 'popup-menu') {
-    return <PopupMenuWindow />;
+    return <PopupMenuWindow embedded={true} />;
   }
 
   if (mode === 'smart-action') {
     return (
       <Suspense fallback={null}>
-        <LazySmartActionWindow />
+        <LazySmartActionWindow embedded={true} />
       </Suspense>
     );
   }
@@ -107,7 +131,7 @@ export const OverlayHostWindow: React.FC = () => {
   if (mode === 'image-quick-access') {
     return (
       <Suspense fallback={null}>
-        <LazyImageQuickAccessWindow />
+        <LazyImageQuickAccessWindow embedded={true} />
       </Suspense>
     );
   }

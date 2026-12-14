@@ -26,7 +26,7 @@ interface QueuedSmartAction extends SmartActionPayload {
 
 const MAX_SMART_QUEUE = 5;
 
-export const SmartActionWindow: React.FC = () => {
+export const SmartActionWindow: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const [queue, setQueue] = useState<QueuedSmartAction[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [phase, setPhase] = useState<'in' | 'out'>('in');
@@ -137,7 +137,9 @@ export const SmartActionWindow: React.FC = () => {
       const pending = await takePendingSmartAction();
       if (cancelled) return;
       if (pending) pushSmartAction(pending);
-      await notifyWindowReady('smart_action');
+      if (!embedded) {
+        await notifyWindowReady('smart_action');
+      }
     })();
 
     return () => {
@@ -146,7 +148,7 @@ export const SmartActionWindow: React.FC = () => {
       unSettings?.();
       unSmart?.();
     };
-  }, [clearTimers, scheduleDismiss]);
+  }, [clearTimers, embedded, scheduleDismiss]);
 
   const handleAction = async (btn: SmartActionButton) => {
     if (!payload) return;

@@ -338,7 +338,9 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
   );
 };
 
-export const ImageQuickAccessWindow: React.FC = () => {
+export const ImageQuickAccessWindow: React.FC<{ embedded?: boolean }> = ({
+  embedded = false,
+}) => {
   const [cards, setCards] = useState<StackCard[]>([]);
   const [initialized, setInitialized] = useState(false);
   const [stackHovered, setStackHovered] = useState(false);
@@ -480,7 +482,9 @@ export const ImageQuickAccessWindow: React.FC = () => {
       } finally {
         if (!cancelled) {
           setInitialized(true);
-          await notifyWindowReady('image_quick_access').catch(() => {});
+          if (!embedded) {
+            await notifyWindowReady('image_quick_access').catch(() => {});
+          }
         }
       }
     })();
@@ -493,7 +497,7 @@ export const ImageQuickAccessWindow: React.FC = () => {
         bannerTimerRef.current = null;
       }
     };
-  }, []);
+  }, [embedded]);
 
   const removeCard = useCallback((uid: string) => {
     setCards((prev) => prev.filter((c) => c.uid !== uid));

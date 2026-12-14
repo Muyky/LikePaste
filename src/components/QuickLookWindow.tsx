@@ -1178,7 +1178,7 @@ export const QuickLookWindow: React.FC = () => {
         <React.Suspense
           fallback={
             <div className="flex flex-1 items-center justify-center text-xs text-slate-400">
-              Loading editor...
+              {language === 'en-US' ? 'Loading editor...' : '正在加载编辑器...'}
             </div>
           }
         >

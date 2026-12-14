@@ -75,7 +75,7 @@ function renderMenuIcon(name?: string | null) {
   }
 }
 
-export const PopupMenuWindow: React.FC = () => {
+export const PopupMenuWindow: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const [payload, setPayload] = useState<PopupMenuPayload | null>(null);
   const [theme, setTheme] = useState<ThemeMode>('system');
   const lastSeqRef = useRef<number>(0);
@@ -99,7 +99,9 @@ export const PopupMenuWindow: React.FC = () => {
 
     void getSettings().then((s) => setTheme(s.theme)).catch(() => {});
     void getPendingPopupMenu().then(applyPayload).catch(() => {});
-    void notifyWindowReady('popup_menu');
+    if (!embedded) {
+      void notifyWindowReady('popup_menu');
+    }
 
     let unsubMenu: (() => void) | null = null;
     let unsubSettings: (() => void) | null = null;
@@ -147,7 +149,7 @@ export const PopupMenuWindow: React.FC = () => {
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, []);
+  }, [embedded]);
 
   if (!payload) return null;
 

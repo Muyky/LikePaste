@@ -633,6 +633,7 @@ const ZH_TO_EN_EXACT: Record<string, string> = {
   '智能规则引擎当前已关闭，启用后将自动匹配复制规则。': 'Smart Rules Engine is disabled. Enable it to run automatic rules on copy.',
   '立即启用智能规则': 'Enable Smart Rules',
   '已启用智能规则引擎': 'Smart Rules Engine enabled',
+  '正在加载编辑器...': 'Loading editor...',
   '统一浮层窗口（低内存）': 'Unified Overlay Window (Low Memory)',
   '将复制提示、图片浮窗、智能动作与托盘菜单合并到单一复用浮层，减少常驻进程（关闭可回退传统多窗）': 'Merge toast, image quick-access, smart action, and popup menu into one reusable overlay window (disable to fall back to legacy windows)',
   '功能 模块 轻量 精简 进阶 ocr 编辑 粘贴栈 草稿本 二维码 相似图 贴图 统计 规则 features modules minimal preset': 'features modules minimal preset',

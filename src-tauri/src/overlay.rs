@@ -65,18 +65,19 @@ impl OverlayCoordinator {
     }
 
     /// Releases the overlay back to `Idle` only if `expected_mode` and optional `expected_gen` match.
-    pub fn try_release(&mut self, expected_mode: OverlayMode, expected_gen: Option<u64>) -> bool {
+    /// Returns `Some(new_gen)` on success or `None` if nothing was released.
+    pub fn try_release(&mut self, expected_mode: OverlayMode, expected_gen: Option<u64>) -> Option<u64> {
         if self.mode != expected_mode {
-            return false;
+            return None;
         }
         if let Some(g) = expected_gen {
             if self.gen != g {
-                return false;
+                return None;
             }
         }
         self.mode = OverlayMode::Idle;
         self.gen = self.gen.saturating_add(1);
-        true
+        Some(self.gen)
     }
 
     pub fn force_idle(&mut self) -> u64 {
@@ -116,9 +117,10 @@ mod tests {
         let mut coord = OverlayCoordinator::new();
         let g1 = coord.try_acquire(OverlayMode::Toast).unwrap();
         let g2 = coord.try_acquire(OverlayMode::Toast).unwrap();
-        assert!(!coord.try_release(OverlayMode::Toast, Some(g1)));
+        assert!(coord.try_release(OverlayMode::Toast, Some(g1)).is_none());
         assert_eq!(coord.mode(), OverlayMode::Toast);
-        assert!(coord.try_release(OverlayMode::Toast, Some(g2)));
+        let next = coord.try_release(OverlayMode::Toast, Some(g2)).unwrap();
+        assert!(next > g2);
         assert_eq!(coord.mode(), OverlayMode::Idle);
     }
 
@@ -129,8 +131,18 @@ mod tests {
         let g2 = coord.try_acquire(OverlayMode::ImageQuickAccess).unwrap();
         assert!(g2 > g1);
         assert_eq!(coord.mode(), OverlayMode::ImageQuickAccess);
-        assert!(!coord.try_release(OverlayMode::SmartAction, None));
-        assert!(coord.try_release(OverlayMode::ImageQuickAccess, Some(g2)));
+        assert!(coord.try_release(OverlayMode::SmartAction, None).is_none());
+        assert!(coord.try_release(OverlayMode::ImageQuickAccess, Some(g2)).is_some());
         assert_eq!(coord.mode(), OverlayMode::Idle);
+    }
+
+    #[test]
+    fn drag_ghost_cannot_preempt_popup_menu_or_release_it() {
+        let mut coord = OverlayCoordinator::new();
+        let menu_gen = coord.try_acquire(OverlayMode::PopupMenu).unwrap();
+        assert!(coord.try_acquire(OverlayMode::DragGhost).is_none());
+        assert!(coord.try_release(OverlayMode::DragGhost, None).is_none());
+        assert_eq!(coord.mode(), OverlayMode::PopupMenu);
+        assert_eq!(coord.gen(), menu_gen);
     }
 }
