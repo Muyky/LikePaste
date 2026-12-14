@@ -1,6 +1,7 @@
 mod clipboard;
 mod db;
 mod image_meta;
+mod img_protocol;
 mod logger;
 mod models;
 mod ocr;
@@ -5263,148 +5264,71 @@ pub fn run() {
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .register_uri_scheme_protocol("likepaste-img", |ctx, request| {
-            static PREVIEW_CACHE: std::sync::LazyLock<
-                std::sync::Mutex<Vec<(String, &'static str, Vec<u8>)>>,
-            > = std::sync::LazyLock::new(|| std::sync::Mutex::new(Vec::new()));
+        .register_asynchronous_uri_scheme_protocol("likepaste-img", |ctx, request, responder| {
+            static PREVIEW_CACHE: std::sync::LazyLock<img_protocol::PreviewCache> =
+                std::sync::LazyLock::new(img_protocol::PreviewCache::default);
 
             let raw_path = request.uri().path().trim_start_matches('/');
             // Sanitize to basename only so it cannot escape images_dir
             let file_name = Path::new(raw_path)
                 .file_name()
                 .and_then(|s| s.to_str())
-                .unwrap_or("");
+                .unwrap_or("")
+                .to_string();
 
             // Optional `?max=2048` lightweight preview scaling for huge/long screenshots
-            let max_dim: Option<u32> = request
-                .uri()
-                .query()
-                .and_then(|q| {
-                    q.split('&').find_map(|pair| {
-                        let (k, v) = pair.split_once('=')?;
-                        if k == "max" {
-                            v.parse::<u32>().ok().map(|n| n.clamp(256, 4096))
-                        } else {
-                            None
-                        }
-                    })
-                });
+            let max_dim: Option<u32> = request.uri().query().and_then(|q| {
+                q.split('&').find_map(|pair| {
+                    let (k, v) = pair.split_once('=')?;
+                    if k == "max" {
+                        v.parse::<u32>().ok().map(|n| n.clamp(256, 4096))
+                    } else {
+                        None
+                    }
+                })
+            });
 
-            let res: Option<(&'static str, Vec<u8>)> = if !file_name.is_empty() {
-                let img_path_opt = ctx
-                    .app_handle()
+            let img_path_opt = if !file_name.is_empty() {
+                ctx.app_handle()
                     .path()
                     .app_data_dir()
                     .ok()
-                    .map(|d| d.join("images").join(file_name));
-
-                if let Some(p) = img_path_opt {
-                    let meta_ok = std::fs::metadata(&p)
-                        .map(|m| m.len() <= 32 * 1024 * 1024)
-                        .unwrap_or(false);
-                    let dims_opt = if meta_ok {
-                        image::image_dimensions(&p).ok()
-                    } else {
-                        None
-                    };
-                    let pixels_ok = dims_opt
-                        .map(|(iw, ih)| (iw as u64).saturating_mul(ih as u64) <= 64_000_000)
-                        .unwrap_or(meta_ok);
-                    if !meta_ok || !pixels_ok {
-                        return tauri::http::Response::builder()
-                            .status(413)
-                            .body(Vec::new())
-                            .unwrap();
-                    }
-
-                    if let Some(limit) = max_dim {
-                        let cache_key = format!("{}@{}", file_name, limit);
-                        if let Ok(cache) = PREVIEW_CACHE.lock() {
-                            if let Some((_, mime, bytes)) =
-                                cache.iter().find(|(k, _, _)| k == &cache_key)
-                            {
-                                return tauri::http::Response::builder()
-                                    .status(200)
-                                    .header("Content-Type", *mime)
-                                    .header("Cache-Control", "public, max-age=31536000")
-                                    .header("Access-Control-Allow-Origin", "*")
-                                    .body(bytes.clone())
-                                    .unwrap();
-                            }
-                        }
-
-                        // Only downscale when image exceeds limit (keeps small/medium screenshots untouched 1:1)
-                        if let Some((iw, ih)) = dims_opt {
-                            if iw.max(ih) > limit {
-                                if let Ok(dyn_img) = image::open(&p) {
-                                    let scaled = dyn_img.resize(
-                                        limit,
-                                        limit,
-                                        image::imageops::FilterType::Triangle,
-                                    );
-                                    let has_alpha = scaled.color().has_alpha();
-                                    let mut buf = std::io::Cursor::new(Vec::new());
-                                    let encoded = if has_alpha {
-                                        scaled
-                                            .write_to(&mut buf, image::ImageFormat::Png)
-                                            .ok()
-                                            .map(|_| ("image/png", buf.into_inner()))
-                                    } else {
-                                        scaled
-                                            .to_rgb8()
-                                            .write_to(&mut buf, image::ImageFormat::Jpeg)
-                                            .ok()
-                                            .map(|_| ("image/jpeg", buf.into_inner()))
-                                    };
-                                    if let Some((mime, bytes)) = encoded {
-                                        if let Ok(mut cache) = PREVIEW_CACHE.lock() {
-                                            const MAX_PREVIEW_CACHE_BYTES: usize = 16 * 1024 * 1024;
-                                            let mut total_bytes: usize = cache.iter().map(|(_, _, b)| b.len()).sum();
-                                            while !cache.is_empty()
-                                                && (cache.len() >= 24
-                                                    || total_bytes + bytes.len() > MAX_PREVIEW_CACHE_BYTES)
-                                            {
-                                                let evicted = cache.remove(0);
-                                                total_bytes = total_bytes.saturating_sub(evicted.2.len());
-                                            }
-                                            cache.push((cache_key, mime, bytes.clone()));
-                                        }
-                                        return tauri::http::Response::builder()
-                                            .status(200)
-                                            .header("Content-Type", mime)
-                                            .header("Cache-Control", "public, max-age=31536000")
-                                            .header("Access-Control-Allow-Origin", "*")
-                                            .body(bytes)
-                                            .unwrap();
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    std::fs::read(&p)
-                        .ok()
-                        .map(|bytes| (guess_image_mime(&p), bytes))
-                } else {
-                    None
-                }
+                    .map(|d| d.join("images").join(&file_name))
             } else {
                 None
             };
 
-            match res {
-                Some((mime, bytes)) => tauri::http::Response::builder()
-                    .status(200)
-                    .header("Content-Type", mime)
-                    .header("Cache-Control", "public, max-age=31536000")
-                    .header("Access-Control-Allow-Origin", "*")
-                    .body(bytes)
-                    .unwrap(),
-                None => tauri::http::Response::builder()
-                    .status(404)
-                    .body(Vec::new())
-                    .unwrap(),
-            }
+            tauri::async_runtime::spawn_blocking(move || {
+                let outcome = match img_path_opt {
+                    Some(p) => img_protocol::load_protocol_image(
+                        &PREVIEW_CACHE,
+                        &p,
+                        &file_name,
+                        max_dim,
+                        guess_image_mime,
+                    ),
+                    None => img_protocol::ImgResponse::NotFound,
+                };
+
+                let resp = match outcome {
+                    img_protocol::ImgResponse::Ok(cached) => tauri::http::Response::builder()
+                        .status(200)
+                        .header("Content-Type", cached.mime)
+                        .header("Cache-Control", "private, max-age=3600")
+                        .header("Access-Control-Allow-Origin", "*")
+                        .body((*cached.bytes).clone())
+                        .unwrap(),
+                    img_protocol::ImgResponse::PayloadTooLarge => tauri::http::Response::builder()
+                        .status(413)
+                        .body(Vec::new())
+                        .unwrap(),
+                    img_protocol::ImgResponse::NotFound => tauri::http::Response::builder()
+                        .status(404)
+                        .body(Vec::new())
+                        .unwrap(),
+                };
+                responder.respond(resp);
+            });
         })
         .setup(|app| {
             let app_data = match app.path().app_data_dir() {

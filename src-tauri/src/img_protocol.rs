@@ -1,0 +1,248 @@
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::UNIX_EPOCH;
+
+#[derive(Clone)]
+pub struct CachedImage {
+    pub mime: &'static str,
+    pub bytes: Arc<Vec<u8>>,
+}
+
+pub enum ImgResponse {
+    Ok(CachedImage),
+    PayloadTooLarge,
+    NotFound,
+}
+
+type InFlightSlot = Arc<(Mutex<Option<Option<CachedImage>>>, Condvar)>;
+
+pub struct PreviewCache {
+    max_entries: usize,
+    max_bytes: usize,
+    cache: Mutex<Vec<(String, CachedImage)>>,
+    in_flight: Mutex<HashMap<String, InFlightSlot>>,
+}
+
+impl Default for PreviewCache {
+    fn default() -> Self {
+        Self::new(24, 16 * 1024 * 1024)
+    }
+}
+
+struct InFlightGuard<'a> {
+    key: String,
+    slot: InFlightSlot,
+    in_flight: &'a Mutex<HashMap<String, InFlightSlot>>,
+    finished: bool,
+}
+
+impl<'a> Drop for InFlightGuard<'a> {
+    fn drop(&mut self) {
+        if let Ok(mut map) = self.in_flight.lock() {
+            map.remove(&self.key);
+        }
+        if !self.finished {
+            if let Ok(mut val) = self.slot.0.lock() {
+                if val.is_none() {
+                    *val = Some(None);
+                }
+            }
+            self.slot.1.notify_all();
+        }
+    }
+}
+
+impl PreviewCache {
+    pub fn new(max_entries: usize, max_bytes: usize) -> Self {
+        Self {
+            max_entries,
+            max_bytes,
+            cache: Mutex::new(Vec::new()),
+            in_flight: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn get(&self, key: &str) -> Option<CachedImage> {
+        let cache = self.cache.lock().ok()?;
+        cache
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.clone())
+    }
+
+    pub fn insert(&self, key: String, val: CachedImage) {
+        if let Ok(mut cache) = self.cache.lock() {
+            let mut total_bytes: usize = cache.iter().map(|(_, v)| v.bytes.len()).sum();
+            while !cache.is_empty()
+                && (cache.len() >= self.max_entries
+                    || total_bytes + val.bytes.len() > self.max_bytes)
+            {
+                let evicted = cache.remove(0);
+                total_bytes = total_bytes.saturating_sub(evicted.1.bytes.len());
+            }
+            cache.push((key, val));
+        }
+    }
+
+    pub fn get_or_decode<F>(&self, key: &str, decode: F) -> Option<CachedImage>
+    where
+        F: FnOnce() -> Option<(&'static str, Vec<u8>)>,
+    {
+        if let Some(hit) = self.get(key) {
+            return Some(hit);
+        }
+
+        let slot = {
+            let mut map = self.in_flight.lock().ok()?;
+            if let Some(existing) = map.get(key).cloned() {
+                drop(map);
+                let mut guard = existing.0.lock().ok()?;
+                while guard.is_none() {
+                    guard = existing.1.wait(guard).ok()?;
+                }
+                return guard.clone().flatten();
+            }
+            let slot: InFlightSlot = Arc::new((Mutex::new(None), Condvar::new()));
+            map.insert(key.to_string(), slot.clone());
+            slot
+        };
+
+        let mut guard = InFlightGuard {
+            key: key.to_string(),
+            slot: slot.clone(),
+            in_flight: &self.in_flight,
+            finished: false,
+        };
+
+        let decoded = decode().map(|(mime, bytes)| CachedImage {
+            mime,
+            bytes: Arc::new(bytes),
+        });
+
+        if let Some(ref cached) = decoded {
+            self.insert(key.to_string(), cached.clone());
+        }
+
+        if let Ok(mut val) = slot.0.lock() {
+            *val = Some(decoded.clone());
+        }
+        slot.1.notify_all();
+        guard.finished = true;
+        drop(guard);
+
+        decoded
+    }
+}
+
+pub fn load_protocol_image(
+    cache: &PreviewCache,
+    path: &Path,
+    file_name: &str,
+    max_dim: Option<u32>,
+    guess_mime: fn(&Path) -> &'static str,
+) -> ImgResponse {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return ImgResponse::NotFound;
+    };
+    if meta.len() > 32 * 1024 * 1024 {
+        return ImgResponse::PayloadTooLarge;
+    }
+
+    let mtime_ms: u128 = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+
+    let dims_opt = image::image_dimensions(path).ok();
+    if dims_opt
+        .map(|(iw, ih)| (iw as u64).saturating_mul(ih as u64) > 64_000_000)
+        .unwrap_or(false)
+    {
+        return ImgResponse::PayloadTooLarge;
+    }
+
+    if let Some(limit) = max_dim {
+        if dims_opt.map(|(iw, ih)| iw.max(ih) > limit).unwrap_or(false) {
+            let cache_key = format!("{file_name}@{mtime_ms}@{limit}");
+            if let Some(cached) = cache.get_or_decode(&cache_key, || {
+                let dyn_img = image::open(path).ok()?;
+                let scaled = dyn_img.resize(limit, limit, image::imageops::FilterType::Triangle);
+                let has_alpha = scaled.color().has_alpha();
+                let mut buf = std::io::Cursor::new(Vec::new());
+                if has_alpha {
+                    scaled
+                        .write_to(&mut buf, image::ImageFormat::Png)
+                        .ok()
+                        .map(|_| ("image/png", buf.into_inner()))
+                } else {
+                    scaled
+                        .to_rgb8()
+                        .write_to(&mut buf, image::ImageFormat::Jpeg)
+                        .ok()
+                        .map(|_| ("image/jpeg", buf.into_inner()))
+                }
+            }) {
+                return ImgResponse::Ok(cached);
+            }
+        }
+    }
+
+    match std::fs::read(path) {
+        Ok(bytes) => ImgResponse::Ok(CachedImage {
+            mime: guess_mime(path),
+            bytes: Arc::new(bytes),
+        }),
+        Err(_) => ImgResponse::NotFound,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    #[test]
+    fn single_flight_deduplicates_concurrent_decodes() {
+        let cache = Arc::new(PreviewCache::default());
+        let decode_calls = Arc::new(AtomicUsize::new(0));
+        let mut handles = Vec::new();
+
+        for _ in 0..4 {
+            let cache_c = cache.clone();
+            let calls_c = decode_calls.clone();
+            handles.push(std::thread::spawn(move || {
+                cache_c
+                    .get_or_decode("same-key", || {
+                        calls_c.fetch_add(1, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(40));
+                        Some(("image/png", vec![1, 2, 3, 4]))
+                    })
+                    .unwrap()
+            }));
+        }
+
+        let results: Vec<CachedImage> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        assert_eq!(decode_calls.load(Ordering::SeqCst), 1);
+        for res in results {
+            assert_eq!(res.mime, "image/png");
+            assert_eq!(*res.bytes, vec![1, 2, 3, 4]);
+        }
+    }
+
+    #[test]
+    fn preview_cache_invalidates_on_mtime_change() {
+        let cache = PreviewCache::default();
+        let first = cache
+            .get_or_decode("a.png@1000@480", || Some(("image/png", vec![10, 20])))
+            .unwrap();
+        let second = cache
+            .get_or_decode("a.png@2000@480", || Some(("image/png", vec![30, 40])))
+            .unwrap();
+        assert_eq!(*first.bytes, vec![10, 20]);
+        assert_eq!(*second.bytes, vec![30, 40]);
+    }
+}
