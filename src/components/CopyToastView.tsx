@@ -22,20 +22,30 @@ function summarizeItem(item: ClipboardItem): string {
   }
 }
 
-interface DragGhostState {
+export interface DragGhostState {
   active: boolean;
   title: string;
   contentType: string;
   insideMain: boolean;
 }
 
-export const CopyToastView: React.FC = () => {
-  const [item, setItem] = useState<ClipboardItem | null>(null);
-  const [seq, setSeq] = useState(0);
+export interface CopyToastViewProps {
+  initialItem?: ClipboardItem | null;
+  initialSystemNotice?: string | null;
+  initialDragGhost?: DragGhostState | null;
+}
+
+export const CopyToastView: React.FC<CopyToastViewProps> = ({
+  initialItem = null,
+  initialSystemNotice = null,
+  initialDragGhost = null,
+}) => {
+  const [item, setItem] = useState<ClipboardItem | null>(initialItem);
+  const [seq, setSeq] = useState(initialItem ? 1 : 0);
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const [soundEnabled, setSoundEnabled] = useState(false);
-  const [dragGhost, setDragGhost] = useState<DragGhostState | null>(null);
-  const [systemNotice, setSystemNotice] = useState<string | null>(null);
+  const [dragGhost, setDragGhost] = useState<DragGhostState | null>(initialDragGhost);
+  const [systemNotice, setSystemNotice] = useState<string | null>(initialSystemNotice);
 
   useEffect(() => {
     const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;

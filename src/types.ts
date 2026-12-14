@@ -293,6 +293,7 @@ export interface AppSettings {
   similarImageSearchEnabled?: boolean;
   smartRulesEnabled?: boolean;
   pinCardsEnabled?: boolean;
+  unifiedOverlayEnabled?: boolean;
   statsEnabled?: boolean;
   wysiwygMarkdownEnabled?: boolean;
   sensitiveProtectEnabled: boolean;

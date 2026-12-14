@@ -111,6 +111,10 @@ pub mod platform {
     /// Makes a floating toast window 100% click-through and non-activating so it never steals focus.
     pub fn make_window_click_through_no_activate(hwnd_raw: isize) {
         unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{
+                SetWindowPos, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+                SWP_NOZORDER,
+            };
             let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
             let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
             let next = ex
@@ -118,17 +122,64 @@ pub mod platform {
                 | (WS_EX_TRANSPARENT.0 as i32)
                 | (WS_EX_TOOLWINDOW.0 as i32);
             SetWindowLongW(hwnd, GWL_EXSTYLE, next);
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
         }
     }
 
     /// Makes a floating Smart Action window non-activating (never steals focus) while remaining clickable.
     pub fn make_window_no_activate_clickable(hwnd_raw: isize) {
         unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{
+                SetWindowPos, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+                SWP_NOZORDER,
+            };
             let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
             let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
             let next = (ex | (WS_EX_NOACTIVATE.0 as i32) | (WS_EX_TOOLWINDOW.0 as i32))
                 & !(WS_EX_TRANSPARENT.0 as i32);
             SetWindowLongW(hwnd, GWL_EXSTYLE, next);
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+    }
+
+    /// Makes a reused overlay window focusable for keyboard navigation and outside-click blur dismissal.
+    pub fn make_window_focusable_popup(hwnd_raw: isize) {
+        unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{
+                SetWindowPos, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+                SWP_NOZORDER,
+            };
+            let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
+            let next = (ex | (WS_EX_TOOLWINDOW.0 as i32))
+                & !(WS_EX_NOACTIVATE.0 as i32)
+                & !(WS_EX_TRANSPARENT.0 as i32);
+            SetWindowLongW(hwnd, GWL_EXSTYLE, next);
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
         }
     }
 
@@ -1692,6 +1743,7 @@ pub mod platform {
     pub fn list_running_apps(_icons_dir: &Path) -> Vec<RunningAppInfo> { Vec::new() }
     pub fn make_window_click_through_no_activate(_hwnd_raw: isize) {}
     pub fn make_window_no_activate_clickable(_hwnd_raw: isize) {}
+    pub fn make_window_focusable_popup(_hwnd_raw: isize) {}
     pub fn show_window_no_activate(_hwnd_raw: isize) {}
     pub fn hide_window_direct(_hwnd_raw: isize) {}
     pub fn get_cursor_position() -> Option<(i32, i32)> { None }

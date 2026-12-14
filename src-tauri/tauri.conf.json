@@ -26,9 +26,9 @@
         "dragDropEnabled": false
       },
       {
-        "label": "toast",
-        "title": "LikePaste Toast",
-        "url": "index.html?view=toast",
+        "label": "overlay",
+        "title": "LikePaste Overlay",
+        "url": "index.html?view=overlay",
         "width": 240,
         "height": 38,
         "resizable": false,

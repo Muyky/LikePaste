@@ -61,6 +61,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   similarImageSearchEnabled: false,
   smartRulesEnabled: false,
   pinCardsEnabled: true,
+  unifiedOverlayEnabled: true,
   statsEnabled: false,
   wysiwygMarkdownEnabled: false,
   sensitiveProtectEnabled: true,

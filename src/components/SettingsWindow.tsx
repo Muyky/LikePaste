@@ -628,6 +628,12 @@ export const SettingsWindow: React.FC = () => {
                   title: '智能动作浮窗',
                   desc: '复制链接/路径/公式时弹出快捷动作浮窗',
                 },
+                {
+                  key: 'unifiedOverlayEnabled',
+                  checked: draft.unifiedOverlayEnabled !== false,
+                  title: '统一浮层窗口（低内存）',
+                  desc: '将复制提示、图片浮窗、智能动作与托盘菜单合并到单一复用浮层，减少常驻进程（关闭可回退传统多窗）',
+                },
               ],
             },
             {

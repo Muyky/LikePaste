@@ -224,6 +224,8 @@ pub struct AppSettings {
     pub smart_rules_enabled: bool,
     #[serde(default = "default_true")]
     pub pin_cards_enabled: bool,
+    #[serde(default = "default_true")]
+    pub unified_overlay_enabled: bool,
     #[serde(default)]
     pub stats_enabled: bool,
     #[serde(default)]
@@ -300,6 +302,7 @@ impl Default for AppSettings {
             similar_image_search_enabled: false,
             smart_rules_enabled: false,
             pin_cards_enabled: true,
+            unified_overlay_enabled: true,
             stats_enabled: false,
             wysiwyg_markdown_enabled: false,
             sensitive_protect_enabled: true,
