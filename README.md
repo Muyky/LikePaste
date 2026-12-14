@@ -73,6 +73,17 @@ Built with **Rust + Tauri v2 + React 19**, LikePaste keeps your clipboard histor
 | `Ctrl + Z` | Undo last delete |
 | `Ctrl + /` | Open the one-page shortcut cheatsheet |
 
+### Troubleshooting / FAQ
+
+- **Windows SmartScreen warning ("Windows protected your PC")**: Click **More info** → **Run anyway**. Open-source community builds are currently unsigned; you can also build from source below.
+- **App won't open after a crash or update (without losing your data)**:
+  1. Check the system tray (`^`) or press `Alt+V` (in v2.2.3+, relaunching wakes the existing panel).
+  2. If a previous process is stuck, end `likepaste.exe` in Task Manager and delete only the WebView2 cache at `%LOCALAPPDATA%\com.likepaste.app\EBWebView` (zero history loss).
+  3. To reset only UI/window settings while keeping all history and images, rename `%APPDATA%\com.likepaste.app\settings.json` to `settings.json.bak` and relaunch.
+- **Auto-paste doesn't work in Administrator windows**: Windows UIPI blocks non-elevated apps from sending keystrokes to Administrator windows. LikePaste still copies the item to your clipboard—just press `Ctrl+V` manually (or run LikePaste as Administrator).
+- **`Alt+V` shortcut doesn't respond**: Another app or IME may already claim `Alt+V`. Right-click the tray icon → **Open Settings → Shortcuts** to bind a different key.
+- **Portable vs. Installer data & logs**: Both share `%APPDATA%\com.likepaste.app` (`likepaste.db`, `images/`, `settings.json`) and rely on Windows' built-in WebView2, so upgrading keeps your history. If something goes wrong, check `%APPDATA%\com.likepaste.app\logs\likepaste.log`.
+
 ### Build from Source (Windows PowerShell 5.1)
 
 Requires Node.js 20+, pnpm, Rust, and WebView2 (pre-installed on Windows 10/11).
@@ -134,6 +145,17 @@ pnpm.cmd tauri build
 | `Ctrl + L` | 切换 6 种界面布局 |
 | `Ctrl + Z` | 撤回刚才删除的卡片 |
 | `Ctrl + /` | 打开一页式快捷键速查卡 |
+
+### 常见问题与处理策略
+
+- **Windows 弹出 SmartScreen 警告（“Windows 已保护你的电脑”）**：点击 **更多信息** → **仍要运行**。开源社区版暂未购买商业代码签名证书；如有顾虑也可按下方步骤自行从源码编译。
+- **更新或异常退出后打不开软件（如何无损恢复、不丢数据）**：
+  1. 先按 `Alt+V` 或点开右下角系统托盘 `^` 查看是否已在后台运行（v2.2.3 起再次双击 `.exe` 会自动唤起主面板）。
+  2. 若旧进程残留卡住，打开任务管理器结束所有 `likepaste.exe` / `LikePaste_portable.exe` 后，只删除 WebView2 渲染缓存 `%LOCALAPPDATA%\com.likepaste.app\EBWebView` 再重启（**不会丢失任何剪贴板记录或图片**）。
+  3. 若需仅重置界面/窗口配置而保留历史数据，将 `%APPDATA%\com.likepaste.app\settings.json` 改名为 `settings.json.bak` 后重启即可。
+- **无法自动粘贴到管理员权限窗口**：受 Windows UIPI 安全隔离限制，普通权限软件无法向管理员窗口模拟 `Ctrl+V`。LikePaste 会自动退回为“仅复制到剪贴板”，此时手动按 `Ctrl+V` 即可（或以管理员身份运行 LikePaste）。
+- **按 `Alt+V` 没反应**：可能与其他软件或输入法热键冲突，右键右下角托盘图标 → **打开设置 → 快捷键** 更换为其他组合键。
+- **数据目录与异常日志**：安装版与便携版共用 `%APPDATA%\com.likepaste.app`（含 `likepaste.db`、`images/` 与 `settings.json`），覆盖升级会保留全部历史；排查问题可查看 `%APPDATA%\com.likepaste.app\logs\likepaste.log`。
 
 ### 从源码构建（Windows PowerShell 5.1）
 
