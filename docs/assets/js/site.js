@@ -1,8 +1,8 @@
 (function () {
   var dict = {
     zh: {
-      'rr-tag': 'v2.2.3 正式发布',
-      'rr-text': '空格预览右键菜单、无损图片撤回、Markdown 实时同步、点击外部自动收起与 LikePaste_portable.exe',
+      'rr-tag': 'v2.3.0 正式发布',
+      'rr-text': '空闲内存降约 72%、48MP 有界图像管线、多图旁侧网格贴图、统一 ImageStage 缩放与覆盖前自动快照',
       'rr-cta': '查看更新日志 →',
       'nav-layouts': '卡片界面',
       'nav-spatial': '空间转换',
@@ -11,7 +11,7 @@
       'nav-sc': '快捷键',
       'nav-dl': '下载',
       'nav-star': 'GitHub',
-      'nav-dl-btn': '下载 v2.2.3',
+      'nav-dl-btn': '下载 v2.3.0',
       'badge-1': '卡片界面 × 多空间形态',
       'badge-2': 'Windows 10 / 11',
       'badge-3': '极致轻量 · 100% 本地离线',
@@ -20,7 +20,7 @@
       'h1c': '。',
       'lead': '平时以高辨识卡片流静默收纳；需要对照时一键钉到桌面、折叠为悬浮胶囊，或贴边收起为悬停即看的微条——在面板卡片与桌面空间形态之间无缝流转。',
       'hook': '<b>卡片流 · 桌面便签 · 悬浮胶囊 · 贴边微条</b> · 全部实时联动持久化。',
-      'cta-dl': '下载 v2.2.3 安装包',
+      'cta-dl': '下载 v2.3.0 安装包',
       'cta-gh': '浏览 GitHub 仓库',
       'works': 'Rust + Tauri v2 极致轻量（~9 MB）· 100% 本地 SQLite 离线存储，零上传零遥测，覆盖升级不丢配置',
 
@@ -73,10 +73,10 @@
       'st-c2-t': '色值',
       'st-c2-d': '宝石蓝主色',
       'st-c3-t': '链接',
-      'st-c3-d': 'v2.2.3 发布页',
+      'st-c3-d': 'v2.3.0 发布页',
       'st-c4-t': '笔记',
       'st-c4-h': '待办清单',
-      'st-c4-d': '[x] 完善 v2.2.3 文档',
+      'st-c4-d': '[x] 完善 v2.3.0 文档',
 
       'k-2': '核心亮点 02 · 多空间形态与 1 ⇄ 2 转换',
       'h2-2': '一卡四态：面板卡片 ⇄ 桌面便签 ⇄ 胶囊 ⇄ 贴边微条',
@@ -106,7 +106,7 @@
       'pin-topmost': '置顶',
       'pin-i1': '[x] 单元测试通过 (15/15)',
       'pin-i2': '[x] 安装包构建完成',
-      'pin-i3': '[ ] 发布 LikePaste v2.2.3',
+      'pin-i3': '[ ] 发布 LikePaste v2.3.0',
 
       'k-pin': '核心亮点 03 · 截图贴图',
       'h2-pin': '截图即现快捷浮窗，随手钉在工作区旁',
@@ -188,7 +188,7 @@
       'sc-r14': '贴边收起为悬停微条',
       'sc-r15': '100% / 800% 缩放看图',
 
-      'k-dl': '获取 LikePaste v2.2.3',
+      'k-dl': '获取 LikePaste v2.3.0',
       'h2-dl': '一分钟上手，开箱即用',
       'p-dl': '基于 Rust 原生内核，低内存占用、秒开响应；首次启动附 3 步极简引导，支持安装包与绿色单文件。',
       'dl1-tag': '推荐 · 安装版',
@@ -199,11 +199,12 @@
       'dl2-t': '单文件绿色版 (.exe)',
       'dl2-p': '免安装便携版，依赖系统内置 WebView2，与安装版共用 %APPDATA%\\com.likepaste.app 数据目录。',
       'dl2-btn': '前往 Releases 下载',
-      'rel-h': 'v2.2.3 核心更新内容',
-      'rel-1': '新增空格预览分格式右键菜单，修复 Markdown 所见即所得与普通/源码同步及二维码防吞边布局。',
-      'rel-2': '改用 trash/ 回收目录实现大图无损撤回，新增覆盖恢复二次确认 + settings.json 同步，并修复敏感词误杀。',
-      'rel-3': '加固未钉住时点击外部自动收起、DWM 防闪代际兜底，并支持二次启动自动唤起主面板。',
-      'rel-4': '支持自定义多图浮窗卡片上限（1–8）、优化窄布局多选工具栏，便携版统一命名为 LikePaste_portable.exe。',
+      'rel-h': 'v2.3.0 核心更新内容',
+      'rel-1': '8 个辅助窗口改按需创建并接入 WebView2 TrySuspend/LOW 低内存模式与 KaTeX/TipTap 懒加载（空闲内存降约 72%）。',
+      'rel-2': '统一 48MP / 2 并发有界图像解码管线与 ImageStage 缩放预览；多图浮窗批量到达、关闭即销毁不占区、旁侧网格不重叠贴图。',
+      'rel-3': '事件语义化局部增量刷新，Ctrl+Z 同步撤回桌面贴图，覆盖恢复前自动生成数据库快照并支持启动损坏自动恢复。',
+      'rel-4': '全形态防裁切 2 列布局切换菜单，全部 6 种形态统一支持 Ctrl+滚轮 调宽与统一上锁。',
+      'rel-next': '下阶段计划（v2.3.1+）：继续围绕优化体验、轻量化、简洁高效打磨，推进动态 Windows 效率模式（EcoQoS）、流式 ZIP 备份恢复与代理分辨率图片编辑。',
       'k-faq': '常见疑问',
       'h2-faq': '开始前你可能想了解',
       'q1': '桌面便签、胶囊和边条在重启后还会保留吗？',
@@ -228,8 +229,8 @@
       'foot-lic': 'MIT 开源协议'
     },
     en: {
-      'rr-tag': 'v2.2.3 OUT NOW',
-      'rr-text': 'QuickLook context menu, lossless image undo, Markdown sync, outside-click auto-hide & LikePaste_portable.exe',
+      'rr-tag': 'v2.3.0 OUT NOW',
+      'rr-text': '~72% lower idle RAM, bounded 48MP image pipeline, side-grid multi-image pin, unified ImageStage & auto pre-replace DB snapshots',
       'rr-cta': 'See changelog →',
       'nav-layouts': 'Card UI',
       'nav-spatial': 'Spatial Forms',
@@ -238,7 +239,7 @@
       'nav-sc': 'Shortcuts',
       'nav-dl': 'Download',
       'nav-star': 'GitHub',
-      'nav-dl-btn': 'Get v2.2.3',
+      'nav-dl-btn': 'Get v2.3.0',
       'badge-1': 'Card UI × Spatial Forms',
       'badge-2': 'Windows 10 / 11',
       'badge-3': 'Ultra-Light · 100% Local',
@@ -247,7 +248,7 @@
       'h1c': '.',
       'lead': 'Browse history in a high-contrast card stream, then pin any card straight onto your desktop as a sticky note, collapse it into a floating capsule, or tuck it into an auto-peeking edge strip.',
       'hook': '<b>Card Shelf · Desktop Note · Floating Capsule · Edge Strip</b> · Fluidly convertible.',
-      'cta-dl': 'Download v2.2.3',
+      'cta-dl': 'Download v2.3.0',
       'cta-gh': 'View on GitHub',
       'works': 'Ultra-light Rust + Tauri v2 (~9 MB) · 100% local SQLite, zero telemetry & lossless upgrades',
 
@@ -300,10 +301,10 @@
       'st-c2-t': 'Color',
       'st-c2-d': 'Sapphire Primary',
       'st-c3-t': 'Link',
-      'st-c3-d': 'v2.2.3 Releases',
+      'st-c3-d': 'v2.3.0 Releases',
       'st-c4-t': 'Markdown',
       'st-c4-h': 'Checklist',
-      'st-c4-d': '[x] Ship v2.2.3 Docs',
+      'st-c4-d': '[x] Ship v2.3.0 Docs',
 
       'k-2': 'Core Highlight 02 · Spatial Forms & 1 ⇄ 2 Conversion',
       'h2-2': 'One Card, Four States: Shelf ⇄ Sticky Note ⇄ Capsule ⇄ Edge Strip',
@@ -333,7 +334,7 @@
       'pin-topmost': 'Topmost',
       'pin-i1': '[x] cargo test --lib (15/15)',
       'pin-i2': '[x] pnpm.cmd tauri build',
-      'pin-i3': '[ ] Publish LikePaste v2.2.3',
+      'pin-i3': '[ ] Publish LikePaste v2.3.0',
 
       'k-pin': 'Core Highlight 03 · Screenshot Pin',
       'h2-pin': 'Snap, Preview, and Pin Right Beside Your Work',
@@ -415,7 +416,7 @@
       'sc-r14': 'Dock Auto-Peek Edge Strip',
       'sc-r15': '100% / 800% Zoom',
 
-      'k-dl': 'Get LikePaste v2.2.3',
+      'k-dl': 'Get LikePaste v2.3.0',
       'h2-dl': 'Ready in under a minute',
       'p-dl': 'Native Rust core with tiny RAM footprint and instant launch. Includes a 3-step guide as NSIS setup or portable .exe.',
       'dl1-tag': 'Recommended · Installer',
@@ -426,11 +427,12 @@
       'dl2-t': 'Portable Executable',
       'dl2-p': 'Portable binary with zero install—uses Windows built-in WebView2 and shares %APPDATA%\\com.likepaste.app.',
       'dl2-btn': 'Open GitHub Releases',
-      'rel-h': 'What’s New in v2.2.3',
-      'rel-1': 'QuickLook format-aware right-click menu, Markdown WYSIWYG ↔ plain-text sync, and edge-safe QR/modal layout.',
-      'rel-2': 'Lossless trash/ image undo (even for 30 MB / 4K screenshots), backup overwrite confirmation + settings.json sync, and stricter sensitive-token boundary checks.',
-      'rel-3': 'Smarter unpinned outside-click auto-hide, generation-guarded DWM anti-flash cloaking, and second-instance auto-wake.',
-      'rel-4': 'Customizable multi-image quick-access limit (1–8), narrow-layout multi-select bar, and unified LikePaste_portable.exe.',
+      'rel-h': 'What’s New in v2.3.0',
+      'rel-1': 'On-demand auxiliary windows, WebView2 TrySuspend/LOW memory mode, and lazy-loaded KaTeX/TipTap chunks (~72% lower idle footprint).',
+      'rel-2': 'Bounded 48MP / 2-slot async image pipeline, unified ImageStage zoom/pan, and batch multi-image quick-access with zero ghost overlay area & non-overlapping side-grid pinning.',
+      'rel-3': 'Semantic real-time list updates, Ctrl+Z pin restoration, automatic pre-replace DB snapshots, and startup corruption recovery.',
+      'rel-4': 'Viewport-clamped 2-column layout switcher menu and unified Ctrl+Wheel card width adjustment & lock across all 6 layouts.',
+      'rel-next': 'Next Phase (v2.3.1+): Continuing to optimize everyday experience, lightweight footprint, simplicity, and high efficiency—including dynamic Windows Efficiency Mode (EcoQoS), streaming ZIP backup, and proxy-resolution Image Studio.',
       'k-faq': 'FAQ',
       'h2-faq': 'Good to know before you start',
       'q1': 'Do desktop sticky notes, capsules, and strips persist across restarts?',
@@ -499,14 +501,14 @@
     },
     {
       id: 2, app: 'Snipping', tagZh: '1920×1080', tagEn: '1920×1080', kind: 'ocr',
-      title: 'Release_Notes_v2.2.3.png',
+      title: 'Release_Notes_v2.3.0.png',
       subZh: '离线 OCR 已建索引', subEn: 'Offline OCR Indexed',
-      ocrZh: 'OCR: LikePaste v2.2.3 发布', ocrEn: 'OCR: LikePaste v2.2.3 Release'
+      ocrZh: 'OCR: LikePaste v2.3.0 发布', ocrEn: 'OCR: LikePaste v2.3.0 Release'
     },
     {
       id: 3, app: 'TipTap', tagZh: 'Markdown', tagEn: 'Markdown', kind: 'md',
       title: 'Weekly Sync & LaTeX',
-      subZh: 'E = mc^2 · [x] 发布 v2.2.3', subEn: 'E = mc^2 · [x] Ship v2.2.3',
+      subZh: 'E = mc^2 · [x] 发布 v2.3.0', subEn: 'E = mc^2 · [x] Ship v2.3.0',
       ocrZh: '', ocrEn: ''
     }
   ];
@@ -1130,12 +1132,12 @@
       resEn: '✓ https://github.com/Muyky/LikePaste'
     },
     json: {
-      raw: '{"app":"LikePaste","version":"2.2.3","offline":true}',
+      raw: '{"app":"LikePaste","version":"2.3.0","offline":true}',
       badgeZh: '开发调试 · JSON', badgeEn: 'Dev · Minified JSON',
       titleZh: '检测到单行压缩 JSON', titleEn: 'Minified JSON Detected',
       actZh: '格式化美化', actEn: 'Format JSON',
-      resZh: '{\n  "app": "LikePaste",\n  "version": "2.2.3",\n  "offline": true\n}',
-      resEn: '{\n  "app": "LikePaste",\n  "version": "2.2.3",\n  "offline": true\n}'
+      resZh: '{\n  "app": "LikePaste",\n  "version": "2.3.0",\n  "offline": true\n}',
+      resEn: '{\n  "app": "LikePaste",\n  "version": "2.3.0",\n  "offline": true\n}'
     }
   };
   var activeSmartKey = 'doi';
@@ -1331,7 +1333,7 @@
   var stackItems = [
     { keyEn: 'Name', keyZh: '姓名', val: 'Muyky' },
     { keyEn: 'Email', keyZh: '邮箱', val: 'dev@likepaste.app' },
-    { keyEn: 'Version', keyZh: '版本', val: 'v2.2.3' }
+    { keyEn: 'Version', keyZh: '版本', val: 'v2.3.0' }
   ];
   var stackCursor = 0;
 
@@ -1515,7 +1517,7 @@
   // Lab 4: Privacy Secret Masking & Ctrl+Z Undo
   var privInitial = [
     { id: 1, titleEn: 'OpenAI API Key', titleZh: 'OpenAI 密钥', secret: true, val: 'sk-proj-9a8b7c6d5e4f3a2b1c0d', ttl: 'TTL 30s' },
-    { id: 2, titleEn: 'Release Tag Command', titleZh: '发布标签命令', secret: false, val: 'git tag -a v2.2.3 -m "release"' },
+    { id: 2, titleEn: 'Release Tag Command', titleZh: '发布标签命令', secret: false, val: 'git tag -a v2.3.0 -m "release"' },
     { id: 3, titleEn: 'Docs Preview URL', titleZh: '文档预览链接', secret: false, val: 'https://muyky.github.io/LikePaste/' }
   ];
   var privItems = privInitial.slice();

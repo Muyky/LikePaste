@@ -19,6 +19,14 @@ All notable changes to **LikePaste** will be documented in this file.
   - Replaced startup `Database::open` `.expect()` with a native recovery prompt (`.db.corrupt.<timestamp>` backup + clean DB recreation).
   - `undo_last_delete` now restores desktop `pinned_cards` inside the SQLite transaction, remaps multi-image `extra_item_ids` across restored and live cards, and rolls back atomically on card insert failure.
   - Unified `ClipboardCard` across `'card' | 'drawer' | 'row'` variants, aligned single-source default settings across Rust and frontend, and added edit-sequence save protection in `SettingsWindow`.
+  - Added automatic SQLite pre-replace snapshot (`auto_backups/pre_replace_*.db`) before Replace-mode backup restore, plus explicit data-scope warning.
+- **Multi-Image Overlay, Bounded Decode Pipeline & Layout Polish**:
+  - Batched multi-image quick-access delivery (`image-quick-access-show-batch`), immediate Win32 hide + window destroy on dismiss (eliminating ghost overlay regions), outer-rect non-overlapping side-grid pin placement, same-item dedup with form sync, and 800ms repeat-copy debounce.
+  - Shared `DecodePermit(2)` + 48MP pixel guard across protocol/metadata/OCR, sequential background image/OCR worker, `4096px` zoom cap, sequential thumb→full QuickLook loading, header-only `save_raw_png`, and async `spawn_blocking` `save_edited_image`.
+  - Fixed `LayoutSwitcherMenu` clipping with viewport-clamped 2-column grid positioning and unified `Ctrl+Wheel` width adjustment & lock across all 6 layout modes.
+
+### Next Phase (`v2.3.1+`)
+- Continued focus on **experience polish, lightweight footprint, simplicity, and high efficiency**: dynamic Windows Efficiency Mode (EcoQoS) for idle/background OCR, streaming ZIP backup & path-based restore, proxy-resolution Image Studio, and ongoing UX refinement.
 
 ## [2.2.3] - 2026-12-14
 
