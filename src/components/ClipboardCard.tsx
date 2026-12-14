@@ -18,21 +18,31 @@ import {
 } from 'lucide-react';
 import { resolveImageSrc, startNativeFileDrag } from '../lib/api';
 import {
+  buildCardSummaryText,
+  computeRemainSeconds,
+  findOcrSearchSnippet,
+} from '../lib/cardModel';
+import { isEnglishLanguage } from '../lib/i18nDomBridge';
+import {
   formatRelativeTime,
   getContrastText,
   getItemDisplayTitle,
   parseFiles,
   TYPE_META,
 } from '../lib/itemUtils';
+import type { AppLanguage, CardColorMode, ClipboardItem, Pinboard } from '../types';
+
 const LazyMarkdownView = React.lazy(() =>
   import('./MarkdownView').then((m) => ({ default: m.MarkdownView }))
 );
-import type { AppLanguage, CardColorMode, ClipboardItem, Pinboard } from '../types';
 
-interface ClipboardCardProps {
+export type ClipboardCardVariant = 'card' | 'drawer' | 'row';
+
+export interface ClipboardCardProps {
   item: ClipboardItem;
   index: number;
-  cardWidth: number;
+  variant?: ClipboardCardVariant;
+  cardWidth?: number;
   colorMode: CardColorMode;
   language?: AppLanguage;
   renderMarkdown?: boolean;
@@ -61,10 +71,175 @@ interface ClipboardCardProps {
   onContextMenuCard: (e: React.MouseEvent<HTMLDivElement>) => void;
 }
 
+const CardDropIndicator: React.FC<{
+  canReorder: boolean;
+  dropIndicator: 'before' | 'after' | null;
+  orientation: 'horizontal' | 'vertical';
+  barHeightClass?: string;
+}> = ({ canReorder, dropIndicator, orientation, barHeightClass = 'h-1' }) => {
+  if (!canReorder || !dropIndicator) return null;
+  if (orientation === 'horizontal') {
+    return (
+      <div
+        className={`pointer-events-none absolute inset-y-2 ${dropIndicator === 'before' ? 'left-0' : 'right-0'} z-40 w-1 rounded-full bg-blue-500 shadow-[0_0_8px_#3B82F6]`}
+      />
+    );
+  }
+  return (
+    <div
+      className={`pointer-events-none absolute inset-x-2 ${dropIndicator === 'before' ? 'top-0' : 'bottom-0'} z-40 ${barHeightClass} rounded-full bg-blue-500 shadow-[0_0_8px_#3B82F6]`}
+    />
+  );
+};
+
+const CardPinboardDots: React.FC<{
+  pinboardIds: number[];
+  pinboards: Pinboard[];
+  dotClassName: string;
+  containerClassName?: string;
+  maxCount?: number;
+}> = ({ pinboardIds, pinboards, dotClassName, containerClassName = 'flex items-center gap-1', maxCount }) => {
+  if (pinboardIds.length === 0) return null;
+  const ids = maxCount !== undefined ? pinboardIds.slice(0, maxCount) : pinboardIds;
+  return (
+    <div className={containerClassName}>
+      {ids.map((pid) => {
+        const board = pinboards.find((p) => p.id === pid);
+        if (!board) return null;
+        return (
+          <span
+            key={pid}
+            title={board.name}
+            style={{ backgroundColor: board.color }}
+            className={`${dotClassName} rounded-full`}
+          />
+        );
+      })}
+    </div>
+  );
+};
+
+const CardPinboardPopover: React.FC<{
+  pinboards: Pinboard[];
+  itemPinboardIds: number[];
+  onTogglePinboard: (pinboardId: number) => void;
+  compact?: boolean;
+}> = ({ pinboards, itemPinboardIds, onTogglePinboard, compact = false }) => (
+  <div
+    onClick={(e) => e.stopPropagation()}
+    className={
+      compact
+        ? 'absolute right-2 bottom-6 z-40 w-38 rounded-xl border border-slate-900/10 bg-white/95 p-1 shadow-xl backdrop-blur-xl dark:border-white/12 dark:bg-zinc-900/95'
+        : 'absolute right-2 bottom-9 z-30 w-40 rounded-xl border border-slate-900/10 bg-white/95 p-1.5 shadow-xl backdrop-blur-xl dark:border-white/12 dark:bg-zinc-900/95'
+    }
+  >
+    {!compact && (
+      <div className="px-2 py-1 text-[10px] font-medium text-slate-400">归类到固定看板</div>
+    )}
+    {pinboards.length === 0 ? (
+      <div className={`px-2 ${compact ? 'py-1' : 'py-1.5'} text-[11px] text-slate-400`}>
+        暂无看板
+      </div>
+    ) : (
+      pinboards.map((pb) => {
+        const pinned = itemPinboardIds.includes(pb.id);
+        return (
+          <button
+            key={pb.id}
+            type="button"
+            onClick={() => onTogglePinboard(pb.id)}
+            className={
+              compact
+                ? 'flex w-full items-center justify-between rounded-lg px-2 py-1 text-left text-[11px] text-slate-700 hover:bg-slate-900/6 dark:text-slate-200 dark:hover:bg-white/10'
+                : 'flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[12px] text-slate-700 transition-colors hover:bg-slate-900/6 dark:text-slate-200 dark:hover:bg-white/10'
+            }
+          >
+            <span className={`flex items-center ${compact ? 'gap-1.5' : 'gap-2'} truncate`}>
+              <span
+                style={{ backgroundColor: pb.color }}
+                className={`${compact ? 'h-2 w-2' : 'h-2.5 w-2.5'} shrink-0 rounded-full`}
+              />
+              <span className="truncate">{pb.name}</span>
+            </span>
+            {pinned && (
+              <span className={`${compact ? '' : 'text-xs '}font-bold text-blue-500`}>✓</span>
+            )}
+          </button>
+        );
+      })
+    )}
+  </div>
+);
+
+const CardHeaderMetaControls: React.FC<{
+  item: ClipboardItem;
+  index: number;
+  multiSelected: boolean;
+  onEditTitle?: () => void;
+  onToggleFavorite: () => void;
+  compact: boolean;
+  timeText?: string;
+}> = ({ item, index, multiSelected, onEditTitle, onToggleFavorite, compact, timeText }) => (
+  <div className={`flex ${compact ? 'shrink-0 items-center gap-1.5' : 'items-center gap-1'}`}>
+    {multiSelected && (
+      <span
+        className={`flex ${compact ? 'h-3.5 w-3.5' : 'h-4 w-4 shadow-xs'} items-center justify-center rounded-full bg-white text-blue-600`}
+      >
+        <Check className={`${compact ? 'h-2.5 w-2.5' : 'h-3 w-3'} stroke-[3]`} />
+      </span>
+    )}
+    {onEditTitle && (
+      <button
+        type="button"
+        title={item.alias?.trim() ? `修改卡片标题：${item.alias} (F2)` : '设置卡片标题 (F2)'}
+        onClick={(e) => {
+          e.stopPropagation();
+          onEditTitle();
+        }}
+        className={`${compact ? 'rounded p-0.5' : 'rounded-md p-0.5'} text-white/65 opacity-0 transition-all hover:text-white group-hover:opacity-100`}
+      >
+        <Pencil className="h-3 w-3" />
+      </button>
+    )}
+    <button
+      type="button"
+      title={item.isFavorite ? '取消星标置顶 (F)' : '星标置顶 (F)'}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggleFavorite();
+      }}
+      className={[
+        compact ? 'rounded p-0.5 transition-all' : 'rounded-md p-0.5 transition-all',
+        item.isFavorite
+          ? 'text-amber-300 opacity-100'
+          : 'text-white/65 opacity-0 hover:text-white group-hover:opacity-100',
+      ].join(' ')}
+    >
+      <Star className={`${compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} ${item.isFavorite ? 'fill-current' : ''}`} />
+    </button>
+    {!compact && (
+      <GripHorizontal className="h-3.5 w-3.5 text-white/50 opacity-0 transition-opacity group-hover:opacity-100" />
+    )}
+    {compact && timeText && <span className="text-[10px] text-white/80">{timeText}</span>}
+    {index < 9 && (
+      <span
+        className={
+          compact
+            ? 'rounded bg-black/25 px-1.5 py-0.5 text-[9.5px] font-medium text-white/95'
+            : 'rounded-md bg-black/20 px-1.5 py-0.5 text-[10px] font-medium tracking-tight text-white/90'
+        }
+      >
+        Alt+{index + 1}
+      </span>
+    )}
+  </div>
+);
+
 const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
   item,
   index,
-  cardWidth,
+  variant = 'card',
+  cardWidth = 252,
   colorMode,
   language,
   renderMarkdown = false,
@@ -97,39 +272,435 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
   const [peekSensitive, setPeekSensitive] = useState(false);
   const imgDragStartRef = useRef<{ x: number; y: number } | null>(null);
   const imgDraggedRef = useRef(false);
+
   const { color: typeColor, Icon } = TYPE_META[item.contentType];
-  const headerColor = colorMode === 'type' ? typeColor : item.sourceColor;
+  const accentColor = colorMode === 'type' ? typeColor : item.sourceColor;
   const isColor = item.contentType === 'color';
   const isImage = item.contentType === 'image';
-  const colorContrast = isColor ? getContrastText(item.textContent) : undefined;
   const showAppIcon = Boolean(item.sourceIcon && !iconError);
-  const remainSec =
-    item.expiresAt != null ? Math.max(0, Math.ceil((item.expiresAt - Date.now()) / 1000)) : null;
+  const en = language ? language.toLowerCase().startsWith('en') : isEnglishLanguage();
+  const title = getItemDisplayTitle(item, language);
+  const summaryText = buildCardSummaryText(item, en);
+  const remainSec = computeRemainSeconds(item.expiresAt);
+
+  const nativeImgDragHandlers = {
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.button !== 0 || !e.altKey) return;
+      e.stopPropagation();
+      imgDragStartRef.current = { x: e.clientX, y: e.clientY };
+      imgDraggedRef.current = false;
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      if (!imgDragStartRef.current || imgDraggedRef.current) return;
+      if (
+        Math.hypot(
+          e.clientX - imgDragStartRef.current.x,
+          e.clientY - imgDragStartRef.current.y
+        ) > 6
+      ) {
+        imgDraggedRef.current = true;
+        imgDragStartRef.current = null;
+        void startNativeFileDrag(item.textContent);
+      }
+    },
+    onPointerUp: () => {
+      imgDragStartRef.current = null;
+    },
+    onPointerCancel: () => {
+      imgDragStartRef.current = null;
+    },
+  };
+
+  const rootDragAndClickProps = {
+    role: 'option' as const,
+    'aria-selected': selected || multiSelected,
+    draggable: true,
+    onDragStart: (e: React.DragEvent<HTMLDivElement>) => {
+      if (e.ctrlKey && onCtrlPinDragStart) {
+        e.preventDefault();
+        onCtrlPinDragStart(item);
+        return;
+      }
+      onDragStartCard(e);
+    },
+    onDragEnd: onDragEndCard,
+    onDragOver: onDragOverCard,
+    onDragLeave: (e: React.DragEvent<HTMLDivElement>) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+        onDragLeaveCard();
+      }
+    },
+    onDrop: onDropOnCard,
+    onClick: onSelect,
+    onDoubleClick: () => onPaste(false),
+    onContextMenu: onContextMenuCard,
+  };
+
+  if (variant === 'row') {
+    return (
+      <div
+        {...rootDragAndClickProps}
+        className={[
+          'group relative flex h-[54px] w-full select-none cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 transition-all duration-120',
+          isDragging ? 'scale-[0.98] opacity-45' : '',
+          multiSelected
+            ? 'border-blue-600 bg-blue-500/18 ring-1 ring-blue-500/50'
+            : selected
+              ? 'border-blue-500/60 bg-blue-500/12 shadow-xs dark:bg-blue-500/16'
+              : 'border-transparent bg-white/55 hover:border-slate-900/10 hover:bg-white/85 dark:bg-white/[0.04] dark:hover:border-white/12 dark:hover:bg-white/[0.08]',
+        ].join(' ')}
+      >
+        <CardDropIndicator
+          canReorder={canReorder}
+          dropIndicator={dropIndicator}
+          orientation="vertical"
+          barHeightClass="h-0.5"
+        />
+
+        {/* Left Color / Thumbnail / App Icon Badge */}
+        {item.isSensitive ? (
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-500/25 bg-amber-500/12 text-amber-500">
+            <Lock className="h-4 w-4" />
+          </div>
+        ) : isColor ? (
+          <div
+            style={{ backgroundColor: item.textContent.trim() }}
+            className="h-8 w-8 shrink-0 rounded-lg border border-black/10 shadow-xs dark:border-white/15"
+          />
+        ) : isImage ? (
+          <div
+            title="Alt+拖出图片可直接粘贴/发送到外部软件"
+            {...nativeImgDragHandlers}
+            className="h-8 w-8 shrink-0 cursor-grab overflow-hidden rounded-lg border border-slate-900/10 bg-slate-900/5 active:cursor-grabbing dark:border-white/10"
+          >
+            <img
+              src={resolveImageSrc(item.textContent, 480)}
+              alt={title}
+              loading="lazy"
+              draggable={false}
+              className="h-full w-full object-cover"
+            />
+          </div>
+        ) : (
+          <div
+            style={{ backgroundColor: accentColor }}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white shadow-xs"
+          >
+            {showAppIcon ? (
+              <img
+                src={resolveImageSrc(item.sourceIcon!)}
+                alt={item.sourceApp}
+                loading="lazy"
+                draggable={false}
+                onError={() => setIconError(true)}
+                className="h-4.5 w-4.5 object-contain"
+              />
+            ) : (
+              <Icon className="h-4 w-4 text-white" />
+            )}
+          </div>
+        )}
+
+        {/* Middle Primary & Secondary text */}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            {multiSelected && (
+              <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-blue-500 text-white">
+                <Check className="h-2.5 w-2.5 stroke-[3]" />
+              </span>
+            )}
+            {item.isFavorite && <Star className="h-3 w-3 shrink-0 fill-amber-400 text-amber-400" />}
+            {item.isSensitive && <Lock className="h-3 w-3 shrink-0 text-amber-500" />}
+            <span
+              data-user-content="1"
+              className="truncate text-[12px] font-semibold text-slate-800 dark:text-slate-100"
+            >
+              {item.alias || summaryText || title}
+            </span>
+            {inStackIndex >= 0 && (
+              <span className="shrink-0 rounded bg-blue-500 px-1 py-0.2 text-[9px] font-bold text-white">
+                #{inStackIndex + 1}
+              </span>
+            )}
+          </div>
+          <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-slate-400 dark:text-slate-500">
+            <span className="truncate">{item.sourceApp}</span>
+            <span>·</span>
+            <span className="shrink-0">{formatRelativeTime(item.updatedAt, language)}</span>
+            <CardPinboardDots
+              pinboardIds={item.pinboardIds}
+              pinboards={pinboards}
+              dotClassName="h-1.5 w-1.5"
+              containerClassName="flex items-center gap-0.5 pl-0.5"
+              maxCount={3}
+            />
+          </div>
+        </div>
+
+        {/* Right Badge / Quick Hover Actions */}
+        <div className="flex shrink-0 items-center gap-1">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="hidden items-center gap-0.5 group-hover:flex"
+          >
+            <button
+              type="button"
+              title="独立大窗预览 (Space)"
+              onClick={onQuickLook}
+              className="rounded-md p-1 text-slate-400 hover:bg-slate-900/8 hover:text-slate-700 dark:hover:bg-white/12 dark:hover:text-white"
+            >
+              <Eye className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              title="删除 (Del)"
+              onClick={onDelete}
+              className="rounded-md p-1 text-slate-400 hover:bg-red-500/15 hover:text-red-500"
+            >
+              <Trash2 className="h-3 w-3" />
+            </button>
+          </div>
+          {index < 9 && (
+            <span className="rounded bg-slate-900/6 px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-slate-500 group-hover:hidden dark:bg-white/10 dark:text-slate-400">
+              Alt+{index + 1}
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (variant === 'drawer') {
+    return (
+      <div
+        {...rootDragAndClickProps}
+        onMouseLeave={() => setPinMenuOpen(false)}
+        style={{
+          backgroundColor: 'var(--card-bg)',
+          boxShadow: selected
+            ? '0 0 0 2px #3B82F6, 0 8px 20px -6px rgba(59, 130, 246, 0.32)'
+            : 'var(--card-shadow)',
+        }}
+        className={[
+          'group relative flex h-[112px] w-full select-none cursor-grab active:cursor-grabbing flex-col overflow-hidden rounded-xl border transition-all duration-150',
+          isDragging ? 'scale-[0.97] opacity-45 ring-2 ring-blue-400/60' : '',
+          selected
+            ? 'border-blue-500'
+            : 'border-slate-900/8 hover:border-slate-900/18 dark:border-white/10 dark:hover:border-white/20',
+        ].join(' ')}
+      >
+        <CardDropIndicator
+          canReorder={canReorder}
+          dropIndicator={dropIndicator}
+          orientation="vertical"
+        />
+
+        {/* Compact Colored Header Strip */}
+        <div
+          style={{ backgroundColor: accentColor }}
+          className="flex h-[28px] shrink-0 items-center justify-between px-2.5 text-white"
+        >
+          <div className="flex min-w-0 items-center gap-1.5">
+            {showAppIcon ? (
+              <img
+                src={resolveImageSrc(item.sourceIcon!)}
+                alt={item.sourceApp}
+                loading="lazy"
+                draggable={false}
+                onError={() => setIconError(true)}
+                className="h-3.5 w-3.5 shrink-0 rounded-xs object-contain"
+              />
+            ) : (
+              <Icon className="h-3.5 w-3.5 shrink-0 text-white" />
+            )}
+            <span className="truncate text-[11px] font-semibold">{title}</span>
+            <span className="truncate text-[10px] text-white/75">· {item.sourceApp}</span>
+            {inStackIndex >= 0 && (
+              <span className="rounded bg-black/30 px-1 py-0.2 text-[9.5px] font-bold">
+                #{inStackIndex + 1}
+              </span>
+            )}
+          </div>
+          <CardHeaderMetaControls
+            item={item}
+            index={index}
+            multiSelected={multiSelected}
+            onEditTitle={onEditTitle}
+            onToggleFavorite={onToggleFavorite}
+            compact={true}
+            timeText={formatRelativeTime(item.updatedAt, language)}
+          />
+        </div>
+
+        {/* Body */}
+        <div className="flex min-h-0 flex-1 items-center gap-2.5 px-3 py-1.5">
+          {item.isSensitive ? (
+            <div className="flex flex-1 items-center gap-2 text-amber-600 dark:text-amber-400">
+              <Lock className="h-4 w-4 shrink-0" />
+              <span className="font-mono text-xs tracking-wider">
+                {en ? '•••••••••••• (Sensitive)' : '••••••••••••（敏感内容）'}
+              </span>
+            </div>
+          ) : isColor ? (
+            <div className="flex flex-1 items-center gap-2.5">
+              <div
+                style={{ backgroundColor: item.textContent.trim() }}
+                className="h-10 w-14 shrink-0 rounded-lg border border-black/10 shadow-inner dark:border-white/15"
+              />
+              <div className="min-w-0">
+                <div
+                  data-user-content="1"
+                  className="font-mono text-sm font-bold text-slate-800 dark:text-slate-100"
+                >
+                  {item.textContent.trim().toUpperCase()}
+                </div>
+                <div className="text-[10.5px] text-slate-400">双击粘贴色值</div>
+              </div>
+            </div>
+          ) : isImage ? (
+            <div className="flex flex-1 items-center gap-2.5 overflow-hidden">
+              <div
+                title="Alt+拖出图片可直接粘贴/发送到外部软件"
+                {...nativeImgDragHandlers}
+                className="h-12 w-20 shrink-0 cursor-grab overflow-hidden rounded-lg bg-slate-900/5 active:cursor-grabbing dark:bg-black/35"
+              >
+                <img
+                  src={resolveImageSrc(item.textContent, 480)}
+                  alt={title}
+                  loading="lazy"
+                  draggable={false}
+                  className="h-full w-full object-cover"
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div
+                  data-user-content="1"
+                  className="truncate text-[11.5px] font-medium text-slate-700 dark:text-slate-200"
+                >
+                  {item.previewTitle || (en ? 'PNG Image' : 'PNG 图片')}
+                </div>
+                <div className="text-[10.5px] text-slate-400">双击粘贴 · Space 大图</div>
+              </div>
+            </div>
+          ) : item.contentType === 'files' ? (
+            <div className="flex min-w-0 flex-1 items-center gap-2 text-[11.5px] text-slate-700 dark:text-slate-200">
+              <FolderOpen className="h-4 w-4 shrink-0 text-amber-500" />
+              <span data-user-content="1" className="line-clamp-2 break-all">
+                {summaryText}
+              </span>
+            </div>
+          ) : item.contentType === 'link' ? (
+            <div className="flex min-w-0 flex-1 items-start gap-2">
+              <Globe className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-500" />
+              <p
+                data-user-content="1"
+                className="line-clamp-2 break-all text-[11.5px] leading-snug text-blue-600 dark:text-blue-300"
+              >
+                {item.textContent}
+              </p>
+            </div>
+          ) : item.contentType === 'code' ? (
+            <pre
+              data-user-content="1"
+              className="line-clamp-2 w-full overflow-hidden whitespace-pre-wrap break-all rounded-lg bg-slate-900/[0.04] px-2 py-1 font-mono text-[11px] leading-snug text-slate-800 dark:bg-black/30 dark:text-slate-200"
+            >
+              {item.textContent}
+            </pre>
+          ) : (
+            <p
+              data-user-content="1"
+              className="line-clamp-2 w-full whitespace-pre-wrap break-words text-[12px] leading-snug text-slate-700 dark:text-slate-200"
+            >
+              {item.textContent}
+            </p>
+          )}
+        </div>
+
+        {/* Compact Footer */}
+        <div className="relative flex h-[24px] shrink-0 items-center justify-between border-t border-slate-900/[0.05] px-2.5 text-[10px] text-slate-400 dark:border-white/[0.06]">
+          <div className="flex items-center gap-1.5">
+            <span>
+              {isImage
+                ? item.previewTitle || (en ? 'Image' : '图片')
+                : en
+                  ? `${item.charCount} chars`
+                  : `${item.charCount} 字符`}
+            </span>
+            <CardPinboardDots
+              pinboardIds={item.pinboardIds}
+              pinboards={pinboards}
+              dotClassName="h-1.5 w-1.5"
+            />
+          </div>
+
+          <div
+            className="flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              title="加入/移出连续粘贴队列"
+              onClick={onToggleStack}
+              className={[
+                'rounded p-0.5 transition-colors',
+                inStackIndex >= 0
+                  ? 'bg-blue-500/15 text-blue-500'
+                  : 'text-slate-400 hover:bg-slate-900/8 dark:hover:bg-white/10',
+              ].join(' ')}
+            >
+              <Layers className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              title="收藏到看板"
+              onClick={() => setPinMenuOpen((v) => !v)}
+              className={[
+                'rounded p-0.5 transition-colors',
+                item.pinboardIds.length > 0
+                  ? 'bg-amber-500/10 text-amber-500'
+                  : 'text-slate-400 hover:bg-slate-900/8 dark:hover:bg-white/10',
+              ].join(' ')}
+            >
+              <FolderKanban className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              title="独立大窗预览 (Space)"
+              onClick={onQuickLook}
+              className="rounded p-0.5 text-slate-400 hover:bg-slate-900/8 dark:hover:bg-white/10"
+            >
+              <Eye className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              title="删除 (Del)"
+              onClick={onDelete}
+              className="rounded p-0.5 text-slate-400 hover:bg-red-500/15 hover:text-red-500"
+            >
+              <Trash2 className="h-3 w-3" />
+            </button>
+          </div>
+
+          {pinMenuOpen && (
+            <CardPinboardPopover
+              pinboards={pinboards}
+              itemPinboardIds={item.pinboardIds}
+              onTogglePinboard={onTogglePinboard}
+              compact={true}
+            />
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // Default variant: 'card' (Horizontal Shelf Card)
+  const colorContrast = isColor ? getContrastText(item.textContent) : undefined;
+  const ocrSnippet = isImage ? findOcrSearchSnippet(item.ocrText, searchQuery) : null;
 
   return (
     <div
-      role="option"
-      aria-selected={selected || multiSelected}
-      draggable
-      onDragStart={(e) => {
-        if (e.ctrlKey && onCtrlPinDragStart) {
-          e.preventDefault();
-          onCtrlPinDragStart(item);
-          return;
-        }
-        onDragStartCard(e);
-      }}
-      onDragEnd={onDragEndCard}
-      onDragOver={onDragOverCard}
-      onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-          onDragLeaveCard();
-        }
-      }}
-      onDrop={onDropOnCard}
-      onClick={onSelect}
-      onDoubleClick={() => onPaste(false)}
-      onContextMenu={onContextMenuCard}
+      {...rootDragAndClickProps}
       onMouseLeave={() => setPinMenuOpen(false)}
       style={{
         width: `${cardWidth}px`,
@@ -148,17 +719,15 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
           : 'border-slate-900/8 dark:border-white/10 hover:-translate-y-0.5 hover:border-slate-900/15 dark:hover:border-white/20',
       ].join(' ')}
     >
-      {/* Reorder Drop Insertion Bar */}
-      {canReorder && dropIndicator === 'before' && (
-        <div className="pointer-events-none absolute inset-y-2 left-0 z-40 w-1 rounded-full bg-blue-500 shadow-[0_0_8px_#3B82F6]" />
-      )}
-      {canReorder && dropIndicator === 'after' && (
-        <div className="pointer-events-none absolute inset-y-2 right-0 z-40 w-1 rounded-full bg-blue-500 shadow-[0_0_8px_#3B82F6]" />
-      )}
+      <CardDropIndicator
+        canReorder={canReorder}
+        dropIndicator={dropIndicator}
+        orientation="horizontal"
+      />
 
       {/* macOS Paste signature colored header bar */}
       <div
-        style={{ backgroundColor: headerColor }}
+        style={{ backgroundColor: accentColor }}
         className="relative flex h-[44px] shrink-0 items-center justify-between px-3 text-white"
       >
         <div className="flex min-w-0 items-center gap-2">
@@ -185,7 +754,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
                 data-user-content={item.alias?.trim() ? '1' : undefined}
                 className="truncate text-[12px] font-semibold leading-tight"
               >
-                {getItemDisplayTitle(item, language)}
+                {title}
               </span>
               {inStackIndex >= 0 && (
                 <span className="rounded bg-black/30 px-1.5 py-0.5 text-[10px] font-bold">
@@ -199,48 +768,14 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1">
-          {multiSelected && (
-            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white text-blue-600 shadow-xs">
-              <Check className="h-3 w-3 stroke-[3]" />
-            </span>
-          )}
-          {onEditTitle && (
-            <button
-              type="button"
-              title={item.alias?.trim() ? `修改卡片标题：${item.alias} (F2)` : '设置卡片标题 (F2)'}
-              onClick={(e) => {
-                e.stopPropagation();
-                onEditTitle();
-              }}
-              className="rounded-md p-0.5 text-white/65 opacity-0 transition-all hover:text-white group-hover:opacity-100"
-            >
-              <Pencil className="h-3 w-3" />
-            </button>
-          )}
-          <button
-            type="button"
-            title={item.isFavorite ? '取消星标置顶 (F)' : '星标置顶 (F)'}
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleFavorite();
-            }}
-            className={[
-              'rounded-md p-0.5 transition-all',
-              item.isFavorite
-                ? 'text-amber-300 opacity-100'
-                : 'text-white/65 opacity-0 hover:text-white group-hover:opacity-100',
-            ].join(' ')}
-          >
-            <Star className={`h-3.5 w-3.5 ${item.isFavorite ? 'fill-current' : ''}`} />
-          </button>
-          <GripHorizontal className="h-3.5 w-3.5 text-white/50 opacity-0 transition-opacity group-hover:opacity-100" />
-          {index < 9 && (
-            <span className="rounded-md bg-black/20 px-1.5 py-0.5 text-[10px] font-medium tracking-tight text-white/90">
-              Alt+{index + 1}
-            </span>
-          )}
-        </div>
+        <CardHeaderMetaControls
+          item={item}
+          index={index}
+          multiSelected={multiSelected}
+          onEditTitle={onEditTitle}
+          onToggleFavorite={onToggleFavorite}
+          compact={false}
+        />
       </div>
 
       {/* Content Body */}
@@ -278,31 +813,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
       ) : isImage ? (
         <div
           title="拖动卡片可交换位置/归类看板 · Ctrl+拖出生成桌面贴图 · Alt+拖或拖右下角抓手导出文件"
-          onPointerDown={(e) => {
-            if (e.button !== 0 || !e.altKey) return;
-            e.stopPropagation();
-            imgDragStartRef.current = { x: e.clientX, y: e.clientY };
-            imgDraggedRef.current = false;
-          }}
-          onPointerMove={(e) => {
-            if (!imgDragStartRef.current || imgDraggedRef.current) return;
-            if (
-              Math.hypot(
-                e.clientX - imgDragStartRef.current.x,
-                e.clientY - imgDragStartRef.current.y
-              ) > 6
-            ) {
-              imgDraggedRef.current = true;
-              imgDragStartRef.current = null;
-              void startNativeFileDrag(item.textContent);
-            }
-          }}
-          onPointerUp={() => {
-            imgDragStartRef.current = null;
-          }}
-          onPointerCancel={() => {
-            imgDragStartRef.current = null;
-          }}
+          {...nativeImgDragHandlers}
           className="relative flex flex-1 items-center justify-center overflow-hidden bg-slate-900/[0.04] dark:bg-black/35"
         >
           <img
@@ -328,78 +839,43 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
           >
             <ExternalLink className="h-3 w-3" />
           </div>
-          {(() => {
-            const q = searchQuery.trim();
-            if (q && item.ocrText) {
-              const lowerOcr = item.ocrText.toLowerCase();
-              let idx = lowerOcr.indexOf(q.toLowerCase());
-              let matchLen = q.length;
-              if (idx === -1) {
-                // Space-insensitive fallback match (handles CJK OCR with spaces)
-                const qCompact = q.toLowerCase().replace(/\s+/g, '');
-                if (qCompact.length > 0) {
-                  let compact = '';
-                  const mapOrig: number[] = [];
-                  for (let ci = 0; ci < lowerOcr.length; ci++) {
-                    if (!/\s/.test(lowerOcr[ci])) {
-                      compact += lowerOcr[ci];
-                      mapOrig.push(ci);
-                    }
-                  }
-                  const cIdx = compact.indexOf(qCompact);
-                  if (cIdx !== -1) {
-                    idx = mapOrig[cIdx];
-                    const endOrig = mapOrig[cIdx + qCompact.length - 1] ?? idx;
-                    matchLen = endOrig - idx + 1;
-                  }
-                }
-              }
-              if (idx !== -1) {
-                const start = Math.max(0, idx - 14);
-                const end = Math.min(item.ocrText.length, idx + matchLen + 22);
-                const prefix = (start > 0 ? '…' : '') + item.ocrText.slice(start, idx).replace(/\s+/g, ' ');
-                const hit = item.ocrText.slice(idx, idx + matchLen);
-                const suffix =
-                  item.ocrText.slice(idx + matchLen, end).replace(/\s+/g, ' ') +
-                  (end < item.ocrText.length ? '…' : '');
-                return (
-                  <div className="absolute inset-x-1.5 bottom-1.5 z-10 flex items-center gap-1 rounded-lg bg-black/78 px-2 py-1 text-[10px] leading-tight text-white shadow-md backdrop-blur-md">
-                    <ScanText className="h-3 w-3 shrink-0 text-violet-300" />
-                    <span className="truncate">
-                      {prefix}
-                      <mark className="rounded-xs bg-amber-400/95 px-0.5 font-semibold text-slate-950">
-                        {hit}
-                      </mark>
-                      {suffix}
-                    </span>
-                  </div>
-                );
-              }
-            }
-            return (
-              <>
-                {item.ocrText && (
-                  <span
-                    title={`已识别文字：${item.ocrText.slice(0, 60)}`}
-                    className="absolute bottom-2 left-2 flex items-center gap-0.5 rounded-md bg-violet-600/85 px-1.5 py-0.5 text-[9.5px] font-semibold text-white backdrop-blur-md"
-                  >
-                    <ScanText className="h-2.5 w-2.5" />
-                    OCR
-                  </span>
-                )}
-                {item.previewTitle && (
-                  <span className="absolute right-2 bottom-2 rounded-md bg-black/60 px-1.5 py-0.5 font-mono text-[10px] font-medium text-white backdrop-blur-md">
-                    {item.previewTitle}
-                  </span>
-                )}
-              </>
-            );
-          })()}
+          {ocrSnippet ? (
+            <div className="absolute inset-x-1.5 bottom-1.5 z-10 flex items-center gap-1 rounded-lg bg-black/78 px-2 py-1 text-[10px] leading-tight text-white shadow-md backdrop-blur-md">
+              <ScanText className="h-3 w-3 shrink-0 text-violet-300" />
+              <span className="truncate">
+                {ocrSnippet.prefix}
+                <mark className="rounded-xs bg-amber-400/95 px-0.5 font-semibold text-slate-950">
+                  {ocrSnippet.hit}
+                </mark>
+                {ocrSnippet.suffix}
+              </span>
+            </div>
+          ) : (
+            <>
+              {item.ocrText && (
+                <span
+                  title={`已识别文字：${item.ocrText.slice(0, 60)}`}
+                  className="absolute bottom-2 left-2 flex items-center gap-0.5 rounded-md bg-violet-600/85 px-1.5 py-0.5 text-[9.5px] font-semibold text-white backdrop-blur-md"
+                >
+                  <ScanText className="h-2.5 w-2.5" />
+                  OCR
+                </span>
+              )}
+              {item.previewTitle && (
+                <span className="absolute right-2 bottom-2 rounded-md bg-black/60 px-1.5 py-0.5 font-mono text-[10px] font-medium text-white backdrop-blur-md">
+                  {item.previewTitle}
+                </span>
+              )}
+            </>
+          )}
         </div>
       ) : (
         <div className="relative flex flex-1 flex-col overflow-hidden px-3.5 py-2.5">
           {item.contentType === 'code' && (
-            <pre className="flex-1 overflow-hidden whitespace-pre-wrap break-all rounded-xl bg-slate-900/[0.04] p-2 font-mono text-[11.5px] leading-[1.48] text-slate-800 dark:bg-black/30 dark:text-slate-200">
+            <pre
+              data-user-content="1"
+              className="flex-1 overflow-hidden whitespace-pre-wrap break-all rounded-xl bg-slate-900/[0.04] p-2 font-mono text-[11.5px] leading-[1.48] text-slate-800 dark:bg-black/30 dark:text-slate-200"
+            >
               {item.textContent}
             </pre>
           )}
@@ -408,11 +884,17 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
             <div className="flex flex-1 flex-col justify-between gap-2">
               <div className="flex items-center gap-2 rounded-xl bg-blue-500/8 px-2.5 py-2 dark:bg-blue-400/10">
                 <Globe className="h-4 w-4 shrink-0 text-blue-500 dark:text-blue-400" />
-                <span className="truncate text-[12px] font-semibold text-blue-600 dark:text-blue-300">
+                <span
+                  data-user-content={item.previewTitle ? '1' : undefined}
+                  className="truncate text-[12px] font-semibold text-blue-600 dark:text-blue-300"
+                >
                   {item.previewTitle || '网页链接'}
                 </span>
               </div>
-              <p className="line-clamp-4 break-all text-[12px] leading-relaxed text-slate-600 dark:text-slate-300">
+              <p
+                data-user-content="1"
+                className="line-clamp-4 break-all text-[12px] leading-relaxed text-slate-600 dark:text-slate-300"
+              >
                 {item.textContent}
               </p>
             </div>
@@ -431,15 +913,17 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
                       className="flex items-center gap-2 rounded-lg bg-slate-900/[0.04] px-2 py-1.5 text-[11.5px] text-slate-700 dark:bg-white/[0.06] dark:text-slate-200"
                     >
                       <FolderOpen className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-                      <span className="truncate font-medium">{base}</span>
+                      <span data-user-content="1" className="truncate font-medium">
+                        {base}
+                      </span>
                     </div>
                   );
                 })}
             </div>
           )}
 
-          {item.contentType === 'text' && (
-            renderMarkdown ? (
+          {item.contentType === 'text' &&
+            (renderMarkdown ? (
               <div
                 data-user-content="1"
                 className="max-h-full flex-1 overflow-hidden text-slate-700 dark:text-slate-200"
@@ -461,8 +945,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
               >
                 {item.textContent}
               </p>
-            )
-          )}
+            ))}
         </div>
       )}
 
@@ -470,22 +953,12 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
       <div className="relative flex h-[32px] shrink-0 items-center justify-between border-t border-slate-900/[0.06] px-3 text-[11px] text-slate-400 dark:border-white/[0.07] dark:text-slate-500">
         <div className="flex items-center gap-1.5">
           <span>{isImage ? item.previewTitle || 'PNG 图片' : `${item.charCount} 字符`}</span>
-          {item.pinboardIds.length > 0 && (
-            <div className="flex items-center gap-1 pl-1">
-              {item.pinboardIds.map((pid) => {
-                const board = pinboards.find((p) => p.id === pid);
-                if (!board) return null;
-                return (
-                  <span
-                    key={pid}
-                    title={board.name}
-                    style={{ backgroundColor: board.color }}
-                    className="h-2 w-2 rounded-full"
-                  />
-                );
-              })}
-            </div>
-          )}
+          <CardPinboardDots
+            pinboardIds={item.pinboardIds}
+            pinboards={pinboards}
+            dotClassName="h-2 w-2"
+            containerClassName="flex items-center gap-1 pl-1"
+          />
           {item.hasRichSnapshot && (
             <span
               title="已保留 Office/富文本原始二进制格式快照（回车原样粘贴 · Shift+Enter 纯文本）"
@@ -560,38 +1033,12 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
 
         {/* Pinboard Popover */}
         {pinMenuOpen && (
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="absolute right-2 bottom-9 z-30 w-40 rounded-xl border border-slate-900/10 bg-white/95 p-1.5 shadow-xl backdrop-blur-xl dark:border-white/12 dark:bg-zinc-900/95"
-          >
-            <div className="px-2 py-1 text-[10px] font-medium text-slate-400">
-              归类到固定看板
-            </div>
-            {pinboards.length === 0 ? (
-              <div className="px-2 py-1.5 text-[11px] text-slate-400">暂无看板</div>
-            ) : (
-              pinboards.map((pb) => {
-                const pinned = item.pinboardIds.includes(pb.id);
-                return (
-                  <button
-                    key={pb.id}
-                    type="button"
-                    onClick={() => onTogglePinboard(pb.id)}
-                    className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[12px] text-slate-700 transition-colors hover:bg-slate-900/6 dark:text-slate-200 dark:hover:bg-white/10"
-                  >
-                    <span className="flex items-center gap-2 truncate">
-                      <span
-                        style={{ backgroundColor: pb.color }}
-                        className="h-2.5 w-2.5 shrink-0 rounded-full"
-                      />
-                      <span className="truncate">{pb.name}</span>
-                    </span>
-                    {pinned && <span className="text-xs font-bold text-blue-500">✓</span>}
-                  </button>
-                );
-              })
-            )}
-          </div>
+          <CardPinboardPopover
+            pinboards={pinboards}
+            itemPinboardIds={item.pinboardIds}
+            onTogglePinboard={onTogglePinboard}
+            compact={false}
+          />
         )}
       </div>
     </div>

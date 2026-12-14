@@ -41,9 +41,9 @@ import {
   updateItemContent,
 } from '../lib/api';
 import { ImageEditorPane } from './ImageStudioWindow';
+import { ImageStage } from './ImageStage';
 import {
   getCachedOcrLayout,
-  LiveTextImage,
   parseOcrLayout,
   setCachedOcrLayout,
 } from './LiveTextImage';
@@ -469,17 +469,20 @@ export const QuickLookWindow: React.FC = () => {
       if (mode === 'edit') setExtractOpen(false);
     });
 
+    let cancelled = false;
     let unItem: (() => void) | undefined;
     let unMode: (() => void) | undefined;
     let unSettings: (() => void) | undefined;
     let unClip: (() => void) | undefined;
+    let unDel: (() => void) | undefined;
     let unHideFlush: (() => void) | undefined;
     let unDestroyFlush: (() => void) | undefined;
 
     void listen<ClipboardItem>('quicklook-item', (e) => {
       setItem(e.payload);
     }).then((fn) => {
-      unItem = fn;
+      if (cancelled) fn();
+      else unItem = fn;
     });
 
     void listen('quicklook-hide-flush', () => {
@@ -490,7 +493,8 @@ export const QuickLookWindow: React.FC = () => {
       }
       setItem(null);
     }).then((fn) => {
-      unHideFlush = fn;
+      if (cancelled) fn();
+      else unHideFlush = fn;
     });
 
     void listen('flush-and-destroy', () => {
@@ -506,20 +510,32 @@ export const QuickLookWindow: React.FC = () => {
         void confirmWindowDestroy('quicklook');
       }
     }).then((fn) => {
-      unDestroyFlush = fn;
+      if (cancelled) fn();
+      else unDestroyFlush = fn;
     });
 
     void notifyWindowReady('quicklook');
 
-    void listen<ClipboardItem>('clipboard-updated', (e) => {
-      if (e.payload && itemRef.current && e.payload.id === itemRef.current.id) {
-        setItem(e.payload);
+    void listen<{ item: ClipboardItem; changed: string[] }>('item-updated', (e) => {
+      const updated = e.payload?.item;
+      if (updated && itemRef.current && updated.id === itemRef.current.id) {
+        setItem(updated);
         if (!pendingEditRef.current) {
-          setDraftText(e.payload.textContent);
+          setDraftText(updated.textContent);
         }
       }
     }).then((fn) => {
-      unClip = fn;
+      if (cancelled) fn();
+      else unClip = fn;
+    });
+
+    void listen<{ ids: number[] }>('item-deleted', (e) => {
+      if (itemRef.current && Array.isArray(e.payload?.ids) && e.payload.ids.includes(itemRef.current.id)) {
+        void closeQuickLook();
+      }
+    }).then((fn) => {
+      if (cancelled) fn();
+      else unDel = fn;
     });
 
     void listen<string>('quicklook-mode', (e) => {
@@ -528,7 +544,8 @@ export const QuickLookWindow: React.FC = () => {
         setExtractOpen(false);
       }
     }).then((fn) => {
-      unMode = fn;
+      if (cancelled) fn();
+      else unMode = fn;
     });
 
     void listen<AppSettings>('settings-updated', (e) => {
@@ -537,7 +554,8 @@ export const QuickLookWindow: React.FC = () => {
       setNoviceMode(e.payload.noviceMode !== false);
       setMarkdownPreviewEnabled(e.payload.markdownPreviewEnabled !== false);
     }).then((fn) => {
-      unSettings = fn;
+      if (cancelled) fn();
+      else unSettings = fn;
     });
 
     const resetHover = () => setHeaderHovered(false);
@@ -548,10 +566,12 @@ export const QuickLookWindow: React.FC = () => {
     document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
+      cancelled = true;
       unItem?.();
       unMode?.();
       unSettings?.();
       unClip?.();
+      unDel?.();
       unHideFlush?.();
       unDestroyFlush?.();
       window.removeEventListener('blur', resetHover);
@@ -1210,17 +1230,18 @@ export const QuickLookWindow: React.FC = () => {
             onCopied={(msg) => flashQuickToast(msg)}
           />
         ) : isImage ? (
-          <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-xl bg-slate-900/[0.04] dark:bg-black/40">
-            <LiveTextImage
-              item={item}
-              zoomable={true}
-              checkerboard={true}
-              imgClassName="rounded-md shadow-md"
-              onItemUpdated={(updated) => setItem(updated)}
-              onLayoutLoaded={(layout) => setOcrLayout(layout)}
-              onCopiedText={(txt) => flashQuickToast(`已复制 ${txt.length} 字`)}
-            />
-          </div>
+          <ImageStage
+            item={item}
+            maxDim={2048}
+            thumbDim={480}
+            deferFullMs={0}
+            zoomable={true}
+            checkerboard={true}
+            imgClassName="rounded-md shadow-md"
+            onItemUpdated={(updated) => setItem(updated)}
+            onLayoutLoaded={(layout) => setOcrLayout(layout)}
+            onCopiedText={(txt) => flashQuickToast(`已复制 ${txt.length} 字`)}
+          />
         ) : mdMode && markdownPreviewEnabled ? (
           <WysiwygMarkdownEditor
             key={item.id}

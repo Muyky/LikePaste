@@ -122,6 +122,8 @@ export const PinImageWindow: React.FC = () => {
   const [renamingCapsule, setRenamingCapsule] = useState(false);
   const [capsuleNameDraft, setCapsuleNameDraft] = useState('');
   const [editingNote, setEditingNote] = useState(false);
+  const editingNoteRef = useRef(false);
+  editingNoteRef.current = editingNote;
   const [noteDraft, setNoteDraft] = useState('');
   const [markdownPreviewEnabled, setMarkdownPreviewEnabled] = useState(true);
   const [mdRender, setMdRender] = useState(false);
@@ -227,20 +229,23 @@ export const PinImageWindow: React.FC = () => {
     });
 
     // Live sync when original image or note is overwritten/edited
-    void listen<ClipboardItem>('clipboard-updated', (ev) => {
-      const updated = ev.payload;
+    void listen<{ item: ClipboardItem; changed: string[] }>('item-updated', (ev) => {
+      const updated = ev.payload?.item;
+      const changed = ev.payload?.changed ?? [];
       if (!updated) return;
       if (itemRef.current && updated.id === itemRef.current.id) {
-        const prevItem = itemRef.current;
         setItem(updated);
-        setNoteDraft(updated.textContent);
-        setCard((prev) => (prev ? { ...prev, title: updated.alias || null } : prev));
-        const imagePayloadChanged =
-          updated.contentType === 'image' &&
-          (updated.textContent !== prevItem.textContent ||
-            updated.metadataJson !== prevItem.metadataJson ||
-            (updated.updatedAt !== prevItem.updatedAt && updated.alias === prevItem.alias));
-        if (imagePayloadChanged) {
+        if (
+          (changed.includes('content') || changed.includes('alias')) &&
+          !editingNoteRef.current &&
+          noteSaveTimerRef.current === null
+        ) {
+          setNoteDraft(updated.textContent);
+        }
+        if (changed.includes('alias') || changed.includes('content')) {
+          setCard((prev) => (prev ? { ...prev, title: updated.alias || null } : prev));
+        }
+        if (updated.contentType === 'image' && changed.includes('image')) {
           setImgVersion((v) => v + 1);
           setNaturalPx({ w: 0, h: 0 });
           flashHint('已同步最新图片');

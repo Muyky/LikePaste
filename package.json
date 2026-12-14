@@ -8,6 +8,7 @@
     "dev": "vite",
     "check:i18n": "node scripts/check-i18n.mjs",
     "build": "node scripts/check-i18n.mjs && tsc && vite build",
+    "test": "vitest run",
     "preview": "vite preview",
     "tauri": "tauri"
   },
@@ -38,6 +39,7 @@
     "@vitejs/plugin-react": "^4.4.1",
     "tailwindcss": "^4.1.4",
     "typescript": "^5.8.3",
-    "vite": "^6.3.3"
+    "vite": "^6.3.3",
+    "vitest": "^5.1.2"
   }
 }

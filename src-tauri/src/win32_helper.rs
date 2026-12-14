@@ -99,9 +99,9 @@ pub mod platform {
     use windows::Win32::UI::WindowsAndMessaging::{
         BringWindowToTop, DestroyIcon, DrawIconEx, EnumWindows, GetCursorPos, GetForegroundWindow,
         GetWindowLongW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
-        IsWindowVisible, SetForegroundWindow, SetWindowLongW, ShowWindow, DI_NORMAL, GWL_EXSTYLE,
-        HICON, SW_HIDE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        WS_EX_TRANSPARENT,
+        IsWindowVisible, MessageBoxW, SetForegroundWindow, SetWindowLongW, ShowWindow, DI_NORMAL,
+        GWL_EXSTYLE, HICON, IDYES, MB_ICONERROR, MB_ICONWARNING, MB_OK, MB_YESNO, SW_HIDE,
+        SW_SHOWNOACTIVATE, SW_SHOWNORMAL, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
     };
 
     const CF_HDROP_ID: u32 = 15;
@@ -1608,6 +1608,32 @@ pub mod platform {
             }
         }
     }
+
+    pub fn show_startup_error_box(title: &str, message: &str) {
+        let title_w: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+        let msg_w: Vec<u16> = message.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            let _ = MessageBoxW(
+                HWND(std::ptr::null_mut()),
+                windows::core::PCWSTR(msg_w.as_ptr()),
+                windows::core::PCWSTR(title_w.as_ptr()),
+                MB_OK | MB_ICONERROR,
+            );
+        }
+    }
+
+    pub fn ask_yes_no_box(title: &str, message: &str) -> bool {
+        let title_w: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+        let msg_w: Vec<u16> = message.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            MessageBoxW(
+                HWND(std::ptr::null_mut()),
+                windows::core::PCWSTR(msg_w.as_ptr()),
+                windows::core::PCWSTR(title_w.as_ptr()),
+                MB_YESNO | MB_ICONWARNING,
+            ) == IDYES
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -1648,6 +1674,8 @@ pub mod platform {
     pub fn set_window_bounds_atomic(_hwnd_raw: isize, _x: i32, _y: i32, _w: i32, _h: i32) {}
     pub fn set_window_bounds_fast(_hwnd_raw: isize, _x: i32, _y: i32, _w: i32, _h: i32) {}
     pub fn is_foreground_fullscreen() -> bool { false }
+    pub fn show_startup_error_box(_title: &str, _message: &str) {}
+    pub fn ask_yes_no_box(_title: &str, _message: &str) -> bool { false }
     pub fn start_native_file_drag(_file_path: &Path) -> Result<(), String> { Ok(()) }
     pub fn get_monitor_work_area_at_point(_x: i32, _y: i32) -> Option<MonitorRect> { None }
     pub fn get_cursor_monitor_work_area() -> Option<MonitorRect> { None }

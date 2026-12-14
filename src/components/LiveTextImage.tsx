@@ -1,6 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Hand, Maximize2, Minus, Plus, ScanText } from 'lucide-react';
 import { copyTextOnly, ensureItemOcrLayout, resolveImageSrc } from '../lib/api';
+import {
+  clampPan,
+  computeActualPercent,
+  computeFitSize,
+  computeZoomToPoint,
+} from '../lib/imageStageMath';
 import type { ClipboardItem, OcrLayout, OcrWordBox } from '../types';
 
 interface LiveTextImageProps {
@@ -9,6 +15,8 @@ interface LiveTextImageProps {
   interactive?: boolean;
   autoFetchLayout?: boolean;
   maxDim?: number;
+  thumbDim?: number;
+  deferFullMs?: number;
   zoomable?: boolean;
   checkerboard?: boolean;
   className?: string;
@@ -213,6 +221,8 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
   interactive = true,
   autoFetchLayout = true,
   maxDim = 2048,
+  thumbDim,
+  deferFullMs = 0,
   zoomable = false,
   checkerboard = false,
   className = '',
@@ -233,8 +243,13 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [boxSize, setBoxSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [imgReady, setImgReady] = useState(false);
+  const [fullAllowed, setFullAllowed] = useState(() => !(deferFullMs > 0 && thumbDim));
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const panRef = useRef(pan);
+  panRef.current = pan;
   const [panMode, setPanMode] = useState(false);
   const [spacePanning, setSpacePanning] = useState(false);
   const [isDraggingPan, setIsDraggingPan] = useState(false);
@@ -263,14 +278,20 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
     return null;
   }, [item.metadataJson]);
 
-  // Reset zoom/pan/ready state whenever item changes
+  // Reset zoom/pan/ready state whenever item changes, and optionally defer full-res decode behind thumbnail
   useEffect(() => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
     setPanMode(false);
     setUseOriginalSrc(!zoomable);
     setImgReady(false);
-  }, [item.id, zoomable]);
+    if (deferFullMs > 0 && thumbDim) {
+      setFullAllowed(false);
+      const timer = window.setTimeout(() => setFullAllowed(true), deferFullMs);
+      return () => window.clearTimeout(timer);
+    }
+    setFullAllowed(true);
+  }, [item.id, zoomable, deferFullMs, thumbDim]);
 
   // Sync layout and reset natural size when item changes.
   // IMPORTANT: callbacks are stored in refs so parent re-renders never cancel an in-flight OCR request.
@@ -356,15 +377,10 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
     return naturalSize;
   }, [metaNaturalDims, naturalSize]);
 
-  const renderedSize = useMemo(() => {
-    if (boxSize.w <= 0 || boxSize.h <= 0) return { w: 0, h: 0 };
-    if (effectiveNatural.w <= 0 || effectiveNatural.h <= 0) return { w: 0, h: 0 };
-    const ratio = Math.min(boxSize.w / effectiveNatural.w, boxSize.h / effectiveNatural.h);
-    return {
-      w: Math.max(1, Math.floor(effectiveNatural.w * ratio)),
-      h: Math.max(1, Math.floor(effectiveNatural.h * ratio)),
-    };
-  }, [boxSize, effectiveNatural]);
+  const renderedSize = useMemo(
+    () => computeFitSize(boxSize, effectiveNatural),
+    [boxSize, effectiveNatural]
+  );
 
   // Upgrade preview image to full original resolution seamlessly once zoomed in
   useEffect(() => {
@@ -373,37 +389,43 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
     }
   }, [zoomable, useOriginalSrc, zoom]);
 
-  const actualPct = useMemo(() => {
-    if (effectiveNatural.w <= 0 || renderedSize.w <= 0) return Math.round(zoom * 100);
-    return Math.max(1, Math.round(((renderedSize.w * zoom) / effectiveNatural.w) * 100));
-  }, [effectiveNatural.w, renderedSize.w, zoom]);
+  const actualPct = useMemo(
+    () => computeActualPercent(renderedSize.w, effectiveNatural.w, zoom),
+    [effectiveNatural.w, renderedSize.w, zoom]
+  );
 
   const zoomToPoint = useCallback(
     (nextZoomRaw: number, clientX?: number, clientY?: number) => {
-      const clamped = Math.max(0.5, Math.min(8, nextZoomRaw));
-      if (clamped <= 1.01) {
-        setZoom(1);
-        setPan({ x: 0, y: 0 });
-        return;
+      let cursorOffset: { x: number; y: number } | undefined;
+      if (clientX !== undefined && clientY !== undefined && containerRef.current) {
+        const rect = containerRef.current.getBoundingClientRect();
+        cursorOffset = {
+          x: clientX - (rect.left + rect.width / 2),
+          y: clientY - (rect.top + rect.height / 2),
+        };
       }
-      setZoom((prevZoom) => {
-        const k = clamped / prevZoom;
-        if (clientX !== undefined && clientY !== undefined && containerRef.current) {
-          const rect = containerRef.current.getBoundingClientRect();
-          const cx = clientX - (rect.left + rect.width / 2);
-          const cy = clientY - (rect.top + rect.height / 2);
-          setPan((prevPan) => ({
-            x: cx - (cx - prevPan.x) * k,
-            y: cy - (cy - prevPan.y) * k,
-          }));
-        } else {
-          setPan((prevPan) => ({ x: prevPan.x * k, y: prevPan.y * k }));
-        }
-        return clamped;
+      const next = computeZoomToPoint({
+        prevZoom: zoomRef.current,
+        prevPan: panRef.current,
+        nextZoom: nextZoomRaw,
+        rendered: renderedSize,
+        box: boxSize,
+        cursorOffset,
       });
+      zoomRef.current = next.zoom;
+      panRef.current = next.pan;
+      setZoom(next.zoom);
+      setPan(next.pan);
     },
-    []
+    [renderedSize, boxSize]
   );
+
+  const resetFit = useCallback(() => {
+    zoomRef.current = 1;
+    panRef.current = { x: 0, y: 0 };
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, []);
 
   const toggleFitOrActual = useCallback(
     (clientX?: number, clientY?: number) => {
@@ -411,8 +433,7 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
       const actualZoom = Math.max(1, Math.min(8, effectiveNatural.w / renderedSize.w));
       if (zoom > 1.05 || actualZoom <= 1.05) {
         if (zoom > 1.05) {
-          setZoom(1);
-          setPan({ x: 0, y: 0 });
+          resetFit();
         } else {
           zoomToPoint(2, clientX, clientY);
         }
@@ -421,10 +442,10 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
         zoomToPoint(actualZoom, clientX, clientY);
       }
     },
-    [zoomable, renderedSize.w, effectiveNatural.w, zoom, zoomToPoint]
+    [zoomable, renderedSize.w, effectiveNatural.w, zoom, resetFit, zoomToPoint]
   );
 
-  // Keyboard zoom/pan shortcuts: Ctrl+/-/0/9, Space hold for hand pan, Arrow keys pan when zoomed
+  // Keyboard zoom/pan shortcuts: Ctrl+/-/0/1/9, Space hold for hand pan, Arrow keys pan when zoomed
   useEffect(() => {
     if (!zoomable) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -449,18 +470,17 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
           zoomToPoint(zoom / 1.25);
           return;
         }
-        if (e.key === '0') {
+        if (e.key === '0' || e.key === '9') {
+          e.preventDefault();
+          resetFit();
+          return;
+        }
+        if (e.key === '1') {
           e.preventDefault();
           if (renderedSize.w > 0 && effectiveNatural.w > 0) {
             setUseOriginalSrc(true);
             zoomToPoint(Math.max(0.5, Math.min(8, effectiveNatural.w / renderedSize.w)));
           }
-          return;
-        }
-        if (e.key === '9') {
-          e.preventDefault();
-          setZoom(1);
-          setPan({ x: 0, y: 0 });
           return;
         }
       }
@@ -470,19 +490,19 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
         if (e.key === 'ArrowLeft') {
           e.preventDefault();
           e.stopPropagation();
-          setPan((p) => ({ ...p, x: p.x + step }));
+          setPan((p) => clampPan({ x: p.x + step, y: p.y }, zoomRef.current, renderedSize, boxSize));
         } else if (e.key === 'ArrowRight') {
           e.preventDefault();
           e.stopPropagation();
-          setPan((p) => ({ ...p, x: p.x - step }));
+          setPan((p) => clampPan({ x: p.x - step, y: p.y }, zoomRef.current, renderedSize, boxSize));
         } else if (e.key === 'ArrowUp') {
           e.preventDefault();
           e.stopPropagation();
-          setPan((p) => ({ ...p, y: p.y + step }));
+          setPan((p) => clampPan({ x: p.x, y: p.y + step }, zoomRef.current, renderedSize, boxSize));
         } else if (e.key === 'ArrowDown') {
           e.preventDefault();
           e.stopPropagation();
-          setPan((p) => ({ ...p, y: p.y - step }));
+          setPan((p) => clampPan({ x: p.x, y: p.y - step }, zoomRef.current, renderedSize, boxSize));
         }
       }
     };
@@ -495,9 +515,10 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [zoomable, zoom, renderedSize.w, effectiveNatural.w, zoomToPoint]);
+  }, [zoomable, zoom, renderedSize, boxSize, effectiveNatural.w, resetFit, zoomToPoint]);
 
-  const isPanActive = zoomable && zoom > 1.01 && (panMode || spacePanning);
+  const lines = localLayout?.lines ?? [];
+  const isPanActive = zoomable && zoom > 1.01 && (panMode || spacePanning || lines.length === 0);
 
   const handleStageWheel = useCallback(
     (e: React.WheelEvent) => {
@@ -512,7 +533,7 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
 
   const handleStageMouseDown = (e: React.MouseEvent) => {
     if (!zoomable || zoom <= 1.01) return;
-    // Allow panning with middle button, Alt+Left, Space+Left, or active Pan Mode
+    // Allow panning with middle button, Alt+Left, Space+Left, active Pan Mode, or direct left-drag when no OCR overlay
     if (e.button === 1 || (e.button === 0 && (isPanActive || e.altKey))) {
       e.preventDefault();
       e.stopPropagation();
@@ -526,10 +547,17 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
       const onMove = (ev: MouseEvent) => {
         const drag = panDragRef.current;
         if (!drag) return;
-        setPan({
-          x: drag.origX + (ev.clientX - drag.startX),
-          y: drag.origY + (ev.clientY - drag.startY),
-        });
+        const clamped = clampPan(
+          {
+            x: drag.origX + (ev.clientX - drag.startX),
+            y: drag.origY + (ev.clientY - drag.startY),
+          },
+          zoomRef.current,
+          renderedSize,
+          boxSize
+        );
+        panRef.current = clamped;
+        setPan(clamped);
       };
       const onUp = () => {
         panDragRef.current = null;
@@ -659,11 +687,12 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
     return { raw: q, compact: q.replace(/\s+/g, '') };
   }, [highlightQuery]);
 
-  const lines = localLayout?.lines ?? [];
   const coordW = localLayout?.width || effectiveNatural.w || 1;
   const coordH = localLayout?.height || effectiveNatural.h || 1;
   const layerScale = renderedSize.w > 0 && coordW > 0 ? renderedSize.w / coordW : 1;
-  const imgSrc = resolveImageSrc(item.textContent, useOriginalSrc ? undefined : maxDim);
+  const thumbSrc = thumbDim && thumbDim < maxDim ? resolveImageSrc(item.textContent, thumbDim) : null;
+  const fullSrc = fullAllowed ? resolveImageSrc(item.textContent, useOriginalSrc ? undefined : maxDim) : null;
+  const showThumb = Boolean(thumbSrc && !imgReady);
   const isPixelated = zoomable && actualPct >= 400;
 
   return (
@@ -709,39 +738,68 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
             : {}),
         }}
         className={[
-          'relative flex max-h-full max-w-full shrink-0 items-center justify-center leading-none transition-opacity duration-120',
-          imgReady ? 'opacity-100' : 'opacity-0',
+          'relative flex max-h-full max-w-full shrink-0 items-center justify-center leading-none transition-opacity duration-150',
+          imgReady || showThumb ? 'opacity-100' : 'opacity-0',
         ].join(' ')}
       >
-        <img
-          ref={imgRef}
-          src={imgSrc}
-          alt={item.previewTitle || '剪贴板图片'}
-          draggable={false}
-          style={isPixelated ? { imageRendering: 'pixelated' } : undefined}
-          onLoad={(e) => {
-            const target = e.currentTarget;
-            if (target.naturalWidth > 0 && target.naturalHeight > 0) {
-              setNaturalSize({
-                w: target.naturalWidth,
-                h: target.naturalHeight,
-              });
+        {thumbSrc && showThumb && (
+          <img
+            src={thumbSrc}
+            alt=""
+            draggable={false}
+            style={isPixelated ? { imageRendering: 'pixelated' } : undefined}
+            onLoad={(e) => {
+              const target = e.currentTarget;
+              if (target.naturalWidth > 0 && target.naturalHeight > 0 && naturalSize.w === 0) {
+                setNaturalSize({
+                  w: target.naturalWidth,
+                  h: target.naturalHeight,
+                });
+              }
+            }}
+            className={
+              renderedSize.w > 0 && renderedSize.h > 0
+                ? `pointer-events-none block h-full w-full select-none object-contain ${imgClassName}`
+                : `pointer-events-none block max-h-full max-w-full w-auto h-auto select-none object-contain ${imgClassName}`
             }
-            if (typeof target.decode === 'function') {
-              target
-                .decode()
-                .catch(() => {})
-                .finally(() => setImgReady(true));
-            } else {
-              setImgReady(true);
-            }
-          }}
-          className={
-            renderedSize.w > 0 && renderedSize.h > 0
-              ? `block h-full w-full select-none object-contain ${imgClassName}`
-              : `block max-h-full max-w-full w-auto h-auto select-none object-contain ${imgClassName}`
-          }
-        />
+          />
+        )}
+        {fullSrc && (
+          <img
+            ref={imgRef}
+            src={fullSrc}
+            alt={item.previewTitle || '剪贴板图片'}
+            draggable={false}
+            style={isPixelated ? { imageRendering: 'pixelated' } : undefined}
+            onLoad={(e) => {
+              const target = e.currentTarget;
+              if (target.naturalWidth > 0 && target.naturalHeight > 0) {
+                setNaturalSize({
+                  w: target.naturalWidth,
+                  h: target.naturalHeight,
+                });
+              }
+              if (typeof target.decode === 'function') {
+                target
+                  .decode()
+                  .catch(() => {})
+                  .finally(() => setImgReady(true));
+              } else {
+                setImgReady(true);
+              }
+            }}
+            className={[
+              renderedSize.w > 0 && renderedSize.h > 0
+                ? `block h-full w-full select-none object-contain ${imgClassName}`
+                : `block max-h-full max-w-full w-auto h-auto select-none object-contain ${imgClassName}`,
+              thumbSrc
+                ? `transition-opacity duration-150 ${imgReady ? 'opacity-100' : 'pointer-events-none absolute inset-0 opacity-0'}`
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          />
+        )}
 
         {/* macOS Preview-grade Live Text layer:
             built in natural pixel coordinates + uniform outer scale(renderedW / naturalW),
@@ -949,11 +1007,8 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
               </button>
               <button
                 type="button"
-                title="适合窗口 (Ctrl+9)"
-                onClick={() => {
-                  setZoom(1);
-                  setPan({ x: 0, y: 0 });
-                }}
+                title="适合窗口 (Ctrl+0)"
+                onClick={resetFit}
                 className="rounded-full p-1 text-white/80 hover:bg-white/15 hover:text-white"
               >
                 <Maximize2 className="h-3 w-3" />

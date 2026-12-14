@@ -22,7 +22,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import { openImageStudio, openPinImageWindow, resolveImageSrc } from '../lib/api';
-import { LiveTextImage } from './LiveTextImage';
+import { ImageStage } from './ImageStage';
 import {
   formatRelativeTime,
   getContrastText,
@@ -168,13 +168,6 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
   const isColor = item.contentType === 'color';
   const isLink = item.contentType === 'link';
   const isFiles = item.contentType === 'files';
-  const [heavyReady, setHeavyReady] = useState(false);
-
-  useEffect(() => {
-    setHeavyReady(false);
-    const timer = window.setTimeout(() => setHeavyReady(true), 120);
-    return () => window.clearTimeout(timer);
-  }, [item.id]);
 
   const isEditableText =
     item.contentType === 'text' || item.contentType === 'code' || item.contentType === 'link';
@@ -466,20 +459,16 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
             </span>
           </div>
         ) : isImage ? (
-          <div className="flex h-full items-center justify-center overflow-hidden rounded-xl bg-slate-900/[0.04] p-2.5 dark:bg-black/35">
-            {heavyReady ? (
-              <LiveTextImage
-                item={item}
-                highlightQuery={searchQuery}
-                maxDim={1024}
-                imgClassName="rounded-lg shadow-md"
-              />
-            ) : (
-              <div className="text-xs text-slate-400">
-                {en ? 'Loading preview...' : '加载预览中...'}
-              </div>
-            )}
-          </div>
+          <ImageStage
+            item={item}
+            highlightQuery={searchQuery}
+            maxDim={1024}
+            thumbDim={480}
+            deferFullMs={120}
+            zoomable={true}
+            className="p-2.5 dark:bg-black/35"
+            imgClassName="rounded-lg shadow-md"
+          />
         ) : isLink ? (
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-500/20 bg-blue-500/8 px-3 py-2.5">

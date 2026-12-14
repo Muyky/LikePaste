@@ -1016,19 +1016,39 @@ export async function getClipboardStats(): Promise<ClipboardStats> {
   };
 }
 
-export async function subscribeClipboardCleared(onClear: () => void): Promise<() => void> {
+export async function subscribeItemCreated(
+  onCreated: (item: ClipboardItem) => void
+): Promise<() => void> {
   if (!isTauriRuntime()) return () => {};
-  return listen('clipboard-cleared', () => onClear());
+  return listen<{ item: ClipboardItem }>('item-created', (event) => {
+    if (event.payload?.item) onCreated(event.payload.item);
+  });
 }
 
-export async function subscribeClipboardUpdates(
-  onUpdate: (item: ClipboardItem) => void
+export async function subscribeItemUpdated(
+  onUpdated: (payload: { item: ClipboardItem; changed: string[] }) => void
 ): Promise<() => void> {
-  if (!isTauriRuntime()) {
-    return () => {};
-  }
-  return listen<ClipboardItem>('clipboard-updated', (event) => {
-    onUpdate(event.payload);
+  if (!isTauriRuntime()) return () => {};
+  return listen<{ item: ClipboardItem; changed: string[] }>('item-updated', (event) => {
+    if (event.payload?.item) onUpdated(event.payload);
+  });
+}
+
+export async function subscribeItemDeleted(
+  onDeleted: (ids: number[]) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<{ ids: number[] }>('item-deleted', (event) => {
+    if (Array.isArray(event.payload?.ids)) onDeleted(event.payload.ids);
+  });
+}
+
+export async function subscribeShelfRefresh(
+  onRefresh: (reason: string) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<{ reason: string }>('shelf-refresh', (event) => {
+    onRefresh(event.payload?.reason ?? 'refresh');
   });
 }
 

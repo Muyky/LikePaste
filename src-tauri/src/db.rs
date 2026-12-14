@@ -17,6 +17,7 @@ struct DeletedItemSnapshot {
     raw_formats: Vec<(String, Vec<u8>)>,
     ocr_layout_json: Option<String>,
     trashed_image: Option<(String, String)>,
+    pinned_cards: Vec<crate::models::PinnedCard>,
 }
 
 pub struct Database {
@@ -355,6 +356,15 @@ impl Database {
     }
 
     pub fn upsert_item(&self, payload: NewClipboardPayload, max_history: usize) -> Result<ClipboardItem, String> {
+        self.upsert_item_with_status(payload, max_history)
+            .map(|(item, _)| item)
+    }
+
+    pub fn upsert_item_with_status(
+        &self,
+        payload: NewClipboardPayload,
+        max_history: usize,
+    ) -> Result<(ClipboardItem, bool), String> {
         let mut hasher = Sha256::new();
         hasher.update(payload.content_type.as_str().as_bytes());
         hasher.update(b"::");
@@ -477,7 +487,7 @@ impl Database {
         for p in orphan_paths {
             self.remove_managed_image(&p);
         }
-        Ok(item)
+        Ok((item, existing_id.is_none()))
     }
 
     fn build_fts_query(q: &str) -> Option<String> {
@@ -775,6 +785,38 @@ impl Database {
             .optional()
             .unwrap_or(None);
 
+        let mut pinned_cards = Vec::new();
+        if let Ok(mut stmt) = tx.prepare(
+            "SELECT id, item_id, kind, x, y, w, h, capsule_w, capsule_h, opacity, form, dock_edge, always_on_top, title, color, extra_item_ids, created_at, updated_at
+             FROM pinned_cards WHERE item_id = ?1",
+        ) {
+            if let Ok(rows) = stmt.query_map(params![id], |r| {
+                let extra_raw: Option<String> = r.get(15)?;
+                Ok(crate::models::PinnedCard {
+                    id: r.get(0)?,
+                    item_id: r.get(1)?,
+                    kind: r.get(2)?,
+                    x: r.get(3)?,
+                    y: r.get(4)?,
+                    w: r.get(5)?,
+                    h: r.get(6)?,
+                    capsule_w: r.get(7)?,
+                    capsule_h: r.get(8)?,
+                    opacity: r.get(9)?,
+                    form: r.get(10)?,
+                    dock_edge: r.get(11)?,
+                    always_on_top: r.get::<_, i64>(12)? != 0,
+                    title: r.get(13)?,
+                    color: r.get(14)?,
+                    extra_item_ids: Self::parse_extra_ids(extra_raw),
+                    created_at: r.get(16)?,
+                    updated_at: r.get(17)?,
+                })
+            }) {
+                pinned_cards = rows.flatten().collect();
+            }
+        }
+
         Some(DeletedItemSnapshot {
             item,
             html_content,
@@ -782,6 +824,7 @@ impl Database {
             raw_formats,
             ocr_layout_json,
             trashed_image: None,
+            pinned_cards,
         })
     }
 
@@ -1485,11 +1528,11 @@ impl Database {
         Ok((deleted, deleted_card_ids))
     }
 
-    pub fn undo_last_delete(&self) -> Result<Vec<ClipboardItem>, String> {
+    pub fn undo_last_delete(&self) -> Result<(Vec<ClipboardItem>, Vec<crate::models::PinnedCard>), String> {
         let mut batch = {
             let mut stack = self.undo_stack.lock().map_err(|e| e.to_string())?;
             let Some(b) = stack.pop() else {
-                return Ok(Vec::new());
+                return Ok((Vec::new(), Vec::new()));
             };
             b
         };
@@ -1513,12 +1556,17 @@ impl Database {
             }
         }
 
-        let db_res: Result<Vec<ClipboardItem>, String> = (|| {
+        let db_res: Result<(Vec<ClipboardItem>, Vec<crate::models::PinnedCard>), String> = (|| {
             let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
             let tx = conn.transaction().map_err(|e| e.to_string())?;
             let mut restored = Vec::new();
+            let mut restored_cards = Vec::new();
+            let mut old_to_new_id: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
+            let mut pending_cards: Vec<(i64, crate::models::PinnedCard)> = Vec::new();
 
+            // Pass 1: restore items and record old_id -> new_id mapping
             for snap in &batch {
+                let old_id = snap.item.id;
                 let mut item = snap.item.clone();
                 if item.expires_at.map(|exp| exp <= now).unwrap_or(false) {
                     continue;
@@ -1575,6 +1623,7 @@ impl Database {
                     tx.last_insert_rowid()
                 };
 
+                old_to_new_id.insert(old_id, new_id);
                 item.id = new_id;
                 for &pid in &item.pinboard_ids {
                     let _ = tx.execute(
@@ -1594,11 +1643,104 @@ impl Database {
                         params![new_id, layout_json, crate::ocr::CURRENT_OCR_VERSION, item.updated_at],
                     );
                 }
+                for card_snap in &snap.pinned_cards {
+                    pending_cards.push((new_id, card_snap.clone()));
+                }
                 restored.push(item);
             }
 
+            // Pass 2: restore pinned_cards with remapped extra_item_ids; fail transaction on error
+            let mut inserted_card_ids: std::collections::HashSet<i64> =
+                std::collections::HashSet::new();
+            for (new_primary_id, card_snap) in pending_cards {
+                let remapped_extras: Vec<i64> = card_snap
+                    .extra_item_ids
+                    .iter()
+                    .map(|eid| old_to_new_id.get(eid).copied().unwrap_or(*eid))
+                    .collect();
+                let extra_json = if remapped_extras.is_empty() {
+                    None
+                } else {
+                    Some(serde_json::to_string(&remapped_extras).map_err(|e| e.to_string())?)
+                };
+                tx.execute(
+                    "INSERT INTO pinned_cards (
+                        item_id, kind, x, y, w, h, capsule_w, capsule_h, opacity,
+                        form, dock_edge, always_on_top, title, color, extra_item_ids,
+                        created_at, updated_at
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+                    params![
+                        new_primary_id,
+                        card_snap.kind,
+                        card_snap.x,
+                        card_snap.y,
+                        card_snap.w,
+                        card_snap.h,
+                        card_snap.capsule_w,
+                        card_snap.capsule_h,
+                        card_snap.opacity,
+                        card_snap.form,
+                        card_snap.dock_edge,
+                        if card_snap.always_on_top { 1i64 } else { 0i64 },
+                        card_snap.title,
+                        card_snap.color,
+                        extra_json,
+                        card_snap.created_at,
+                        card_snap.updated_at,
+                    ],
+                )
+                .map_err(|e| format!("恢复桌面贴卡失败: {e}"))?;
+                let new_card_id = tx.last_insert_rowid();
+                inserted_card_ids.insert(new_card_id);
+                let mut restored_card = card_snap;
+                restored_card.id = new_card_id;
+                restored_card.item_id = Some(new_primary_id);
+                restored_card.extra_item_ids = remapped_extras;
+                restored_cards.push(restored_card);
+            }
+
+            // Pass 3: remap extra_item_ids on any live multi-image cards referencing restored items
+            if !old_to_new_id.is_empty() {
+                let live_updates: Vec<(i64, Vec<i64>)> = {
+                    let mut stmt = tx
+                        .prepare(
+                            "SELECT id, extra_item_ids FROM pinned_cards
+                             WHERE extra_item_ids IS NOT NULL AND extra_item_ids != ''",
+                        )
+                        .map_err(|e| e.to_string())?;
+                    let rows = stmt
+                        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+                        .map_err(|e| e.to_string())?;
+                    let mut updates = Vec::new();
+                    for row in rows.flatten() {
+                        let (cid, raw) = row;
+                        if inserted_card_ids.contains(&cid) {
+                            continue;
+                        }
+                        let parsed = Self::parse_extra_ids(Some(raw));
+                        if parsed.iter().any(|eid| old_to_new_id.contains_key(eid)) {
+                            let remapped: Vec<i64> = parsed
+                                .into_iter()
+                                .map(|eid| old_to_new_id.get(&eid).copied().unwrap_or(eid))
+                                .collect();
+                            updates.push((cid, remapped));
+                        }
+                    }
+                    updates
+                };
+                for (cid, remapped) in live_updates {
+                    let extra_json =
+                        serde_json::to_string(&remapped).map_err(|e| e.to_string())?;
+                    tx.execute(
+                        "UPDATE pinned_cards SET extra_item_ids = ?1 WHERE id = ?2",
+                        params![extra_json, cid],
+                    )
+                    .map_err(|e| format!("更新多图贴卡关联失败: {e}"))?;
+                }
+            }
+
             tx.commit().map_err(|e| e.to_string())?;
-            Ok(restored)
+            Ok((restored, restored_cards))
         })();
 
         match db_res {
@@ -3343,7 +3485,7 @@ mod tests {
         db.delete_item(item.id).unwrap();
         assert!(db.get_item_by_id(item.id).unwrap().is_none());
 
-        let restored = db.undo_last_delete().unwrap();
+        let (restored, _cards) = db.undo_last_delete().unwrap();
         assert_eq!(restored.len(), 1);
         assert_eq!(restored[0].text_content, "undoable clipboard item");
         assert!(restored[0].pinboard_ids.contains(&pid));
@@ -3390,7 +3532,7 @@ mod tests {
         db.delete_item(item.id).unwrap();
         assert!(!img_path.exists());
 
-        let restored = db.undo_last_delete().unwrap();
+        let (restored, _cards) = db.undo_last_delete().unwrap();
         assert_eq!(restored.len(), 1);
         assert!(img_path.exists());
         assert_eq!(std::fs::read(&img_path).unwrap(), payload_bytes);
@@ -3398,7 +3540,79 @@ mod tests {
         // clear_unpinned should invalidate undo stack
         db.delete_item(restored[0].id).unwrap();
         db.clear_unpinned().unwrap();
-        assert!(db.undo_last_delete().unwrap().is_empty());
+        assert!(db.undo_last_delete().unwrap().0.is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_and_undo_restores_pinned_cards() {
+        let dir = std::env::temp_dir().join(format!(
+            "likepaste_undo_pin_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let db = Database::open(&dir.join("test.db"), dir.join("images")).unwrap();
+        let item = db
+            .upsert_item(
+                NewClipboardPayload {
+                    content_type: ContentType::Text,
+                    text_content: "pinned note".to_string(),
+                    preview_title: None,
+                    metadata_json: None,
+                    source_app: "Notepad".to_string(),
+                    source_color: "#3B82F6".to_string(),
+                    source_icon: None,
+                    is_favorite: false,
+                    is_sensitive: false,
+                    expires_at: None,
+                    html_content: None,
+                    rtf_content: None,
+                },
+                100,
+            )
+            .unwrap();
+        let card = db
+            .create_pinned_card(
+                Some(item.id),
+                "text",
+                120,
+                220,
+                320,
+                240,
+                240,
+                "capsule",
+                Some("My Pin".to_string()),
+                "blue",
+            )
+            .unwrap();
+        db.update_pinned_card(
+            card.id,
+            crate::models::PinnedCardPatch {
+                opacity: Some(0.85),
+                always_on_top: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let deleted_cards = db.delete_item(item.id).unwrap();
+        assert_eq!(deleted_cards, vec![card.id]);
+        assert!(db.list_pinned_cards().unwrap().is_empty());
+
+        let (restored, restored_cards) = db.undo_last_delete().unwrap();
+        assert_eq!(restored.len(), 1);
+        assert_eq!(restored_cards.len(), 1);
+        assert_eq!(restored_cards[0].item_id, Some(restored[0].id));
+        assert_eq!(restored_cards[0].form, "capsule");
+        assert_eq!(restored_cards[0].color, "blue");
+        assert_eq!(restored_cards[0].title.as_deref(), Some("My Pin"));
+        assert!(!restored_cards[0].always_on_top);
+        assert!((restored_cards[0].opacity - 0.85).abs() < 0.01);
+
+        let db_cards = db.list_pinned_cards().unwrap();
+        assert_eq!(db_cards.len(), 1);
+        assert_eq!(db_cards[0].item_id, Some(restored[0].id));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -3433,6 +3647,180 @@ mod tests {
         assert_eq!(reloaded.image_quick_access_max_cards, 5);
         let on_disk = std::fs::read_to_string(dir.join("settings.json")).unwrap();
         assert!(on_disk.contains("\"en-US\""));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_and_undo_remaps_multi_image_extra_item_ids() {
+        let dir = std::env::temp_dir().join(format!(
+            "likepaste_undo_extra_ids_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let db = Database::open(&dir.join("test.db"), dir.join("images")).unwrap();
+        let item1 = db
+            .upsert_item(
+                NewClipboardPayload {
+                    content_type: ContentType::Text,
+                    text_content: "primary-img-item".to_string(),
+                    preview_title: None,
+                    metadata_json: None,
+                    source_app: "Test".to_string(),
+                    source_color: "#000000".to_string(),
+                    source_icon: None,
+                    is_favorite: false,
+                    is_sensitive: false,
+                    expires_at: None,
+                    html_content: None,
+                    rtf_content: None,
+                },
+                50,
+            )
+            .unwrap();
+        let item2 = db
+            .upsert_item(
+                NewClipboardPayload {
+                    content_type: ContentType::Text,
+                    text_content: "secondary-img-item".to_string(),
+                    preview_title: None,
+                    metadata_json: None,
+                    source_app: "Test".to_string(),
+                    source_color: "#000000".to_string(),
+                    source_icon: None,
+                    is_favorite: false,
+                    is_sensitive: false,
+                    expires_at: None,
+                    html_content: None,
+                    rtf_content: None,
+                },
+                50,
+            )
+            .unwrap();
+        let card = db
+            .create_pinned_card(
+                Some(item1.id),
+                "image",
+                10,
+                20,
+                300,
+                200,
+                220,
+                "card",
+                None,
+                "default",
+            )
+            .unwrap();
+        db.update_pinned_card(
+            card.id,
+            crate::models::PinnedCardPatch {
+                extra_item_ids: Some(vec![item2.id]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        // Case A: delete only secondary item while live card remains, then undo -> live card extra_item_ids remapped
+        db.delete_item(item2.id).unwrap();
+        let (restored2, _) = db.undo_last_delete().unwrap();
+        assert_eq!(restored2.len(), 1);
+        let new_item2_id = restored2[0].id;
+        assert_ne!(new_item2_id, item2.id);
+        let live_card = db.get_pinned_card(card.id).unwrap().unwrap();
+        assert_eq!(live_card.extra_item_ids, vec![new_item2_id]);
+
+        // Case B: batch delete both items -> undo restores card with remapped primary + extra_item_ids
+        let (del_count, deleted_cids) = db.delete_items_batch(vec![item1.id, new_item2_id]).unwrap();
+        assert_eq!(del_count, 2);
+        assert_eq!(deleted_cids, vec![card.id]);
+        let (restored_both, restored_cards) = db.undo_last_delete().unwrap();
+        assert_eq!(restored_both.len(), 2);
+        assert_eq!(restored_cards.len(), 1);
+        let restored_primary = restored_both
+            .iter()
+            .find(|it| it.text_content == "primary-img-item")
+            .unwrap();
+        let restored_secondary = restored_both
+            .iter()
+            .find(|it| it.text_content == "secondary-img-item")
+            .unwrap();
+        assert_eq!(restored_cards[0].item_id, Some(restored_primary.id));
+        assert_eq!(restored_cards[0].extra_item_ids, vec![restored_secondary.id]);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn undo_rolls_back_on_pinned_card_insert_failure() {
+        let dir = std::env::temp_dir().join(format!(
+            "likepaste_undo_rollback_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let db = Database::open(&dir.join("test.db"), dir.join("images")).unwrap();
+        let item = db
+            .upsert_item(
+                NewClipboardPayload {
+                    content_type: ContentType::Text,
+                    text_content: "rollback-pin-test".to_string(),
+                    preview_title: None,
+                    metadata_json: None,
+                    source_app: "Test".to_string(),
+                    source_color: "#000000".to_string(),
+                    source_icon: None,
+                    is_favorite: false,
+                    is_sensitive: false,
+                    expires_at: None,
+                    html_content: None,
+                    rtf_content: None,
+                },
+                50,
+            )
+            .unwrap();
+        db.create_pinned_card(
+            Some(item.id),
+            "text",
+            50,
+            50,
+            240,
+            180,
+            200,
+            "card",
+            None,
+            "default",
+        )
+        .unwrap();
+        db.delete_item(item.id).unwrap();
+
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute_batch(
+                "CREATE TRIGGER fail_pinned_insert BEFORE INSERT ON pinned_cards
+                 BEGIN
+                   SELECT RAISE(ABORT, 'forced fail');
+                 END;",
+            )
+            .unwrap();
+        }
+
+        let err = db.undo_last_delete().unwrap_err();
+        assert!(err.contains("forced fail"));
+        // Item must not have been committed into items table
+        assert!(db
+            .list_items(None, None, None, None, None, 50, 0, None)
+            .unwrap()
+            .is_empty());
+
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute_batch("DROP TRIGGER fail_pinned_insert;").unwrap();
+        }
+
+        // Batch must still be on undo_stack and succeed once trigger is gone
+        let (restored, restored_cards) = db.undo_last_delete().unwrap();
+        assert_eq!(restored.len(), 1);
+        assert_eq!(restored_cards.len(), 1);
+        assert_eq!(restored_cards[0].item_id, Some(restored[0].id));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -86,12 +86,14 @@ import {
   stackSetAutoCollect,
   stackToggleItem,
   startCtrlPinDrag,
-  subscribeClipboardCleared,
-  subscribeClipboardUpdates,
+  subscribeItemCreated,
+  subscribeItemDeleted,
+  subscribeItemUpdated,
   subscribeQuickLookClosed,
   subscribeQuickLookNavigate,
   subscribeScratchpadUpdated,
   subscribeSettingsUpdated,
+  subscribeShelfRefresh,
   subscribeShelfVisibility,
   subscribeStackUpdated,
   toggleItemFavorite,
@@ -104,6 +106,12 @@ import {
   updateQuickLookItem,
 } from './lib/api';
 import {
+  applyItemCreated,
+  applyItemDeleted,
+  applyItemUpdated,
+  type ListFilterContext,
+} from './lib/itemListReducer';
+import {
   getLayoutAnimationClass,
   getLayoutOption,
   getNextLayoutMode,
@@ -111,7 +119,6 @@ import {
 } from './lib/layouts';
 import { playCopySound, playPasteSound } from './lib/sound';
 import { ClipboardCard } from './components/ClipboardCard';
-import { CompactCardItem } from './components/CompactCardItem';
 import { DEFAULT_APP_SETTINGS } from './lib/defaultSettings';
 import { translate } from './lib/i18n';
 import { setGlobalLanguage } from './lib/i18nDomBridge';
@@ -432,6 +439,58 @@ export function App() {
     setInitialLoading(false);
   }, [debouncedQuery, activePinboardId, activeType, imageColor, imageAspect, similarSourceItem]);
 
+  const refreshDataRef = useRef(refreshData);
+  refreshDataRef.current = refreshData;
+
+  const filterCtxRef = useRef<ListFilterContext>({
+    query: debouncedQuery,
+    activeType,
+    activePinboardId,
+    isSimilarMode: Boolean(similarSourceItem),
+    pageSize: PAGE_SIZE,
+  });
+  filterCtxRef.current = {
+    query: debouncedQuery,
+    activeType,
+    activePinboardId,
+    isSimilarMode: Boolean(similarSourceItem),
+    pageSize: PAGE_SIZE,
+  };
+
+  const debouncedRefreshTimerRef = useRef<number | null>(null);
+  const scheduleDebouncedRefresh = useCallback(() => {
+    if (debouncedRefreshTimerRef.current !== null) {
+      window.clearTimeout(debouncedRefreshTimerRef.current);
+    }
+    debouncedRefreshTimerRef.current = window.setTimeout(() => {
+      debouncedRefreshTimerRef.current = null;
+      void refreshDataRef.current();
+    }, 150);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (debouncedRefreshTimerRef.current !== null) {
+        window.clearTimeout(debouncedRefreshTimerRef.current);
+        debouncedRefreshTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const patchItemLocally = useCallback(
+    (updated: ClipboardItem, changed: string[]) => {
+      const res = applyItemUpdated(itemsRef.current, updated, changed, filterCtxRef.current);
+      if (res.changedInPlace) {
+        setItems(res.items);
+      }
+      setQuickLookItem((prev) => (prev && prev.id === updated.id ? updated : prev));
+      if (res.needsRefresh) {
+        scheduleDebouncedRefresh();
+      }
+    },
+    [scheduleDebouncedRefresh]
+  );
+
   const loadMoreItems = useCallback(async () => {
     if (loadingMore || !hasMore || similarSourceItem) return;
     const seq = refreshSeqRef.current;
@@ -512,56 +571,71 @@ export function App() {
   // Subscribe to real-time clipboard updates, settings sync, stack sync, and clipboard clear from Rust backend
   useEffect(() => {
     let cancelled = false;
-    let unClip: (() => void) | undefined;
+    let unCreated: (() => void) | undefined;
+    let unUpdated: (() => void) | undefined;
+    let unDeleted: (() => void) | undefined;
     let unSettings: (() => void) | undefined;
-    let unClear: (() => void) | undefined;
+    let unRefresh: (() => void) | undefined;
     let unStack: (() => void) | undefined;
     let unScratch: (() => void) | undefined;
 
-    void subscribeClipboardUpdates((newItem) => {
-      const existed = Boolean(newItem && itemsRef.current.some((it) => it.id === newItem.id));
-      // Only play copy sound for genuinely new clipboard captures, not OCR/alias/edit updates
-      if (!existed && settings.soundEnabled && !settings.copyToastEnabled) {
+    void subscribeItemCreated((newItem) => {
+      if (settingsRef.current.soundEnabled && !settingsRef.current.copyToastEnabled) {
         playCopySound();
       }
-      // Browser preview fallback (in Tauri, Rust handles auto-collect even when main is hidden)
-      if (!inTauri && stackAutoCollectRef.current && newItem) {
+      if (!inTauri && stackAutoCollectRef.current) {
         setStackItems((prev) => {
           if (prev.some((it) => it.id === newItem.id)) return prev;
           return [...prev, newItem];
         });
       }
-      // Incremental merge when browsing unfiltered feed so scrolled pages are never truncated back to 40
-      const canIncremental =
-        Boolean(newItem) &&
-        !debouncedQuery &&
-        !similarSourceItem &&
-        (activePinboardId === null || newItem.pinboardIds.includes(activePinboardId)) &&
-        (activeType === 'all' ||
-          (activeType === 'favorite' ? Boolean(newItem.isFavorite) : newItem.contentType === activeType));
-      if (canIncremental && newItem) {
-        setItems((prev) => {
-          const idx = prev.findIndex((it) => it.id === newItem.id);
-          if (idx >= 0) {
-            // In-place update (preserves scroll position & pagination depth)
-            const next = [...prev];
-            next[idx] = newItem;
-            return next;
-          }
-          // Insert new item right after pinned favorites
-          const firstNonFav = prev.findIndex((it) => !it.isFavorite);
-          if (newItem.isFavorite || firstNonFav <= 0) {
-            return [newItem, ...prev];
-          }
-          return [...prev.slice(0, firstNonFav), newItem, ...prev.slice(firstNonFav)];
-        });
+      const ctx = filterCtxRef.current;
+      const res = applyItemCreated(itemsRef.current, newItem, ctx);
+      if (res.inserted) {
+        setItems(res.items);
+      } else if (ctx.query.trim().length > 0 || ctx.isSimilarMode) {
+        scheduleDebouncedRefresh();
+      }
+      if (newItem.pinboardIds.length > 0) {
         void listPinboards().then(setPinboards).catch(() => {});
-      } else {
-        void refreshData();
       }
     }).then((fn) => {
       if (cancelled) fn();
-      else unClip = fn;
+      else unCreated = fn;
+    });
+
+    void subscribeItemUpdated(({ item: updated, changed }) => {
+      patchItemLocally(updated, changed);
+      if (changed.includes('pinboard')) {
+        void listPinboards().then(setPinboards).catch(() => {});
+      }
+    }).then((fn) => {
+      if (cancelled) fn();
+      else unUpdated = fn;
+    });
+
+    void subscribeItemDeleted((deletedIds) => {
+      const idSet = new Set(deletedIds);
+      const hadPinboardItem = itemsRef.current.some(
+        (it) => idSet.has(it.id) && it.pinboardIds.length > 0
+      );
+      const res = applyItemDeleted(itemsRef.current, deletedIds, selectedIndexRef.current);
+      if (res.removedCount > 0) {
+        setItems(res.items);
+        selectedIndexRef.current = res.selectedIndex;
+        setSelectedIndex(res.selectedIndex);
+      }
+      setSelectedIds((prev) => prev.filter((id) => !idSet.has(id)));
+      if (quickLookItemIdRef.current !== null && idSet.has(quickLookItemIdRef.current)) {
+        quickLookItemIdRef.current = null;
+        setQuickLookItem(null);
+      }
+      if (hadPinboardItem || filterCtxRef.current.activePinboardId !== null) {
+        void listPinboards().then(setPinboards).catch(() => {});
+      }
+    }).then((fn) => {
+      if (cancelled) fn();
+      else unDeleted = fn;
     });
 
     void subscribeSettingsUpdated((next) => {
@@ -578,11 +652,11 @@ export function App() {
       else unSettings = fn;
     });
 
-    void subscribeClipboardCleared(() => {
-      void refreshData();
+    void subscribeShelfRefresh(() => {
+      void refreshDataRef.current();
     }).then((fn) => {
       if (cancelled) fn();
-      else unClear = fn;
+      else unRefresh = fn;
     });
 
     void subscribeStackUpdated((st) => {
@@ -602,13 +676,15 @@ export function App() {
 
     return () => {
       cancelled = true;
-      unClip?.();
+      unCreated?.();
+      unUpdated?.();
+      unDeleted?.();
       unSettings?.();
-      unClear?.();
+      unRefresh?.();
       unStack?.();
       unScratch?.();
     };
-  }, [refreshData, inTauri]);
+  }, [inTauri, patchItemLocally, scheduleDebouncedRefresh]);
 
   // Memory optimization: release heavy modal state and trim loaded items when shelf hides
   useEffect(() => {
@@ -659,6 +735,7 @@ export function App() {
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('focus', onWindowFocus);
 
+    let cancelled = false;
     let unlisten: (() => void) | undefined;
     let deferredRefreshTimer: number | null = null;
     let showRaf1: number | null = null;
@@ -716,21 +793,23 @@ export function App() {
         if (deferredRefreshTimer) window.clearTimeout(deferredRefreshTimer);
         deferredRefreshTimer = window.setTimeout(() => {
           deferredRefreshTimer = null;
-          void refreshData();
+          void refreshDataRef.current();
         }, 230);
       },
     }).then((fn) => {
-      unlisten = fn;
+      if (cancelled) fn();
+      else unlisten = fn;
     });
 
     return () => {
+      cancelled = true;
       cancelShowRafs();
       if (deferredRefreshTimer) window.clearTimeout(deferredRefreshTimer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('focus', onWindowFocus);
       unlisten?.();
     };
-  }, [refreshData, inTauri]);
+  }, [inTauri]);
 
   const cardWidth = Math.max(200, Math.min(360, settings.cardWidth || 252));
   const cardStride = cardWidth + CARD_GAP;
@@ -989,7 +1068,7 @@ export function App() {
       );
       setStackItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
       setEditingItem(null);
-      await refreshData();
+      patchItemLocally(updated, ['alias', 'content']);
       showToast('已更新卡片信息');
     } catch (err) {
       showToast(`保存失败：${String(err)}`);
@@ -1025,16 +1104,34 @@ export function App() {
         if (ids.length === 1) {
           const targetId = ids[0];
           await deleteItem(targetId);
+          const res = applyItemDeleted(itemsRef.current, [targetId], selectedIndexRef.current);
+          if (res.removedCount > 0) {
+            setItems(res.items);
+            selectedIndexRef.current = res.selectedIndex;
+            setSelectedIndex(res.selectedIndex);
+          }
           setStackItems((prev) => prev.filter((it) => it.id !== targetId));
           setSelectedIds((prev) => prev.filter((x) => x !== targetId));
-          await refreshData();
+          if (quickLookItemIdRef.current === targetId) {
+            quickLookItemIdRef.current = null;
+            setQuickLookItem(null);
+          }
           showToast('已删除记录（Ctrl+Z 可撤回）');
         } else {
           const count = await deleteItemsBatch(ids);
           const idSet = new Set(ids);
+          const res = applyItemDeleted(itemsRef.current, ids, selectedIndexRef.current);
+          if (res.removedCount > 0) {
+            setItems(res.items);
+            selectedIndexRef.current = res.selectedIndex;
+            setSelectedIndex(res.selectedIndex);
+          }
           setStackItems((prev) => prev.filter((it) => !idSet.has(it.id)));
           setSelectedIds([]);
-          await refreshData();
+          if (quickLookItemIdRef.current !== null && idSet.has(quickLookItemIdRef.current)) {
+            quickLookItemIdRef.current = null;
+            setQuickLookItem(null);
+          }
           showToast(`已批量删除 ${count} 条记录（Ctrl+Z 可撤回）`);
         }
       } catch (err) {
@@ -1043,7 +1140,7 @@ export function App() {
         deletingRef.current = false;
       }
     },
-    [refreshData, showToast]
+    [showToast]
   );
 
   const confirmPendingDelete = useCallback(async () => {
@@ -1060,13 +1157,15 @@ export function App() {
       if (restored.length === 0) return;
       deleteStreakRef.current = { count: 0, lastAt: 0 };
       cancelPendingDelete();
-      await refreshData();
+      if (!inTauri) {
+        await refreshData();
+      }
       setSelectedIndex(0);
       showToast(restored.length === 1 ? '已撤回删除' : `已撤回删除 ${restored.length} 条记录`);
     } catch (err) {
       showToast(`恢复失败：${String(err)}`);
     }
-  }, [cancelPendingDelete, refreshData, showToast]);
+  }, [cancelPendingDelete, inTauri, refreshData, showToast]);
 
   const handleDelete = useCallback(
     async (id: number) => {
@@ -1090,19 +1189,23 @@ export function App() {
 
   const handleTogglePinboard = useCallback(
     async (itemId: number, pinboardId: number) => {
-      await toggleItemPinboard(itemId, pinboardId);
-      await refreshData();
+      const nextPinboardIds = await toggleItemPinboard(itemId, pinboardId);
+      const cur = itemsRef.current.find((it) => it.id === itemId);
+      if (cur) {
+        patchItemLocally({ ...cur, pinboardIds: nextPinboardIds }, ['pinboard']);
+      }
+      void listPinboards().then(setPinboards).catch(() => {});
     },
-    [refreshData]
+    [patchItemLocally]
   );
 
   const handleToggleFavorite = useCallback(
     async (id: number) => {
       const updated = await toggleItemFavorite(id);
-      await refreshData();
+      patchItemLocally(updated, ['favorite']);
       showToast(updated.isFavorite ? '已星标置顶（永不被清理）' : '已取消星标置顶');
     },
-    [refreshData, showToast]
+    [patchItemLocally, showToast]
   );
 
   const handleRunOcr = useCallback(
@@ -1110,7 +1213,7 @@ export function App() {
       showToast('正在离线识别图片文字...');
       try {
         const res = await runItemOcr(item.id);
-        await refreshData();
+        patchItemLocally(res.item, ['ocr']);
         if (res.item.ocrText) {
           showToast(`OCR 识别完成（${res.item.ocrText.length} 字），可直接搜索或粘贴`);
         } else {
@@ -1120,15 +1223,15 @@ export function App() {
         showToast(String(e));
       }
     },
-    [refreshData, showToast]
+    [patchItemLocally, showToast]
   );
 
   const handleToggleSensitive = useCallback(
     async (item: ClipboardItem) => {
       const nextSensitive = !item.isSensitive;
       const ttl = nextSensitive ? settings.sensitiveTtlSeconds || 60 : null;
-      await setItemSensitive(item.id, nextSensitive, ttl);
-      await refreshData();
+      const updated = await setItemSensitive(item.id, nextSensitive, ttl);
+      patchItemLocally(updated, ['sensitive']);
       showToast(
         nextSensitive
           ? ttl
@@ -1137,7 +1240,7 @@ export function App() {
           : '已取消敏感脱敏保护'
       );
     },
-    [settings.sensitiveTtlSeconds, refreshData, showToast]
+    [settings.sensitiveTtlSeconds, patchItemLocally, showToast]
   );
 
   const handleCardSelect = useCallback(
@@ -1413,11 +1516,15 @@ export function App() {
       const rawId = e.dataTransfer.getData(DRAG_MIME);
       const itemId = rawId ? Number(rawId) : draggingItemId;
       if (!itemId) return;
-      await assignItemToPinboard(itemId, pinboard.id);
-      await refreshData();
+      const nextPinboardIds = await assignItemToPinboard(itemId, pinboard.id);
+      const cur = itemsRef.current.find((it) => it.id === itemId);
+      if (cur) {
+        patchItemLocally({ ...cur, pinboardIds: nextPinboardIds }, ['pinboard']);
+      }
+      void listPinboards().then(setPinboards).catch(() => {});
       showToast(`已归类到「${pinboard.name}」`);
     },
-    [draggingBoardId, draggingItemId, pinboards, refreshData, showToast]
+    [draggingBoardId, draggingItemId, patchItemLocally, pinboards, showToast]
   );
 
   const handleSaveEditBoard = async (e: React.FormEvent) => {
@@ -2620,7 +2727,7 @@ export function App() {
                 }}
                 className="absolute inset-x-0 top-0 will-change-transform"
               >
-                <CompactCardItem
+                <ClipboardCard
                   item={item}
                   index={index}
                   variant={variant}
@@ -2855,6 +2962,7 @@ export function App() {
                       <ClipboardCard
                         item={item}
                         index={index}
+                        variant="card"
                         cardWidth={cardWidth}
                         colorMode={settings.cardColorMode || 'app'}
                         language={settings.language}
@@ -2869,7 +2977,7 @@ export function App() {
                         multiSelected={selectedIds.includes(item.id)}
                         inStackIndex={stackIds.indexOf(item.id)}
                         pinboards={pinboards}
-                        isDragging={draggingItemId === item.id}
+                        isDragging={draggingItemId === item.id || ctrlPinDragItemId === item.id}
                         dropIndicator={dropTarget?.itemId === item.id ? dropTarget.position : null}
                         canReorder={true}
                         onSelect={(e) => handleCardSelect(index, item, e)}

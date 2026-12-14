@@ -285,6 +285,61 @@ fn attach_flush_on_close(
     });
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemCreatedPayload {
+    pub item: ClipboardItem,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemUpdatedPayload {
+    pub item: ClipboardItem,
+    pub changed: Vec<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemDeletedPayload {
+    pub ids: Vec<i64>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShelfRefreshPayload {
+    pub reason: String,
+}
+
+pub fn emit_item_created(app: &AppHandle, item: ClipboardItem) {
+    let _ = app.emit("item-created", ItemCreatedPayload { item });
+}
+
+pub fn emit_item_updated(app: &AppHandle, item: ClipboardItem, changed: &[&str]) {
+    let _ = app.emit(
+        "item-updated",
+        ItemUpdatedPayload {
+            item,
+            changed: changed.iter().map(|s| (*s).to_string()).collect(),
+        },
+    );
+}
+
+pub fn emit_item_deleted(app: &AppHandle, ids: Vec<i64>) {
+    if ids.is_empty() {
+        return;
+    }
+    let _ = app.emit("item-deleted", ItemDeletedPayload { ids });
+}
+
+pub fn emit_shelf_refresh(app: &AppHandle, reason: &str) {
+    let _ = app.emit(
+        "shelf-refresh",
+        ShelfRefreshPayload {
+            reason: reason.to_string(),
+        },
+    );
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PopupMenuItemSpec {
@@ -1581,7 +1636,7 @@ fn update_item_content(
             *guard = Some(updated.clone());
         }
     }
-    let _ = app.emit("clipboard-updated", &updated);
+    emit_item_updated(&app, updated.clone(), &["alias", "content"]);
     Ok(updated)
 }
 
@@ -1676,6 +1731,7 @@ async fn delete_item(app: AppHandle, state: State<'_, AppState>, id: i64) -> Res
         .await
         .map_err(|e| format!("删除记录异常: {e}"))??;
     close_pinned_card_windows(&app, &card_ids);
+    emit_item_deleted(&app, vec![id]);
     Ok(())
 }
 
@@ -1685,11 +1741,18 @@ async fn undo_last_delete(
     state: State<'_, AppState>,
 ) -> Result<Vec<ClipboardItem>, String> {
     let db = state.db.clone();
-    let restored = tauri::async_runtime::spawn_blocking(move || db.undo_last_delete())
-        .await
-        .map_err(|e| format!("撤回删除异常: {e}"))??;
-    if let Some(latest) = restored.last() {
-        let _ = app.emit("clipboard-updated", latest.clone());
+    let (restored, restored_cards) =
+        tauri::async_runtime::spawn_blocking(move || db.undo_last_delete())
+            .await
+            .map_err(|e| format!("撤回删除异常: {e}"))??;
+    for card in &restored_cards {
+        let label = format!("pin_card_{}", card.id);
+        if app.get_webview_window(&label).is_none() {
+            let _ = spawn_pinned_card_window(&app, state.db.clone(), card, None, None);
+        }
+    }
+    if !restored.is_empty() {
+        emit_shelf_refresh(&app, "undo");
     }
     Ok(restored)
 }
@@ -1700,7 +1763,7 @@ async fn clear_unpinned(app: AppHandle, state: State<'_, AppState>) -> Result<()
     tauri::async_runtime::spawn_blocking(move || db.clear_unpinned())
         .await
         .map_err(|e| format!("清空历史失败: {e}"))??;
-    let _ = app.emit("clipboard-cleared", ());
+    emit_shelf_refresh(&app, "clear");
     Ok(())
 }
 
@@ -1736,20 +1799,30 @@ fn reorder_pinboards(state: State<AppState>, ordered_ids: Vec<i64>) -> Result<()
 
 #[tauri::command]
 fn assign_item_to_pinboard(
+    app: AppHandle,
     state: State<AppState>,
     item_id: i64,
     pinboard_id: i64,
 ) -> Result<Vec<i64>, String> {
-    state.db.assign_item_to_pinboard(item_id, pinboard_id)
+    let ids = state.db.assign_item_to_pinboard(item_id, pinboard_id)?;
+    if let Ok(Some(updated)) = state.db.get_item_by_id(item_id) {
+        emit_item_updated(&app, updated, &["pinboard"]);
+    }
+    Ok(ids)
 }
 
 #[tauri::command]
 fn toggle_item_pinboard(
+    app: AppHandle,
     state: State<AppState>,
     item_id: i64,
     pinboard_id: i64,
 ) -> Result<Vec<i64>, String> {
-    state.db.toggle_item_pinboard(item_id, pinboard_id)
+    let ids = state.db.toggle_item_pinboard(item_id, pinboard_id)?;
+    if let Ok(Some(updated)) = state.db.get_item_by_id(item_id) {
+        emit_item_updated(&app, updated, &["pinboard"]);
+    }
+    Ok(ids)
 }
 
 #[tauri::command]
@@ -2263,9 +2336,6 @@ fn update_quicklook_item(app: AppHandle, state: State<AppState>, item: Clipboard
         *slot = Some(item.clone());
     }
     if let Some(ql) = app.get_webview_window("quicklook") {
-        if ql.is_visible().unwrap_or(false) {
-            apply_quicklook_bounds(&app, &state, &item, "preview");
-        }
         let _ = ql.emit("quicklook-item", item);
     }
 }
@@ -2392,7 +2462,7 @@ async fn import_backup_from_json(
     let _ = sync_global_shortcuts(&app, &settings);
     apply_language_to_native_ui(&app, &settings.language);
     let _ = app.emit("settings-updated", settings);
-    let _ = app.emit("clipboard-cleared", ());
+    emit_shelf_refresh(&app, "import");
     Ok(res)
 }
 
@@ -2694,7 +2764,7 @@ async fn run_item_ocr(
     })
     .await
     .map_err(|e| format!("保存 OCR 结果异常: {e}"))??;
-    let _ = app.emit("clipboard-updated", updated.clone());
+    emit_item_updated(&app, updated.clone(), &["ocr"]);
     Ok(OcrLayoutPayload {
         item: updated,
         layout: Some(res.layout),
@@ -2762,7 +2832,7 @@ async fn ensure_item_ocr_layout(
     })
     .await
     .map_err(|e| format!("保存 OCR 布局异常: {e}"))??;
-    let _ = app.emit("clipboard-updated", updated.clone());
+    emit_item_updated(&app, updated.clone(), &["ocr"]);
     Ok(OcrLayoutPayload {
         item: updated,
         layout: Some(res.layout),
@@ -3038,7 +3108,7 @@ async fn create_manual_item(
     })
     .await
     .map_err(|e| format!("创建卡片异常: {e}"))??;
-    let _ = app.emit("clipboard-updated", item.clone());
+    emit_item_created(&app, item.clone());
     Ok(item)
 }
 
@@ -3637,7 +3707,7 @@ fn update_pinned_card(
                             *guard = Some(updated_item.clone());
                         }
                     }
-                    let _ = app.emit("clipboard-updated", &updated_item);
+                    emit_item_updated(&app, updated_item, &["alias"]);
                 }
             }
         }
@@ -4516,7 +4586,7 @@ fn save_edited_image(
                     *guard = Some(updated.clone());
                 }
             }
-            let _ = app.emit("clipboard-updated", &updated);
+            emit_item_updated(&app, updated, &["image", "metadata"]);
             return Ok(path_str);
         }
     }
@@ -4535,8 +4605,15 @@ fn save_edited_image(
         html_content: None,
         rtf_content: None,
     };
-    if let Ok(saved) = state.db.upsert_item(payload, state.db.get_settings().max_history) {
-        let _ = app.emit("clipboard-updated", saved);
+    if let Ok((saved, is_new)) = state
+        .db
+        .upsert_item_with_status(payload, state.db.get_settings().max_history)
+    {
+        if is_new {
+            emit_item_created(&app, saved);
+        } else {
+            emit_item_updated(&app, saved, &["recopy"]);
+        }
     }
     Ok(path_str)
 }
@@ -4695,7 +4772,7 @@ fn toggle_item_favorite(
     id: i64,
 ) -> Result<ClipboardItem, String> {
     let updated = state.db.toggle_item_favorite(id)?;
-    let _ = app.emit("clipboard-updated", updated.clone());
+    emit_item_updated(&app, updated.clone(), &["favorite"]);
     Ok(updated)
 }
 
@@ -4715,7 +4792,7 @@ fn set_item_sensitive(
         None
     };
     let updated = state.db.set_item_sensitive(id, is_sensitive, expires_at)?;
-    let _ = app.emit("clipboard-updated", updated.clone());
+    emit_item_updated(&app, updated.clone(), &["sensitive"]);
     Ok(updated)
 }
 
@@ -4728,13 +4805,14 @@ async fn delete_items_batch(
     if let Ok(mut guard) = state.stack_items.lock() {
         guard.retain(|it| !ids.contains(&it.id));
     }
+    let ids_for_event = ids.clone();
     let db = state.db.clone();
     let (n, card_ids) = tauri::async_runtime::spawn_blocking(move || db.delete_items_batch(ids))
         .await
         .map_err(|e| format!("批量删除异常: {e}"))??;
     close_pinned_card_windows(&app, &card_ids);
     emit_stack_updated(&app);
-    let _ = app.emit("clipboard-cleared", ());
+    emit_item_deleted(&app, ids_for_event);
     Ok(n)
 }
 
@@ -5140,7 +5218,7 @@ async fn run_history_cleanup(app: AppHandle, state: State<'_, AppState>) -> Resu
     .await
     .map_err(|e| format!("清理历史异常: {e}"))??;
     if removed > 0 {
-        let _ = app.emit("clipboard-cleared", ());
+        emit_shelf_refresh(&app, "cleanup");
     }
     Ok(removed)
 }
@@ -5329,14 +5407,59 @@ pub fn run() {
             }
         })
         .setup(|app| {
-            let app_data = app
-                .path()
-                .app_data_dir()
-                .expect("failed to resolve app data dir");
+            let app_data = match app.path().app_data_dir() {
+                Ok(d) => d,
+                Err(e) => {
+                    let msg = format!("无法定位应用数据目录: {e}");
+                    platform::show_startup_error_box("LikePaste 启动失败", &msg);
+                    return Err(msg.into());
+                }
+            };
             logger::init(&app_data);
             let db_path = app_data.join("likepaste.db");
             let images_dir = app_data.join("images");
-            let db = Arc::new(Database::open(&db_path, images_dir).expect("failed to open sqlite db"));
+            let db = match Database::open(&db_path, images_dir.clone()) {
+                Ok(d) => Arc::new(d),
+                Err(err) => {
+                    logger::log_line("ERROR", &format!("Database::open failed: {err}"));
+                    let prompt = format!(
+                        "无法打开剪贴板数据库（可能被占用或已损坏）：\n{err}\n\n数据库路径：{}\n\n是否将旧数据库备份为 .corrupt 文件并重建空白数据库？（选择「否」将退出应用）",
+                        db_path.display()
+                    );
+                    if platform::ask_yes_no_box("LikePaste 数据库异常 / Database Error", &prompt) {
+                        let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
+                        let backup_base = db_path.with_extension(format!("db.corrupt.{ts}"));
+                        if let Err(rename_err) = std::fs::rename(&db_path, &backup_base) {
+                            logger::log_line("ERROR", &format!("Failed to backup corrupt DB: {rename_err}"));
+                            platform::show_startup_error_box(
+                                "LikePaste 启动失败",
+                                &format!("备份损坏数据库失败（文件可能仍被占用）：{rename_err}"),
+                            );
+                            return Err(rename_err.into());
+                        }
+                        for suffix in ["-wal", "-shm"] {
+                            let side = PathBuf::from(format!("{}{}", db_path.display(), suffix));
+                            if side.exists() {
+                                let side_bak = PathBuf::from(format!("{}{}", backup_base.display(), suffix));
+                                let _ = std::fs::rename(&side, &side_bak);
+                            }
+                        }
+                        match Database::open(&db_path, images_dir) {
+                            Ok(d) => Arc::new(d),
+                            Err(e2) => {
+                                logger::log_line("ERROR", &format!("Database recovery failed: {e2}"));
+                                platform::show_startup_error_box(
+                                    "LikePaste 启动失败",
+                                    &format!("重建数据库失败：{e2}"),
+                                );
+                                return Err(e2.into());
+                            }
+                        }
+                    } else {
+                        return Err(err.into());
+                    }
+                }
+            };
 
             let initial_settings = db.get_settings();
             if !db.settings_file_path().exists() {
@@ -5504,7 +5627,7 @@ pub fn run() {
                     tick = tick.wrapping_add(1);
                     if let Ok(purged) = db_sweeper.purge_expired_items() {
                         if purged > 0 {
-                            let _ = app_sweeper.emit("clipboard-cleared", ());
+                            emit_shelf_refresh(&app_sweeper, "expired");
                         }
                     }
                     if tick % 120 == 0 {
@@ -5512,7 +5635,7 @@ pub fn run() {
                         if days > 0 {
                             if let Ok(cleaned) = db_sweeper.cleanup_old_history(days) {
                                 if cleaned > 0 {
-                                    let _ = app_sweeper.emit("clipboard-cleared", ());
+                                    emit_shelf_refresh(&app_sweeper, "cleanup");
                                 }
                             }
                         }

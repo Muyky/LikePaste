@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 use crate::db::Database;
 use crate::models::{AppSettings, ContentType, NewClipboardPayload};
@@ -900,7 +900,7 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
             Vec::new()
         };
 
-        if let Ok(mut item) = db.upsert_item(p, settings.max_history) {
+        if let Ok((mut item, is_new)) = db.upsert_item_with_status(p, settings.max_history) {
             if let Some(s) = sig {
                 if let Ok(mut last) = LAST_PAYLOAD_SIG.lock() {
                     *last = s;
@@ -926,7 +926,11 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
             }
             crate::on_item_copied_for_stack(&app, &item);
             crate::on_item_copied_for_scratchpad(&app, &item);
-            let _ = app.emit("clipboard-updated", item.clone());
+            if is_new {
+                crate::emit_item_created(&app, item.clone());
+            } else {
+                crate::emit_item_updated(&app, item.clone(), &["recopy"]);
+            }
 
             // Background Image Analysis (dominant colors + aspect ratio + 64-bit dHash) & Windows Offline OCR
             if item.content_type == ContentType::Image {
@@ -946,7 +950,7 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                             &analysis,
                         );
                         if let Ok(updated) = db_clone.update_item_metadata_json(item_id, merged) {
-                            let _ = app_clone.emit("clipboard-updated", updated);
+                            crate::emit_item_updated(&app_clone, updated, &["metadata"]);
                         }
                     }
                     if need_ocr {
@@ -959,7 +963,7 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                                     ocr_res.text,
                                     Some(&ocr_res.layout),
                                 ) {
-                                    let _ = app_clone.emit("clipboard-updated", updated);
+                                    crate::emit_item_updated(&app_clone, updated, &["ocr"]);
                                 }
                             }
                         }

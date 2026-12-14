@@ -476,6 +476,7 @@ const ZH_TO_EN_EXACT: Record<string, string> = {
   '关闭预览 (Esc)': 'Close (Esc)',
   '放大 (Ctrl+=)': 'Zoom In (Ctrl+=)',
   '缩小 (Ctrl+-)': 'Zoom Out (Ctrl+-)',
+  '适合窗口 (Ctrl+0)': 'Fit Window (Ctrl+0)',
   '适合窗口 (Ctrl+9)': 'Fit Window (Ctrl+9)',
   '抓手平移模式（也可按住 Space 或中键拖动）': 'Hand Pan Mode (or hold Space / Middle-click)',
   '切回选字模式': 'Switch to Text Select',
@@ -534,6 +535,7 @@ const ZH_TO_EN_EXACT: Record<string, string> = {
   '按住拖动调整就近浮窗尺寸': 'Drag to resize popover',
   '拖动图片可直接发送/插入到微信、Word、浏览器等外部软件 · 拖顶栏可排序':
     'Drag image to external apps · Drag header to reorder',
+  'Alt+拖出图片可直接粘贴/发送到外部软件': 'Alt+drag image out to paste/send to external apps',
   '拖出图片可直接粘贴/发送到外部软件': 'Drag image to external apps',
   '拖拽卡片可交换位置或归类看板': 'Drag card to reorder or assign pinboard',
   '右键编辑或删除 · 拖拽可调整顺序': 'Right-click to edit/delete · Drag to reorder',
