@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LikePaste — Card-First Windows Clipboard &amp; Multi-Spatial Desktop Workspace</title>
-  <meta name="description" content="LikePaste v2.3.1: Card-first Windows clipboard &amp; multi-spatial desktop workspace. 6 adaptive layouts, desktop sticky notes, floating capsules &amp; auto-peeking edge strips, screenshot pinning, zero-focus Smart Action Pill, and 100% local privacy." />
+  <meta name="description" content="LikePaste v2.3.3: Card-first Windows clipboard &amp; multi-spatial desktop workspace. 6 adaptive layouts, desktop sticky notes, floating capsules &amp; auto-peeking edge strips, screenshot pinning, zero-focus Smart Action Pill, and 100% local privacy." />
   <link rel="canonical" href="https://muyky.github.io/LikePaste/" />
   <meta name="theme-color" content="#0c111a" />
   <meta property="og:type" content="website" />
@@ -14,15 +14,15 @@
   <meta property="og:url" content="https://muyky.github.io/LikePaste/" />
   <meta property="og:image" content="https://muyky.github.io/LikePaste/assets/img/icon.png" />
   <link rel="icon" type="image/png" href="assets/img/icon.png" />
-  <link rel="stylesheet" href="assets/css/site.css?v=2.3.1-1" />
+  <link rel="stylesheet" href="assets/css/site.css?v=2.3.3-1" />
 </head>
 <body>
   <!-- Release Ribbon -->
   <div class="rel-ribbon">
     <span class="wrap">
-      <strong class="rr-tag" data-i="rr-tag">v2.3.1 OUT NOW</strong>
+      <strong class="rr-tag" data-i="rr-tag">v2.3.3 OUT NOW</strong>
       <a class="rr-link" href="https://github.com/Muyky/LikePaste/blob/main/CHANGELOG.md" target="_blank" rel="noopener">
-        <span class="rr-text" data-i="rr-text">Unified single overlay window, modular lightweight defaults, layout-aware card sizing, direct image file drag &amp; narrow pin toolbar polish</span>
+        <span class="rr-text" data-i="rr-text">Markdown QuickLook rendering by default, frosted-glass Pin &amp; Image Quick-Access toolbars, unified overlay &amp; direct native image drag</span>
         <span class="rr-cta" data-i="rr-cta">See changelog →</span>
       </a>
       <button class="rr-x" type="button" aria-label="Dismiss" title="Dismiss">&times;</button>
@@ -52,7 +52,7 @@
           <span data-i="nav-star">GitHub</span>
         </a>
         <a class="nav-btn primary-sm" href="https://github.com/Muyky/LikePaste/releases/latest" target="_blank" rel="noopener">
-          <span data-i="nav-dl-btn">Get v2.3.1</span>
+          <span data-i="nav-dl-btn">Get v2.3.3</span>
         </a>
         <div class="lang" role="group" aria-label="Language">
           <button id="lang-en" type="button" class="on" aria-pressed="true" onclick="setLang('en')">EN</button>
@@ -77,7 +77,7 @@
             <p class="lead" data-i="lead">Browse history in a high-contrast card stream, then pin any card straight onto your desktop as a sticky note, collapse it into a floating capsule, or tuck it into an auto-peeking edge strip.</p>
             <p class="hook" data-i="hook"><b>Card Shelf · Desktop Note · Floating Capsule · Edge Strip</b> · Fluidly convertible.</p>
             <div class="cta">
-              <a class="button primary" href="https://github.com/Muyky/LikePaste/releases/latest" target="_blank" rel="noopener" data-i="cta-dl">Download v2.3.1</a>
+              <a class="button primary" href="https://github.com/Muyky/LikePaste/releases/latest" target="_blank" rel="noopener" data-i="cta-dl">Download v2.3.3</a>
               <a class="button ghost" href="https://github.com/Muyky/LikePaste" target="_blank" rel="noopener" data-i="cta-gh">View on GitHub</a>
             </div>
             <p class="works">
@@ -258,11 +258,11 @@
                     </div>
                     <div class="scard" data-app="chrome" data-type="link">
                       <div class="scard-head"><span>Chrome</span><span data-i="st-c3-t">Link</span></div>
-                      <div class="scard-body"><div>github.com/Muyky/LikePaste</div><div style="color:#94a3b8;font-size:11px;" data-i="st-c3-d">v2.3.1 Releases</div></div>
+                      <div class="scard-body"><div>github.com/Muyky/LikePaste</div><div style="color:#94a3b8;font-size:11px;" data-i="st-c3-d">v2.3.3 Releases</div></div>
                     </div>
                     <div class="scard" data-app="notion" data-type="text">
                       <div class="scard-head"><span>Notion</span><span data-i="st-c4-t">Markdown</span></div>
-                      <div class="scard-body"><div><strong data-i="st-c4-h">Checklist</strong></div><div style="color:#94a3b8;font-size:11px;" data-i="st-c4-d">[x] Ship v2.3.1 Docs</div></div>
+                      <div class="scard-body"><div><strong data-i="st-c4-h">Checklist</strong></div><div style="color:#94a3b8;font-size:11px;" data-i="st-c4-d">[x] Ship v2.3.3 Docs</div></div>
                     </div>
                   </div>
                 </div>
@@ -358,7 +358,7 @@
                     <div class="pin-card-body">
                       <div data-i="pin-i1">[x] cargo test --lib (15/15)</div>
                       <div data-i="pin-i2">[x] pnpm.cmd tauri build</div>
-                      <div data-i="pin-i3">[ ] Publish LikePaste v2.3.1</div>
+                      <div data-i="pin-i3">[ ] Publish LikePaste v2.3.3</div>
                     </div>
                   </div>
                 </div>
@@ -524,7 +524,7 @@
                   </div>
                   <div class="ocr-line">
                     <button type="button" class="ocr-word selected" data-idx="0" data-line="1" onclick="toggleOcrWord(this)">LikePaste</button>
-                    <button type="button" class="ocr-word selected" data-idx="1" data-line="1" onclick="toggleOcrWord(this)">v2.3.1</button>
+                    <button type="button" class="ocr-word selected" data-idx="1" data-line="1" onclick="toggleOcrWord(this)">v2.3.3</button>
                     <button type="button" class="ocr-word selected" data-idx="2" data-line="1" data-i="ocr-w-2" onclick="toggleOcrWord(this)">Bilingual</button>
                     <button type="button" class="ocr-word selected" data-idx="3" data-line="1" onclick="toggleOcrWord(this)">OCR</button>
                   </div>
@@ -679,7 +679,7 @@
     <!-- Download -->
     <section class="block" id="download">
       <div class="wrap">
-        <div class="kicker" data-i="k-dl">Get LikePaste v2.3.1</div>
+        <div class="kicker" data-i="k-dl">Get LikePaste v2.3.3</div>
         <h2 data-i="h2-dl">Ready in under a minute</h2>
         <p class="lead narrow" data-i="p-dl">Native Rust core with tiny RAM footprint and instant launch. Includes a 3-step guide as NSIS setup or portable .exe.</p>
         <div class="download-grid">
@@ -688,7 +688,7 @@
               <span class="dl-tag" data-i="dl1-tag">Recommended · Installer</span>
               <h3 data-i="dl1-t">Windows Setup (x64)</h3>
               <p data-i="dl1-p">Standard NSIS installer. Upgrading in place preserves all history and settings.json.</p>
-              <div class="dl-file">LikePaste_2.3.1_x64-setup.exe</div>
+              <div class="dl-file">LikePaste_2.3.3_x64-setup.exe</div>
             </div>
             <div>
               <a class="button primary" href="https://github.com/Muyky/LikePaste/releases/latest" target="_blank" rel="noopener" data-i="dl1-btn">Download Setup .exe</a>
@@ -708,14 +708,14 @@
         </div>
         <div class="dl-card" style="margin-top:18px;">
           <div>
-            <h3 data-i="rel-h" style="margin-bottom:10px;">What’s New in v2.3.1</h3>
+            <h3 data-i="rel-h" style="margin-bottom:10px;">What’s New in v2.3.3</h3>
             <ul style="margin:0;padding-left:18px;display:grid;gap:6px;font-size:13.5px;line-height:1.55;color:var(--muted);">
-              <li data-i="rel-1">Unified single overlay window (Toast, Image Quick-Access, Smart Action, Popup Menu) with priority/generation control and a legacy fallback toggle.</li>
-              <li data-i="rel-2">Modular feature toggles with lightweight new-install defaults (preserving existing configs on upgrade) and hidden icons/actions for disabled modules.</li>
-              <li data-i="rel-3">Layout-aware Ctrl+Wheel card sizing (width for bars, height for drawers/lists; Ctrl+Shift+Wheel for panel width) and direct native CF_HDROP image file drag without Alt.</li>
-              <li data-i="rel-4">Wrapped top hover toolbar on narrow pinned cards, removed the single-image QA phantom scrollbar, and stopped dismissed multi-image overlays from reappearing on desktop focus.</li>
+              <li data-i="rel-1">Reversed Markdown preview direction: main list cards default to clean plain-text source, while Spacebar QuickLook renders Markdown by default with one-click Source/Markdown toggle and double-click editing.</li>
+              <li data-i="rel-2">Redesigned Pinned Image frosted-glass controls: top-left Pin orb, top-right Close orb, and priority-ordered bottom Dock (Copy → Capsule → Dock → Edit → LiveText) with an automatic ··· overflow menu on narrow images.</li>
+              <li data-i="rel-3">Refined Image Quick-Access frosted-glass toolbar: 30×30 top-left Download orb (click image to preview), top-right Delete &amp; countdown Close orbs, and bilingual bottom Pin / Capsule Dock.</li>
+              <li data-i="rel-4">Includes v2.3.1 unified overlay window, modular lightweight defaults, layout-aware Ctrl+Wheel sizing, and direct native CF_HDROP image file drag.</li>
             </ul>
-            <p data-i="rel-next" style="margin:12px 0 0;font-size:13px;line-height:1.55;color:var(--muted);">Next Phase (v2.3.2+): Continuing to optimize everyday experience, lightweight footprint, simplicity, and high efficiency—including dynamic Windows Efficiency Mode (EcoQoS), streaming ZIP backup, and proxy-resolution Image Studio.</p>
+            <p data-i="rel-next" style="margin:12px 0 0;font-size:13px;line-height:1.55;color:var(--muted);">Next Phase (v2.3.4+): Continuing to optimize everyday experience, lightweight footprint, simplicity, and high efficiency—including dynamic Windows Efficiency Mode (EcoQoS), streaming ZIP backup, and proxy-resolution Image Studio.</p>
           </div>
         </div>
       </div>
@@ -787,6 +787,6 @@
     </div>
   </footer>
 
-  <script src="assets/js/site.js?v=2.3.1-1"></script>
+  <script src="assets/js/site.js?v=2.3.3-1"></script>
 </body>
 </html>

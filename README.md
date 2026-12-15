@@ -6,7 +6,7 @@
 
 **A lightweight (~9 MB), 100% local clipboard manager for Windows.**
 
-[![Version](https://img.shields.io/badge/version-v2.3.1-3B82F6.svg)](https://github.com/Muyky/LikePaste/releases)
+[![Version](https://img.shields.io/badge/version-v2.3.3-3B82F6.svg)](https://github.com/Muyky/LikePaste/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6.svg)](#)
 [![License](https://img.shields.io/badge/license-MIT-10B981.svg)](LICENSE)
 [![Offline](https://img.shields.io/badge/privacy-100%25%20Local%20Offline-8B5CF6.svg)](#)
@@ -54,16 +54,16 @@ Built with **Rust + Tauri v2 + React 19**, LikePaste keeps your clipboard histor
 - **Office format cleanup**: Keep native Word/Excel formatting when pasting into Office, or auto-strip it to plain text in code editors.
 - **Safe & local**: Everything lives in SQLite and `%APPDATA%\com.likepaste.app\settings.json`. Single deletes are instant (no annoying confirmation dialogs), and `Ctrl+Z` brings deleted cards right back.
 
-### What’s New in v2.3.1 & Next Phase
+### What’s New in v2.3.3 & Next Phase
 
-- **Unified Overlay & Modular Lightweight Defaults**: Merged Toast, Image Quick-Access, Smart Action, and Popup Menu into a single reusable `overlay` window (with a legacy fallback toggle), added modular feature toggles with lightweight new-install defaults (preserving existing user configs on upgrade), and hid icons/actions for disabled modules.
-- **Layout-Aware Sizing & Direct Native Image Drag**: `Ctrl+Wheel` now resizes the primary card dimension per layout (`cardWidth` / `drawerCardHeight` / `listRowHeight`, with `Ctrl+Shift+Wheel` for panel width and card-only size lock); dragging an image thumbnail directly out of the main panel now triggers native Windows `CF_HDROP` file drag without needing `Alt`.
-- **Pin & Multi-Image Polish**: Narrow pinned-card hover toolbars now wrap cleanly without clipping, single-image quick-access no longer shows a phantom scrollbar, and dismissed multi-image overlays no longer reappear when returning to the desktop.
-- **Next Phase (`v2.3.2+`)**: Staying focused on **experience polish, lightweight footprint, simplicity, and high efficiency**—including dynamic Windows Efficiency Mode (EcoQoS), streaming ZIP backup, and proxy-resolution Image Studio.
+- **Markdown Preview Direction (`v2.3.2`)**: Main list cards default to clean plain-text source (`cardMarkdownMode: 'source'`), while Spacebar QuickLook renders Markdown by default with one-click Source/Markdown switching and double-click editing.
+- **Frosted-Glass Floating Toolbars (`v2.3.2–v2.3.3`)**: Redesigned Pinned Image controls (top-left Pin orb, top-right Close orb, bottom-center priority-ordered frosted-glass Dock with narrow `···` overflow menu) and Image Quick-Access (`30×30` top-left Download / top-right Delete & Countdown Close orbs + bottom bilingual `Pin` / `Capsule` frosted-glass Dock).
+- **Unified Overlay, Modular Lightweight Defaults & Direct Native Image Drag (`v2.3.0–v2.3.1`)**: Consolidated auxiliary overlays into one reusable `overlay` window, added modular feature toggles with lightweight new-install defaults, layout-aware `Ctrl+Wheel` sizing, and direct `CF_HDROP` image file drag without `Alt`.
+- **Next Phase (`v2.3.4+`)**: Staying focused on **experience polish, lightweight footprint, simplicity, and high efficiency**—including dynamic Windows Efficiency Mode (EcoQoS), streaming ZIP backup, and proxy-resolution Image Studio.
 
 ### Quick Start
 
-1. Download **`LikePaste_2.3.1_x64-setup.exe`** (installer) or **`LikePaste_portable.exe`** (portable, uses Windows built-in WebView2 and shares `%APPDATA%\com.likepaste.app`) from [GitHub Releases](https://github.com/Muyky/LikePaste/releases).
+1. Download **`LikePaste_2.3.3_x64-setup.exe`** (installer) or **`LikePaste_portable.exe`** (portable, uses Windows built-in WebView2 and shares `%APPDATA%\com.likepaste.app`) from [GitHub Releases](https://github.com/Muyky/LikePaste/releases).
 2. Run it—a quick 3-step welcome guide walks you through the basics.
 3. Press `Alt+V` anytime to open the panel, or `Ctrl+/` to view the full shortcut cheatsheet.
 
@@ -133,17 +133,17 @@ pnpm.cmd tauri build
 - **Office 格式自适配**：从 Word / Excel 复制的内容，贴回 Office 时保留原格式，贴进代码编辑器自动变纯文本。
 - **误删秒撤回**：删单条卡片不用反复弹窗确认，删错了按 `Ctrl+Z` 立刻恢复；API Key 等敏感内容会自动打码并支持定时自毁。
 
-### v2.3.1 更新亮点与下阶段计划
+### v2.3.3 更新亮点与下阶段计划
 
-- **统一浮层与模块化极简默认**：将复制提示、图片浮窗、智能动作与右键浮层菜单整合为单一复用 `overlay` 窗口（支持设置回退）；新增「功能模块」自由开关与轻量默认配置（老用户升级完整保留原偏好），未开启模块自动隐藏对应图标与入口。
-- **全形态语义化调尺寸与图片直接拖出文件**：`Ctrl+滚轮` 按当前形态调整卡片主尺寸（横栏调宽、抽屉/列表调高，`Ctrl+Shift+滚轮` 调面板宽，上锁仅锁卡片尺寸）；从主窗口直接拖动图片缩略图即可原生拖出文件（`CF_HDROP`），无需再按 `Alt`。
-- **贴图与多图浮窗细节打磨**：窄贴图顶部按钮栏自动换行防裁切，修复单图浮窗多余滚动条，以及多图贴完返回桌面后浮窗意外复现的问题。
-- **下阶段计划（`v2.3.2+`）**：继续围绕 **优化日常体验、轻量化、简洁高效** 推进，包括动态接入 Windows 效率模式（EcoQoS）、流式 ZIP 备份恢复与代理分辨率图片编辑。
+- **Markdown 预览方向对齐（`v2.3.2`）**：主列表卡片默认展示干净的纯文本源码（`cardMarkdownMode: 'source'`），空格预览（QuickLook）默认直接渲染 Markdown，并支持一键切换源码 / 渲染视图与双击编辑。
+- **贴图与快捷图片浮窗毛玻璃重塑（`v2.3.2–v2.3.3`）**：贴图升级为左上角置顶圆钮、右上角关闭圆钮与底部按优先级排列的毛玻璃 Dock（窄图自动收进 `···` 菜单）；快捷图片浮窗升级为 `30×30` 左上角下载圆钮（点击图片本体预览）、右上角删除与倒计时关闭双圆钮，以及底部中英双语 `贴图 / 胶囊` 毛玻璃 Dock。
+- **统一浮层、模块化轻量默认与原生图片拖出（`v2.3.0–v2.3.1`）**：整合单一复用 `overlay` 窗口与「功能模块」自由开关，支持全形态语义化 `Ctrl+滚轮` 调尺寸及主面板图片直接原生 `CF_HDROP` 拖出文件。
+- **下阶段计划（`v2.3.4+`）**：继续围绕 **优化日常体验、轻量化、简洁高效** 推进，包括动态接入 Windows 效率模式（EcoQoS）、流式 ZIP 备份恢复与代理分辨率图片编辑。
 
 ### 快速上手
 
 1. 前往 [GitHub Releases](https://github.com/Muyky/LikePaste/releases) 下载：
-   - 安装版：`LikePaste_2.3.1_x64-setup.exe`（覆盖安装会保留全部历史与设置）
+   - 安装版：`LikePaste_2.3.3_x64-setup.exe`（覆盖安装会保留全部历史与设置）
    - 绿色版：`LikePaste_portable.exe`（免安装便携版，依赖系统内置 WebView2，与安装版共用 `%APPDATA%\com.likepaste.app` 数据目录）
 2. 打开后会有一个简单的 3 步引导，随时按 `Alt+V` 呼出主界面，按 `Ctrl+/` 查看完整快捷键速查卡。
 
