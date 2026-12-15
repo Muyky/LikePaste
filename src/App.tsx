@@ -2895,11 +2895,11 @@ export function App() {
         return 'border-r';
       case 'center-spotlight':
       case 'cursor-popover':
-        return 'rounded-2xl border shadow-2xl';
+        return inTauri ? 'rounded-lg border' : 'rounded-2xl border shadow-2xl';
       default:
         return 'border-t';
     }
-  }, [layoutMode]);
+  }, [inTauri, layoutMode]);
 
   const shelfContent = (
     <div

@@ -1396,7 +1396,11 @@ export const QuickLookWindow: React.FC = () => {
             imgClassName="rounded-md shadow-md"
             onItemUpdated={(updated) => setItem(updated)}
             onLayoutLoaded={(layout) => setOcrLayout(layout)}
-            onCopiedText={(txt) => flashQuickToast(`已复制 ${txt.length} 字`)}
+            onCopiedText={(txt) =>
+              flashQuickToast(
+                language === 'en-US' ? `Copied ${txt.length} chars` : `已复制 ${txt.length} 字`
+              )
+            }
           />
         ) : mdMode && markdownPreviewEnabled && wysiwygMarkdownEnabled ? (
           <LazyMarkdownEditor
@@ -1596,7 +1600,7 @@ export const QuickLookWindow: React.FC = () => {
 
             <div className="mt-2.5 flex items-center justify-between gap-1.5">
               <span className="text-[10.5px] text-slate-400">
-                {extractedText.length} 字
+                {language === 'en-US' ? `${extractedText.length} chars` : `${extractedText.length} 字`}
               </span>
               <div className="flex items-center gap-1.5">
                 <button

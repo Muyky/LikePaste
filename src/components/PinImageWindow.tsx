@@ -1387,7 +1387,11 @@ export const PinImageWindow: React.FC = () => {
             interactive={true}
             autoFetchLayout={true}
             onItemUpdated={(updated) => setItem(updated)}
-            onCopiedText={(txt) => flashHint(`${txt.length} 字`)}
+            onCopiedText={(txt) =>
+              flashHint(
+                language.startsWith('en') ? `${txt.length} chars` : `${txt.length} 字`
+              )
+            }
           />
         ) : (
           <img

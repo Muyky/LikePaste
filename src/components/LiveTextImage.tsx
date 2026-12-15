@@ -953,7 +953,7 @@ export const LiveTextImage: React.FC<LiveTextImageProps> = ({
             ].join(' ')}
           >
             <span className="max-w-[120px] truncate text-white/75">
-              已选 {selectedText.length} 字
+              {`已选 ${selectedText.length} 字`}
             </span>
             <button
               type="button"

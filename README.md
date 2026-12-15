@@ -4,7 +4,9 @@
 
 # LikePaste
 
-**A lightweight (~9 MB), 100% local clipboard manager for Windows.**
+**Paste the way you like.**
+
+*A lightweight (~9 MB), 100% local clipboard manager for Windows.*
 
 [![Version](https://img.shields.io/badge/version-v2.3.3-3B82F6.svg)](https://github.com/Muyky/LikePaste/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6.svg)](#)
