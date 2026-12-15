@@ -2,6 +2,11 @@
 
 All notable changes to **LikePaste** will be documented in this file.
 
+## [2.3.3] - 2026-12-15
+
+### Improved
+- **Image Quick-Access Toolbar Refinement**: Enlarged top corner frosted-glass orbs to `30×30`, replaced the top-left Preview button with a `Download` orb (clicking the image itself previews) using a comfortable `12px` inward corner offset, separated `Delete` and the countdown `Close` ring into two crisp top-right orbs, and simplified the bottom frosted-glass Dock to `Pin` and `Capsule` with bilingual labels (`贴图`/`胶囊` ↔ `Pin`/`Capsule`) that auto-collapse on narrow cards.
+
 ## [2.3.2] - 2026-12-15
 
 ### Improved

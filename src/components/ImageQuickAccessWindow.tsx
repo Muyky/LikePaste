@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Download, Eye, Minimize2, PictureInPicture2, Trash2, X } from 'lucide-react';
+import { Check, Download, Minimize2, PictureInPicture2, Trash2, X } from 'lucide-react';
 import {
   deleteItem,
   getSettings,
@@ -31,13 +31,14 @@ import {
 
 type StackCard = QaStackCard;
 
-const RING_R = 9;
+const RING_R = 11.5;
 const RING_C = 2 * Math.PI * RING_R;
 
 interface QuickAccessCardProps {
   card: StackCard;
   compact: boolean;
   cardScale: number;
+  language: 'zh-CN' | 'en-US';
   busy?: boolean;
   pinCardsEnabled: boolean;
   imageEditorEnabled: boolean;
@@ -58,6 +59,7 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
   card,
   compact,
   cardScale,
+  language,
   busy = false,
   pinCardsEnabled,
   imageEditorEnabled,
@@ -188,6 +190,8 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
 
   const cardSize = computeCardDisplaySize(card.width, card.height, compact, cardScale);
   const [fallbackRawSrc, setFallbackRawSrc] = useState(false);
+  const isEn = language === 'en-US';
+  const showLabels = cardSize.w >= 200;
 
   return (
     <div
@@ -218,7 +222,15 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
         onPointerCancel={() => {
           pointerDownRef.current = null;
         }}
-        title="按住拖出直接粘贴到外部软件 · 单击预览"
+        title={
+          isEn
+            ? imageEditorEnabled
+              ? 'Drag out to paste directly · Click to preview & edit'
+              : 'Drag out to paste directly · Click to preview'
+            : imageEditorEnabled
+              ? '按住拖出直接粘贴到外部软件 · 单击预览与编辑'
+              : '按住拖出直接粘贴到外部软件 · 单击预览'
+        }
         className="relative flex h-full w-full cursor-grab items-center justify-center overflow-hidden active:cursor-grabbing"
       >
         <img
@@ -234,46 +246,47 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/28 via-black/8 to-transparent" />
       </div>
 
-      {/* Top-Left Standalone Frosted-Glass Preview Orb */}
+      {/* Top-Left Standalone Frosted-Glass Download Orb */}
       <button
         type="button"
-        onClick={() => onPreview(card)}
-        title={imageEditorEnabled ? '预览与编辑 (Space)' : '预览图片 (Space)'}
-        aria-label="预览"
-        className="absolute top-2 left-2 z-30 flex h-6 w-6 items-center justify-center rounded-full border border-white/26 bg-zinc-950/40 text-white/90 shadow-[0_6px_16px_-3px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.26)] backdrop-blur-xl backdrop-saturate-150 transition-all duration-150 hover:scale-105 hover:bg-white/22 hover:text-white"
+        onClick={() => onSave(card)}
+        title={isEn ? 'Save image to folder (Desktop by default)' : '静默保存图片到指定目录（默认桌面）'}
+        aria-label={isEn ? 'Save image' : '保存图片'}
+        className="absolute top-3 left-3 z-30 flex h-[30px] w-[30px] items-center justify-center rounded-full border border-white/26 bg-zinc-950/40 text-white/90 shadow-[0_6px_16px_-3px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.26)] backdrop-blur-xl backdrop-saturate-150 transition-all duration-150 hover:scale-105 hover:bg-white/22 hover:text-white"
       >
-        <Eye className="h-3.5 w-3.5" />
+        <Download className="h-4 w-4" />
       </button>
 
-      {/* Top-Right Frosted-Glass Pill: Delete + Countdown Close Ring */}
-      <div className="absolute top-2 right-2 z-30 flex items-center gap-0.5 rounded-full border border-white/24 bg-zinc-950/42 p-0.5 shadow-[0_8px_24px_-4px_rgba(0,0,0,0.36),inset_0_1px_0_rgba(255,255,255,0.24)] backdrop-blur-2xl backdrop-saturate-150">
+      {/* Top-Right Standalone Frosted-Glass Orbs: Delete + Countdown Close Ring */}
+      <div className="absolute top-3 right-3 z-30 flex items-center gap-1.5">
         <button
           type="button"
           onClick={() => onDelete(card)}
-          title="删除此图片记录"
-          aria-label="删除图片"
-          className="flex h-6 w-6 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-red-500/75 hover:text-white"
+          title={isEn ? 'Delete this image item' : '删除此图片记录'}
+          aria-label={isEn ? 'Delete image' : '删除图片'}
+          className="flex h-[30px] w-[30px] items-center justify-center rounded-full border border-white/26 bg-zinc-950/40 text-white/85 shadow-[0_6px_16px_-3px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.26)] backdrop-blur-xl backdrop-saturate-150 transition-all duration-150 hover:scale-105 hover:border-red-300/60 hover:bg-red-500/75 hover:text-white"
         >
-          <Trash2 className="h-3.5 w-3.5" />
+          <Trash2 className="h-[15px] w-[15px]" />
         </button>
         <button
           type="button"
           onClick={() => onDismiss(card.uid)}
-          title="关闭"
-          className="relative flex h-6 w-6 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/15"
+          title={isEn ? 'Close' : '关闭'}
+          aria-label={isEn ? 'Close' : '关闭'}
+          className="relative flex h-[30px] w-[30px] items-center justify-center rounded-full border border-white/26 bg-zinc-950/40 text-white/90 shadow-[0_6px_16px_-3px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.26)] backdrop-blur-xl backdrop-saturate-150 transition-all duration-150 hover:scale-105 hover:bg-white/20"
         >
-          <svg className="pointer-events-none absolute inset-0 h-6 w-6 -rotate-90" viewBox="0 0 24 24">
+          <svg className="pointer-events-none absolute inset-0 h-full w-full -rotate-90" viewBox="0 0 30 30">
             <circle
-              cx="12"
-              cy="12"
+              cx="15"
+              cy="15"
               r={RING_R}
               fill="none"
               stroke="rgba(255,255,255,0.20)"
               strokeWidth="1.8"
             />
             <circle
-              cx="12"
-              cy="12"
+              cx="15"
+              cy="15"
               r={RING_R}
               fill="none"
               stroke="rgba(255,255,255,0.88)"
@@ -289,7 +302,7 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
               }}
             />
           </svg>
-          <X className="relative h-3 w-3" />
+          <X className="relative h-3.5 w-3.5" />
         </button>
       </div>
 
@@ -301,50 +314,52 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
         </div>
       )}
 
-      {/* Sleek Monochrome Frosted-Glass Floating Dock: Pin / Capsule / Save */}
-      <div className="pointer-events-none absolute right-2 bottom-2.5 left-2 flex justify-center">
-        <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-white/24 bg-zinc-950/42 px-2 py-1 shadow-[0_8px_24px_-4px_rgba(0,0,0,0.36),inset_0_1px_0_rgba(255,255,255,0.24)] backdrop-blur-2xl backdrop-saturate-150 transition-all duration-200 group-hover:border-white/32">
-          {pinCardsEnabled && (
-            <>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  const r = cardRef.current?.getBoundingClientRect();
-                  onPin(card, r ? { left: r.left, top: r.top } : undefined);
-                }}
-                title="悬浮贴图置顶到屏幕"
-                aria-label="悬浮贴图"
-                className="flex h-6 w-6 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/20 hover:text-white disabled:pointer-events-none disabled:opacity-45"
-              >
-                <PictureInPicture2 className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  const r = cardRef.current?.getBoundingClientRect();
-                  onCapsule(card, r ? { left: r.left, top: r.top } : undefined);
-                }}
-                title="直接转化为悬浮胶囊"
-                aria-label="悬浮胶囊"
-                className="flex h-6 w-6 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/20 hover:text-white disabled:pointer-events-none disabled:opacity-45"
-              >
-                <Minimize2 className="h-3.5 w-3.5" />
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            onClick={() => onSave(card)}
-            title="静默保存图片到指定目录（默认桌面）"
-            aria-label="保存图片"
-            className="flex h-6 w-6 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/20 hover:text-white"
+      {/* Sleek Frosted-Glass Bottom Dock: Pin / Capsule (compact labels >= 200px) */}
+      {pinCardsEnabled && (
+        <div className="pointer-events-none absolute right-2 bottom-2.5 left-2 flex justify-center">
+          <div
+            className={[
+              'pointer-events-auto flex items-center gap-1 rounded-full border border-white/24 bg-zinc-950/42 py-1 shadow-[0_8px_24px_-4px_rgba(0,0,0,0.36),inset_0_1px_0_rgba(255,255,255,0.24)] backdrop-blur-2xl backdrop-saturate-150 transition-all duration-200 group-hover:border-white/32',
+              showLabels ? 'px-2.5' : 'px-2',
+            ].join(' ')}
           >
-            <Download className="h-3.5 w-3.5" />
-          </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                const r = cardRef.current?.getBoundingClientRect();
+                onPin(card, r ? { left: r.left, top: r.top } : undefined);
+              }}
+              title={isEn ? 'Pin floating image on screen' : '悬浮贴图置顶到屏幕'}
+              aria-label={isEn ? 'Pin' : '悬浮贴图'}
+              className={[
+                'flex h-7 items-center justify-center rounded-full text-[11px] font-medium whitespace-nowrap text-white/90 transition-colors hover:bg-white/20 hover:text-white disabled:pointer-events-none disabled:opacity-45',
+                showLabels ? 'gap-1.5 px-2' : 'w-7',
+              ].join(' ')}
+            >
+              <PictureInPicture2 className="h-[15px] w-[15px]" />
+              {showLabels && <span>{isEn ? 'Pin' : '贴图'}</span>}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                const r = cardRef.current?.getBoundingClientRect();
+                onCapsule(card, r ? { left: r.left, top: r.top } : undefined);
+              }}
+              title={isEn ? 'Collapse to floating capsule' : '直接转化为悬浮胶囊'}
+              aria-label={isEn ? 'Capsule' : '悬浮胶囊'}
+              className={[
+                'flex h-7 items-center justify-center rounded-full text-[11px] font-medium whitespace-nowrap text-white/90 transition-colors hover:bg-white/20 hover:text-white disabled:pointer-events-none disabled:opacity-45',
+                showLabels ? 'gap-1.5 px-2' : 'w-7',
+              ].join(' ')}
+            >
+              <Minimize2 className="h-[15px] w-[15px]" />
+              {showLabels && <span>{isEn ? 'Capsule' : '胶囊'}</span>}
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };
@@ -721,6 +736,7 @@ export const ImageQuickAccessWindow: React.FC<{ embedded?: boolean }> = ({
             card={card}
             compact={compactMode}
             cardScale={stackScale}
+            language={language}
             busy={pinningAll || pinningUids.has(card.uid)}
             pinCardsEnabled={pinCardsEnabled}
             imageEditorEnabled={imageEditorEnabled}
