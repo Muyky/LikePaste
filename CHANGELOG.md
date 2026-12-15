@@ -2,6 +2,12 @@
 
 All notable changes to **LikePaste** will be documented in this file.
 
+## [2.3.4] - 2026-12-15
+
+### Fixed
+- **Spotlight & Cursor Popover Corner Alignment**: Aligned Tauri container corner radius (`rounded-lg`, `8px`) with Windows 11 DWM `DWMWCP_ROUND` to eliminate the double-layer corner color artifact in `center-spotlight` and `cursor-popover` layouts.
+- **OCR Character Count i18n**: Fixed English switching for OCR selected/copied/extracted character counts across `LiveTextImage`, `QuickLookWindow`, and `PinImageWindow`.
+
 ## [2.3.3] - 2026-12-15
 
 ### Improved

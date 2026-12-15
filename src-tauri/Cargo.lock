@@ -1965,7 +1965,7 @@ dependencies = [
 
 [[package]]
 name = "likepaste"
-version = "2.3.3"
+version = "2.3.4"
 dependencies = [
  "chrono",
  "hex",
