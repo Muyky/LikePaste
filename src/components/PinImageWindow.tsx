@@ -134,10 +134,25 @@ export const PinImageWindow: React.FC = () => {
   const noteDraftRef = useRef('');
   noteDraftRef.current = noteDraft;
   const [hovered, setHovered] = useState(false);
+  const [dockMenuOpen, setDockMenuOpen] = useState(false);
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 320
+  );
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [liveTextEnabled, setLiveTextEnabled] = useState(false);
   const [morphing, setMorphing] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    const onBlur = () => setDockMenuOpen(false);
+    window.addEventListener('resize', onResize);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
 
   const endMorphAfterPaint = useCallback(() => {
     window.requestAnimationFrame(() => {
@@ -1269,6 +1284,74 @@ export const PinImageWindow: React.FC = () => {
 
   // ---------- 2. Image Pin Card Mode (1:1 crisp full-bleed + smooth zoom + optional Live Text) ----------
   if (isImage) {
+    const pinActions: Array<{
+      key: string;
+      label: string;
+      title: string;
+      icon: React.ReactNode;
+      active?: boolean;
+      onClick: () => void;
+    }> = [
+      {
+        key: 'copy',
+        label: t('pin.copy'),
+        title: t('pin.copy'),
+        icon: <Copy className="h-3.5 w-3.5" />,
+        onClick: () => {
+          void pasteItem(item, false, false).then(() => flashHint('已复制'));
+        },
+      },
+      {
+        key: 'capsule',
+        label: t('pin.toCapsule'),
+        title: t('pin.toCapsule'),
+        icon: <Minimize2 className="h-3.5 w-3.5" />,
+        onClick: () => void toggleCollapse(),
+      },
+      ...(cardId > 0
+        ? [
+            {
+              key: 'dock',
+              label: language.startsWith('en') ? 'Dock to Edge' : '贴边隐藏',
+              title: '贴边隐藏（一键就近贴靠左/右边缘）',
+              icon: <PanelRightClose className="h-3.5 w-3.5" />,
+              onClick: () => void dockToScreenEdge('auto'),
+            },
+          ]
+        : []),
+      ...(imageEditorEnabled
+        ? [
+            {
+              key: 'edit',
+              label: t('pin.edit'),
+              title: t('pin.edit'),
+              icon: <Pencil className="h-3.5 w-3.5" />,
+              onClick: () => void openImageStudio(item.id),
+            },
+          ]
+        : []),
+      ...(ocrEnabled
+        ? [
+            {
+              key: 'live',
+              label: t('pin.liveText'),
+              title: t('pin.liveText'),
+              icon: <ScanText className="h-3.5 w-3.5" />,
+              active: liveTextEnabled,
+              onClick: toggleLiveText,
+            },
+          ]
+        : []),
+    ];
+
+    const maxSlots = Math.max(2, Math.floor((viewportWidth - 28) / 26));
+    const visibleActions =
+      pinActions.length <= maxSlots
+        ? pinActions
+        : pinActions.slice(0, Math.max(2, maxSlots - 1));
+    const hiddenActions = pinActions.slice(visibleActions.length);
+    const controlsVisible = hovered || liveTextEnabled || dockMenuOpen;
+
     return (
       <div
         style={{ opacity: morphing ? 0 : opacity }}
@@ -1278,6 +1361,7 @@ export const PinImageWindow: React.FC = () => {
         }}
         onMouseLeave={() => {
           setHovered(false);
+          setDockMenuOpen(false);
           setCtrlHeld(false);
         }}
         onMouseMove={(e) => {
@@ -1334,7 +1418,7 @@ export const PinImageWindow: React.FC = () => {
         {renamingCapsule && (
           <div
             onMouseDown={(e) => e.stopPropagation()}
-            className="absolute top-2 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/20 bg-zinc-900/95 px-2.5 py-1 shadow-xl backdrop-blur-xl"
+            className="absolute top-2 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/22 bg-zinc-950/55 px-2.5 py-1 shadow-[0_8px_24px_-4px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-2xl backdrop-saturate-150"
           >
             <input
               autoFocus
@@ -1356,92 +1440,113 @@ export const PinImageWindow: React.FC = () => {
           </div>
         )}
 
-        {/* Floating Hover Pill */}
-        <div
-          onMouseDown={(e) => startDrag(e, true)}
+        {/* Top-Left Standalone Frosted-Glass Pin Orb */}
+        <button
+          type="button"
+          title={alwaysOnTop ? t('pin.topmost') : t('pin.normalLayer')}
+          onClick={toggleAlwaysOnTop}
           className={[
-            'absolute top-2 left-1/2 z-30 flex max-w-[calc(100%-10px)] -translate-x-1/2 cursor-move flex-wrap items-center justify-center gap-0.5 rounded-2xl border border-white/15 bg-zinc-900/88 px-1 py-0.5 text-white shadow-xl backdrop-blur-xl transition-all duration-150',
-            hovered || liveTextEnabled
+            'absolute top-2 left-2 z-30 flex h-[26px] w-[26px] items-center justify-center rounded-full border border-white/26 bg-zinc-950/40 shadow-[0_6px_16px_-3px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.26)] backdrop-blur-xl backdrop-saturate-150 transition-all duration-150 hover:scale-105',
+            controlsVisible
               ? 'translate-y-0 opacity-100'
-              : 'pointer-events-none -translate-y-1.5 opacity-0',
+              : 'pointer-events-none -translate-y-1 opacity-0',
+            alwaysOnTop
+              ? 'text-sky-300 hover:bg-white/20 hover:text-white'
+              : 'text-white/55 hover:bg-white/20 hover:text-white',
           ].join(' ')}
         >
-          {ocrEnabled && (
-            <button
-              type="button"
-              title={t('pin.liveText')}
-              onClick={toggleLiveText}
-              className={[
-                'rounded-full p-1 transition-colors',
-                liveTextEnabled ? 'bg-blue-500 text-white' : 'text-white/80 hover:bg-white/15 hover:text-white',
-              ].join(' ')}
-            >
-              <ScanText className="h-3.5 w-3.5" />
-            </button>
-          )}
-          <button
-            type="button"
-            title={alwaysOnTop ? t('pin.topmost') : t('pin.normalLayer')}
-            onClick={toggleAlwaysOnTop}
-            className={[
-              'rounded-full p-1 transition-colors',
-              alwaysOnTop ? 'text-sky-400 hover:bg-white/15' : 'text-white/55 hover:bg-white/15',
-            ].join(' ')}
+          {alwaysOnTop ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
+        </button>
+
+        {/* Top-Right Standalone Frosted-Glass Close Orb */}
+        <button
+          type="button"
+          title={t('pin.close')}
+          onClick={closeWindow}
+          className={[
+            'absolute top-2 right-2 z-30 flex h-[26px] w-[26px] items-center justify-center rounded-full border border-white/26 bg-zinc-950/40 text-white/90 shadow-[0_6px_16px_-3px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.26)] backdrop-blur-xl backdrop-saturate-150 transition-all duration-150 hover:scale-105 hover:border-red-300/60 hover:bg-red-500/80 hover:text-white',
+            controlsVisible
+              ? 'translate-y-0 opacity-100'
+              : 'pointer-events-none -translate-y-1 opacity-0',
+          ].join(' ')}
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+
+        {/* Bottom-Center Frosted-Glass Dock (Priority: Copy -> Capsule -> Dock -> Edit -> LiveText) */}
+        <div
+          className={[
+            'absolute bottom-2.5 left-1/2 z-30 -translate-x-1/2 transition-all duration-150',
+            controlsVisible
+              ? 'translate-y-0 opacity-100'
+              : 'pointer-events-none translate-y-1 opacity-0',
+          ].join(' ')}
+        >
+          <div
+            onMouseDown={(e) => startDrag(e, true)}
+            className="relative flex cursor-move items-center gap-0.5 rounded-full border border-white/24 bg-zinc-950/42 px-1.5 py-1 text-white shadow-[0_8px_24px_-4px_rgba(0,0,0,0.36),inset_0_1px_0_rgba(255,255,255,0.24)] backdrop-blur-2xl backdrop-saturate-150"
           >
-            {alwaysOnTop ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
-          </button>
-          <button
-            type="button"
-            title={t('pin.copy')}
-            onClick={async () => {
-              await pasteItem(item, false, false);
-              flashHint('已复制');
-            }}
-            className="rounded-full p-1 text-white/80 hover:bg-white/15 hover:text-white"
-          >
-            <Copy className="h-3.5 w-3.5" />
-          </button>
-          {imageEditorEnabled && (
-            <button
-              type="button"
-              title={t('pin.edit')}
-              onClick={() => void openImageStudio(item.id)}
-              className="rounded-full p-1 text-white/80 hover:bg-white/15 hover:text-white"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </button>
-          )}
-          <button
-            type="button"
-            title={t('pin.toCapsule')}
-            onClick={() => void toggleCollapse()}
-            className="rounded-full p-1 text-white/80 hover:bg-white/15 hover:text-white"
-          >
-            <Minimize2 className="h-3.5 w-3.5" />
-          </button>
-          {cardId > 0 && (
-            <button
-              type="button"
-              title="贴边隐藏（一键就近贴靠左/右边缘）"
-              onClick={() => void dockToScreenEdge('auto')}
-              className="rounded-full p-1 text-white/80 hover:bg-white/15 hover:text-white"
-            >
-              <PanelRightClose className="h-3.5 w-3.5" />
-            </button>
-          )}
-          <span className="mx-0.5 h-3.5 w-px bg-white/15" />
-          <button
-            type="button"
-            title={t('pin.close')}
-            onClick={closeWindow}
-            className="rounded-full p-1 text-white/80 hover:bg-red-500/85 hover:text-white"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
+            {visibleActions.map((act) => (
+              <button
+                key={act.key}
+                type="button"
+                title={act.title}
+                onClick={act.onClick}
+                className={[
+                  'flex h-6 w-6 items-center justify-center rounded-full transition-colors',
+                  act.active
+                    ? 'bg-blue-500/80 text-white shadow-sm'
+                    : 'text-white/90 hover:bg-white/20 hover:text-white',
+                ].join(' ')}
+              >
+                {act.icon}
+              </button>
+            ))}
+            {hiddenActions.length > 0 && (
+              <button
+                type="button"
+                title={language.startsWith('en') ? 'More Actions' : '更多操作'}
+                onClick={() => setDockMenuOpen((v) => !v)}
+                className={[
+                  'flex h-6 w-6 items-center justify-center rounded-full transition-colors',
+                  dockMenuOpen
+                    ? 'bg-white/22 text-white'
+                    : 'text-white/90 hover:bg-white/20 hover:text-white',
+                ].join(' ')}
+              >
+                <MoreHorizontal className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {hiddenActions.length > 0 && dockMenuOpen && (
+              <div
+                data-pin-menu="1"
+                onMouseDown={(e) => e.stopPropagation()}
+                className="absolute right-0 bottom-full z-40 mb-1.5 min-w-[124px] rounded-xl border border-white/22 bg-zinc-950/72 p-1 text-[11px] text-white/90 shadow-[0_14px_32px_-6px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-2xl backdrop-saturate-150"
+              >
+                {hiddenActions.map((act) => (
+                  <button
+                    key={act.key}
+                    type="button"
+                    onClick={() => {
+                      act.onClick();
+                      setDockMenuOpen(false);
+                    }}
+                    className={[
+                      'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-white/15',
+                      act.active ? 'text-blue-300' : '',
+                    ].join(' ')}
+                  >
+                    {act.icon}
+                    <span>{act.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         {hint && (
-          <div className="pointer-events-none absolute bottom-2.5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/78 px-2.5 py-0.5 text-[10.5px] font-medium text-white shadow-lg backdrop-blur-md">
+          <div className="pointer-events-none absolute top-1/2 left-1/2 z-40 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border border-white/22 bg-zinc-950/55 px-2.5 py-0.5 text-[10.5px] font-medium text-white shadow-[0_8px_24px_-4px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-2xl backdrop-saturate-150">
             <Check className="h-3 w-3 text-emerald-400" />
             {hint}
           </div>

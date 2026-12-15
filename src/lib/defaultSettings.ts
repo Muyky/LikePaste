@@ -48,7 +48,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   pinImageScalePercent: 100,
   capsuleDefaultWidth: 220,
   markdownPreviewEnabled: true,
-  cardMarkdownMode: 'markdown',
+  cardMarkdownMode: 'source',
   noviceMode: true,
   onboardingCompleted: false,
   ocrEnabled: true,

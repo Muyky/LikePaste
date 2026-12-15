@@ -50,6 +50,9 @@ import {
   setCachedOcrLayout,
 } from './LiveTextImage';
 import { LazyMarkdownEditor } from './LazyMarkdownEditor';
+const LazyMarkdownView = React.lazy(() =>
+  import('./MarkdownView').then((m) => ({ default: m.MarkdownView }))
+);
 import { translate } from '../lib/i18n';
 import { useTheme } from '../hooks/useTheme';
 const LazyQrCodeModal = React.lazy(() =>
@@ -165,6 +168,7 @@ export const QuickLookWindow: React.FC = () => {
   const [headerHovered, setHeaderHovered] = useState<boolean>(false);
   const [mdMode, setMdMode] = useState(false);
   const [mdSourceMode, setMdSourceMode] = useState(false);
+  const [qlSourceView, setQlSourceView] = useState(false);
   const [textEditMode, setTextEditMode] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
@@ -291,6 +295,7 @@ export const QuickLookWindow: React.FC = () => {
     setExtractOpen(false);
     setTextEditMode(false);
     setMdSourceMode(false);
+    setQlSourceView(false);
     setHeaderHovered(false);
     setFindOpen(false);
     setFindQuery('');
@@ -768,6 +773,8 @@ export const QuickLookWindow: React.FC = () => {
   }
 
   const isImage = item.contentType === 'image';
+  const isWysiwygEditing = mdMode && markdownPreviewEnabled && wysiwygMarkdownEnabled;
+  const isAnyEditing = textEditMode || isWysiwygEditing;
 
   return (
     <div className="h-screen w-screen bg-transparent p-2">
@@ -937,80 +944,151 @@ export const QuickLookWindow: React.FC = () => {
               >
                 <Search className="h-3.5 w-3.5" />
               </button>
-              {!(mdMode && markdownPreviewEnabled) && (
-                <button
-                  type="button"
-                  title={
-                    language === 'en-US'
-                      ? textEditMode
-                        ? 'Done (Esc)'
-                        : 'Edit (or double-click text)'
-                      : textEditMode
-                        ? '完成编辑并保存 (Esc)'
-                        : '进入实时编辑模式（也可双击正文）'
+              <button
+                type="button"
+                title={
+                  language === 'en-US'
+                    ? isAnyEditing
+                      ? 'Done (Esc)'
+                      : 'Edit (or double-click text)'
+                    : isAnyEditing
+                      ? '完成编辑并保存 (Esc)'
+                      : '进入实时编辑模式（也可双击正文）'
+                }
+                onClick={() => {
+                  if (isAnyEditing) {
+                    if (isWysiwygEditing) {
+                      setMdMode(false);
+                      setMdSourceMode(false);
+                      if (item && draftText !== item.textContent) {
+                        void flushSave(item, draftText);
+                      }
+                    } else {
+                      exitTextEditMode();
+                    }
+                  } else if (
+                    item.contentType === 'text' &&
+                    markdownPreviewEnabled &&
+                    wysiwygMarkdownEnabled &&
+                    !qlSourceView
+                  ) {
+                    setTextEditMode(false);
+                    setMdMode(true);
+                    setMdSourceMode(false);
+                  } else {
+                    enterTextEditMode();
                   }
-                  onClick={() => (textEditMode ? exitTextEditMode() : enterTextEditMode())}
-                  className={[
-                    'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
-                    textEditMode
-                      ? 'bg-blue-500 text-white shadow-xs'
-                      : 'text-slate-500 hover:bg-slate-900/6 dark:text-slate-400 dark:hover:bg-white/10',
-                  ].join(' ')}
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                  {noviceMode && translate(language, textEditMode ? 'ql.done' : 'ql.edit')}
-                </button>
-              )}
+                }}
+                className={[
+                  'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
+                  isAnyEditing
+                    ? 'bg-blue-500 text-white shadow-xs'
+                    : 'text-slate-500 hover:bg-slate-900/6 dark:text-slate-400 dark:hover:bg-white/10',
+                ].join(' ')}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                {noviceMode && translate(language, isAnyEditing ? 'ql.done' : 'ql.edit')}
+              </button>
             </>
           )}
-          {markdownPreviewEnabled && wysiwygMarkdownEnabled && (item.contentType === 'text' || item.contentType === 'code') && (
+          {markdownPreviewEnabled &&
+            (item.contentType === 'text' || (item.contentType === 'code' && wysiwygMarkdownEnabled)) && (
             <button
               type="button"
               title={
-                mdMode
-                  ? mdSourceMode
-                    ? language === 'en-US'
-                      ? 'Exit Markdown'
-                      : '退出 Markdown 回到只读预览'
+                item.contentType === 'text'
+                  ? isWysiwygEditing
+                    ? mdSourceMode
+                      ? language === 'en-US'
+                        ? 'Back to WYSIWYG'
+                        : '切换回所见即所得'
+                      : language === 'en-US'
+                        ? 'Edit Markdown Source'
+                        : '切换为 Markdown 源码'
+                    : textEditMode
+                      ? language === 'en-US'
+                        ? 'Switch to Markdown Preview'
+                        : '切换回 Markdown 渲染预览'
+                      : qlSourceView
+                        ? language === 'en-US'
+                          ? 'Switch to Markdown Preview'
+                          : '切换回 Markdown 渲染预览'
+                        : language === 'en-US'
+                          ? 'View Raw Source'
+                          : '查看纯文本源码'
+                  : mdMode
+                    ? mdSourceMode
+                      ? language === 'en-US'
+                        ? 'Exit Markdown'
+                        : '退出 Markdown 回到只读预览'
+                      : language === 'en-US'
+                        ? 'Edit Markdown Source'
+                        : '切换为 Markdown 源码'
                     : language === 'en-US'
-                      ? 'Edit Markdown Source'
-                      : '切换为 Markdown 源码'
-                  : language === 'en-US'
-                    ? 'Open Markdown WYSIWYG'
-                    : '使用 Markdown 所见即所得视图'
+                      ? 'Open Markdown WYSIWYG'
+                      : '使用 Markdown 所见即所得视图'
               }
               onClick={() => {
-                setTextEditMode(false);
-                if (!mdMode) {
-                  setMdMode(true);
-                  setMdSourceMode(false);
-                } else if (!mdSourceMode) {
-                  setMdSourceMode(true);
+                if (item.contentType === 'text') {
+                  if (isWysiwygEditing) {
+                    setMdSourceMode((v) => !v);
+                  } else if (textEditMode) {
+                    exitTextEditMode();
+                    setQlSourceView(false);
+                  } else {
+                    setQlSourceView((v) => !v);
+                  }
                 } else {
-                  setMdMode(false);
-                  setMdSourceMode(false);
+                  setTextEditMode(false);
+                  if (!mdMode) {
+                    setMdMode(true);
+                    setMdSourceMode(false);
+                  } else if (!mdSourceMode) {
+                    setMdSourceMode(true);
+                  } else {
+                    setMdMode(false);
+                    setMdSourceMode(false);
+                  }
                 }
               }}
               className={[
                 'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
-                mdMode && mdSourceMode
+                (item.contentType === 'text' && (qlSourceView || (isWysiwygEditing && mdSourceMode))) ||
+                (item.contentType === 'code' && mdMode && mdSourceMode)
                   ? 'bg-blue-500 text-white shadow-xs'
-                  : mdMode
+                  : (item.contentType === 'text' && isWysiwygEditing) ||
+                      (item.contentType === 'code' && mdMode)
                     ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
                     : 'text-slate-500 hover:bg-slate-900/6 dark:text-slate-400 dark:hover:bg-white/10',
               ].join(' ')}
             >
               <Code2 className="h-3.5 w-3.5" />
               {noviceMode &&
-                (mdMode
-                  ? mdSourceMode
-                    ? language === 'en-US'
-                      ? 'WYSIWYG'
-                      : '所见即所得'
-                    : language === 'en-US'
-                      ? 'Source'
-                      : '源码'
-                  : 'MD')}
+                (item.contentType === 'text'
+                  ? isWysiwygEditing
+                    ? mdSourceMode
+                      ? language === 'en-US'
+                        ? 'WYSIWYG'
+                        : '所见即所得'
+                      : language === 'en-US'
+                        ? 'Source'
+                        : '源码'
+                    : qlSourceView
+                      ? language === 'en-US'
+                        ? 'MD'
+                        : 'Markdown'
+                      : language === 'en-US'
+                        ? 'Source'
+                        : '源码'
+                  : mdMode
+                    ? mdSourceMode
+                      ? language === 'en-US'
+                        ? 'WYSIWYG'
+                        : '所见即所得'
+                      : language === 'en-US'
+                        ? 'Source'
+                        : '源码'
+                    : 'MD')}
             </button>
           )}
           {pinCardsEnabled && (
@@ -1374,6 +1452,36 @@ export const QuickLookWindow: React.FC = () => {
             onDoubleClickEdit={enterTextEditMode}
             onCopied={(msg) => flashQuickToast(msg)}
           />
+        ) : item.contentType === 'text' &&
+          markdownPreviewEnabled &&
+          !qlSourceView &&
+          !(findOpen && findQuery.trim()) ? (
+          <div
+            data-user-content="1"
+            onDoubleClick={() => {
+              if (wysiwygMarkdownEnabled) {
+                setTextEditMode(false);
+                setMdMode(true);
+                setMdSourceMode(false);
+              } else {
+                enterTextEditMode();
+              }
+            }}
+            className="min-h-full cursor-text text-slate-800 dark:text-slate-100"
+          >
+            <React.Suspense
+              fallback={
+                <ReadOnlyTextPreview
+                  text={draftText}
+                  findQuery={findQuery}
+                  activeMatchIndex={0}
+                  onDoubleClickEdit={enterTextEditMode}
+                />
+              }
+            >
+              <LazyMarkdownView content={draftText} />
+            </React.Suspense>
+          </div>
         ) : (
           <ReadOnlyTextPreview
             text={draftText}
@@ -1548,7 +1656,8 @@ export const QuickLookWindow: React.FC = () => {
           textEditMode={textEditMode}
           mdMode={mdMode}
           mdSourceMode={mdSourceMode}
-          markdownPreviewEnabled={markdownPreviewEnabled && wysiwygMarkdownEnabled}
+          qlSourceView={qlSourceView}
+          markdownPreviewEnabled={markdownPreviewEnabled && (item.contentType === 'text' || wysiwygMarkdownEnabled)}
           revealSensitive={revealSensitive}
           extractOpen={extractOpen}
           onClose={() => setContextMenu(null)}
@@ -1580,12 +1689,21 @@ export const QuickLookWindow: React.FC = () => {
             else enterTextEditMode();
           }}
           onToggleMarkdown={() => {
-            setTextEditMode(false);
-            if (!mdMode) {
-              setMdMode(true);
-              setMdSourceMode(false);
+            if (item.contentType === 'text') {
+              if (mdMode && wysiwygMarkdownEnabled) {
+                setMdSourceMode((v) => !v);
+              } else {
+                if (textEditMode) exitTextEditMode();
+                setQlSourceView((v) => !v);
+              }
             } else {
-              setMdSourceMode((v) => !v);
+              setTextEditMode(false);
+              if (!mdMode) {
+                setMdMode(true);
+                setMdSourceMode(false);
+              } else {
+                setMdSourceMode((v) => !v);
+              }
             }
           }}
           onOpenFind={() => {

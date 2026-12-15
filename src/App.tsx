@@ -2795,7 +2795,7 @@ export function App() {
                   renderMarkdown={
                     item.contentType === 'text' &&
                     settings.markdownPreviewEnabled !== false &&
-                    (cardViewOverrides[item.id] ?? settings.cardMarkdownMode ?? 'markdown') ===
+                    (cardViewOverrides[item.id] ?? settings.cardMarkdownMode ?? 'source') ===
                       'markdown'
                   }
                   searchQuery={query}
@@ -3035,7 +3035,7 @@ export function App() {
                         renderMarkdown={
                           item.contentType === 'text' &&
                           settings.markdownPreviewEnabled !== false &&
-                          (cardViewOverrides[item.id] ?? settings.cardMarkdownMode ?? 'markdown') ===
+                          (cardViewOverrides[item.id] ?? settings.cardMarkdownMode ?? 'source') ===
                             'markdown'
                         }
                         searchQuery={query}
@@ -3904,13 +3904,13 @@ export function App() {
           cardRenderingMarkdown={
             contextMenu.item.contentType === 'text' &&
             settings.markdownPreviewEnabled !== false &&
-            (cardViewOverrides[contextMenu.item.id] ?? settings.cardMarkdownMode ?? 'markdown') ===
+            (cardViewOverrides[contextMenu.item.id] ?? settings.cardMarkdownMode ?? 'source') ===
               'markdown'
           }
           onToggleCardMarkdown={() => {
             const targetId = contextMenu.item.id;
             const current =
-              cardViewOverrides[targetId] ?? settings.cardMarkdownMode ?? 'markdown';
+              cardViewOverrides[targetId] ?? settings.cardMarkdownMode ?? 'source';
             const next = current === 'markdown' ? 'source' : 'markdown';
             setCardViewOverrides((prev) => ({ ...prev, [targetId]: next }));
           }}

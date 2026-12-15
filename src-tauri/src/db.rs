@@ -3508,7 +3508,7 @@ mod tests {
         assert!(!parsed.novice_mode);
         assert!(!parsed.onboarding_completed);
         assert_eq!(parsed.capsule_default_width, 300);
-        assert_eq!(parsed.card_markdown_mode, "markdown");
+        assert_eq!(parsed.card_markdown_mode, "source");
         assert_eq!(parsed.shelf_height, 340);
 
         // Save and verify settings.json is Primary Source of Truth even if SQLite diverges

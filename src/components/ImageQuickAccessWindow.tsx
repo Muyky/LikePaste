@@ -231,66 +231,79 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
           className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.02]"
         />
         {/* Subtle bottom vignette to anchor floating glass dock */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/62 via-black/18 to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/28 via-black/8 to-transparent" />
       </div>
 
-      {/* Circular Countdown Ring around Top-Right Close Button */}
+      {/* Top-Left Standalone Frosted-Glass Preview Orb */}
       <button
         type="button"
-        onClick={() => onDismiss(card.uid)}
-        title="关闭"
-        className="absolute top-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-white/90 backdrop-blur-md transition-colors hover:bg-black/80 hover:text-white"
+        onClick={() => onPreview(card)}
+        title={imageEditorEnabled ? '预览与编辑 (Space)' : '预览图片 (Space)'}
+        aria-label="预览"
+        className="absolute top-2 left-2 z-30 flex h-6 w-6 items-center justify-center rounded-full border border-white/26 bg-zinc-950/40 text-white/90 shadow-[0_6px_16px_-3px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.26)] backdrop-blur-xl backdrop-saturate-150 transition-all duration-150 hover:scale-105 hover:bg-white/22 hover:text-white"
       >
-        <svg className="pointer-events-none absolute inset-0 h-6 w-6 -rotate-90" viewBox="0 0 24 24">
-          <circle
-            cx="12"
-            cy="12"
-            r={RING_R}
-            fill="none"
-            stroke="rgba(255,255,255,0.16)"
-            strokeWidth="1.8"
-          />
-          <circle
-            cx="12"
-            cy="12"
-            r={RING_R}
-            fill="none"
-            stroke="rgba(255,255,255,0.85)"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeDasharray={RING_C}
-            strokeDashoffset={hovered || !draining ? 0 : RING_C}
-            style={{
-              transition:
-                hovered || !draining
-                  ? 'none'
-                  : `stroke-dashoffset ${remainingRef.current}ms linear`,
-            }}
-          />
-        </svg>
-        <X className="relative h-3 w-3" />
+        <Eye className="h-3.5 w-3.5" />
       </button>
+
+      {/* Top-Right Frosted-Glass Pill: Delete + Countdown Close Ring */}
+      <div className="absolute top-2 right-2 z-30 flex items-center gap-0.5 rounded-full border border-white/24 bg-zinc-950/42 p-0.5 shadow-[0_8px_24px_-4px_rgba(0,0,0,0.36),inset_0_1px_0_rgba(255,255,255,0.24)] backdrop-blur-2xl backdrop-saturate-150">
+        <button
+          type="button"
+          onClick={() => onDelete(card)}
+          title="删除此图片记录"
+          aria-label="删除图片"
+          className="flex h-6 w-6 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-red-500/75 hover:text-white"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => onDismiss(card.uid)}
+          title="关闭"
+          className="relative flex h-6 w-6 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/15"
+        >
+          <svg className="pointer-events-none absolute inset-0 h-6 w-6 -rotate-90" viewBox="0 0 24 24">
+            <circle
+              cx="12"
+              cy="12"
+              r={RING_R}
+              fill="none"
+              stroke="rgba(255,255,255,0.20)"
+              strokeWidth="1.8"
+            />
+            <circle
+              cx="12"
+              cy="12"
+              r={RING_R}
+              fill="none"
+              stroke="rgba(255,255,255,0.88)"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeDasharray={RING_C}
+              strokeDashoffset={hovered || !draining ? 0 : RING_C}
+              style={{
+                transition:
+                  hovered || !draining
+                    ? 'none'
+                    : `stroke-dashoffset ${remainingRef.current}ms linear`,
+              }}
+            />
+          </svg>
+          <X className="relative h-3 w-3" />
+        </button>
+      </div>
 
       {/* Transient Status Pill */}
       {card.statusMsg && (
-        <div className="pointer-events-none absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full bg-black/82 px-3 py-1 text-[11px] font-semibold text-white shadow-lg backdrop-blur-md">
+        <div className="pointer-events-none absolute top-1/2 left-1/2 z-40 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border border-white/24 bg-zinc-950/60 px-3 py-1 text-[11px] font-semibold text-white shadow-[0_8px_24px_-4px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-2xl backdrop-saturate-150">
           <Check className="h-3.5 w-3.5 text-emerald-400" />
           {card.statusMsg}
         </div>
       )}
 
-      {/* Sleek Frosted Glass Floating Dock: Preview / Pin / Capsule | Save / Delete */}
+      {/* Sleek Monochrome Frosted-Glass Floating Dock: Pin / Capsule / Save */}
       <div className="pointer-events-none absolute right-2 bottom-2.5 left-2 flex justify-center">
-        <div className="pointer-events-auto flex items-center gap-0.5 rounded-full border border-white/16 bg-zinc-900/76 px-1.5 py-1 shadow-[0_8px_24px_rgba(0,0,0,0.48)] ring-1 ring-inset ring-white/10 backdrop-blur-2xl transition-all duration-200 group-hover:border-white/25 group-hover:bg-zinc-900/90">
-          <button
-            type="button"
-            onClick={() => onPreview(card)}
-            title={imageEditorEnabled ? '预览与编辑 (Space)' : '预览图片 (Space)'}
-            aria-label="预览"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-white/85 transition-all hover:scale-105 hover:bg-white/16 hover:text-white"
-          >
-            <Eye className="h-3.5 w-3.5" />
-          </button>
+        <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-white/24 bg-zinc-950/42 px-2 py-1 shadow-[0_8px_24px_-4px_rgba(0,0,0,0.36),inset_0_1px_0_rgba(255,255,255,0.24)] backdrop-blur-2xl backdrop-saturate-150 transition-all duration-200 group-hover:border-white/32">
           {pinCardsEnabled && (
             <>
               <button
@@ -302,7 +315,7 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
                 }}
                 title="悬浮贴图置顶到屏幕"
                 aria-label="悬浮贴图"
-                className="flex h-7 w-7 items-center justify-center rounded-full text-sky-400 transition-all hover:scale-105 hover:bg-sky-500/20 hover:text-sky-300 disabled:pointer-events-none disabled:opacity-45"
+                className="flex h-6 w-6 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/20 hover:text-white disabled:pointer-events-none disabled:opacity-45"
               >
                 <PictureInPicture2 className="h-3.5 w-3.5" />
               </button>
@@ -315,30 +328,20 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
                 }}
                 title="直接转化为悬浮胶囊"
                 aria-label="悬浮胶囊"
-                className="flex h-7 w-7 items-center justify-center rounded-full text-violet-400 transition-all hover:scale-105 hover:bg-violet-500/20 hover:text-violet-300 disabled:pointer-events-none disabled:opacity-45"
+                className="flex h-6 w-6 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/20 hover:text-white disabled:pointer-events-none disabled:opacity-45"
               >
                 <Minimize2 className="h-3.5 w-3.5" />
               </button>
             </>
           )}
-          <span className="mx-0.5 h-3.5 w-px bg-white/16" />
           <button
             type="button"
             onClick={() => onSave(card)}
             title="静默保存图片到指定目录（默认桌面）"
             aria-label="保存图片"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-emerald-400 transition-all hover:scale-105 hover:bg-emerald-500/20 hover:text-emerald-300"
+            className="flex h-6 w-6 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/20 hover:text-white"
           >
             <Download className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => onDelete(card)}
-            title="删除此图片记录"
-            aria-label="删除图片"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-rose-400 transition-all hover:scale-105 hover:bg-rose-500/20 hover:text-rose-300"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
@@ -684,7 +687,7 @@ export const ImageQuickAccessWindow: React.FC<{ embedded?: boolean }> = ({
     >
       <div className="flex min-h-full w-full flex-col items-end justify-end gap-3">
         {(activeCards.length >= 2 || bannerError) && (
-          <div className="sticky top-0 z-20 flex max-w-full shrink-0 items-center gap-2 rounded-full border border-white/16 bg-zinc-900/86 px-2.5 py-1 text-[11px] font-medium text-white shadow-lg ring-1 ring-inset ring-white/10 backdrop-blur-2xl">
+          <div className="sticky top-0 z-20 flex max-w-full shrink-0 items-center gap-2 rounded-full border border-white/24 bg-zinc-950/46 px-2.5 py-1 text-[11px] font-medium text-white shadow-[0_8px_24px_-4px_rgba(0,0,0,0.36),inset_0_1px_0_rgba(255,255,255,0.24)] backdrop-blur-2xl backdrop-saturate-150">
             {bannerError ? (
               <span className="truncate text-rose-300" title={bannerError}>
                 {bannerError}
@@ -697,7 +700,7 @@ export const ImageQuickAccessWindow: React.FC<{ embedded?: boolean }> = ({
                 type="button"
                 disabled={pinningAll || pinningUids.size > 0}
                 onClick={() => void handlePinAll()}
-                className="shrink-0 rounded-full bg-sky-500/25 px-2 py-0.5 text-[10.5px] font-semibold text-sky-300 transition-colors hover:bg-sky-500/40 hover:text-white disabled:pointer-events-none disabled:opacity-45"
+                className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 text-[10.5px] font-semibold text-white transition-colors hover:bg-white/25 disabled:pointer-events-none disabled:opacity-45"
               >
                 全部贴图
               </button>

@@ -1714,16 +1714,16 @@ export const SettingsWindow: React.FC = () => {
                     {(
                       [
                         {
-                          id: 'markdown',
-                          label: draft.language === 'en-US' ? 'Markdown' : 'Markdown 渲染',
-                        },
-                        {
                           id: 'source',
                           label: draft.language === 'en-US' ? 'Source' : '纯文本源码',
                         },
+                        {
+                          id: 'markdown',
+                          label: draft.language === 'en-US' ? 'Markdown' : 'Markdown 渲染',
+                        },
                       ] as const
                     ).map((opt) => {
-                      const active = (draft.cardMarkdownMode ?? 'markdown') === opt.id;
+                      const active = (draft.cardMarkdownMode ?? 'source') === opt.id;
                       return (
                         <button
                           key={opt.id}

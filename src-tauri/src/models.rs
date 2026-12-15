@@ -128,7 +128,7 @@ fn default_pin_image_scale_percent() -> u32 {
 }
 
 fn default_card_markdown_mode() -> String {
-    "markdown".to_string()
+    "source".to_string()
 }
 
 fn default_image_qa_max_cards() -> u32 {

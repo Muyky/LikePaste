@@ -31,6 +31,7 @@ interface QuickLookContextMenuProps {
   textEditMode: boolean;
   mdMode: boolean;
   mdSourceMode: boolean;
+  qlSourceView?: boolean;
   markdownPreviewEnabled: boolean;
   revealSensitive: boolean;
   extractOpen: boolean;
@@ -64,6 +65,7 @@ export const QuickLookContextMenu: React.FC<QuickLookContextMenuProps> = ({
   textEditMode,
   mdMode,
   mdSourceMode,
+  qlSourceView = false,
   markdownPreviewEnabled,
   revealSensitive,
   extractOpen,
@@ -363,17 +365,25 @@ export const QuickLookContextMenu: React.FC<QuickLookContextMenuProps> = ({
                 <span className="flex items-center gap-2">
                   <Code2 className="h-3.5 w-3.5 text-indigo-500" />
                   <span>
-                    {mdMode
-                      ? mdSourceMode
+                    {item.contentType === 'text' && !mdMode
+                      ? qlSourceView
                         ? isEn
-                          ? 'Back to WYSIWYG'
-                          : '切换回所见即所得'
+                          ? 'Switch to Markdown Preview'
+                          : '切换回 Markdown 渲染预览'
                         : isEn
-                          ? 'Edit Markdown Source'
-                          : '切换为 Markdown 源码'
-                      : isEn
-                        ? 'Open Markdown WYSIWYG'
-                        : '切换 Markdown 所见即所得'}
+                          ? 'View Raw Source'
+                          : '查看纯文本源码'
+                      : mdMode
+                        ? mdSourceMode
+                          ? isEn
+                            ? 'Back to WYSIWYG'
+                            : '切换回所见即所得'
+                          : isEn
+                            ? 'Edit Markdown Source'
+                            : '切换为 Markdown 源码'
+                        : isEn
+                          ? 'Open Markdown WYSIWYG'
+                          : '切换 Markdown 所见即所得'}
                   </span>
                 </span>
               </button>

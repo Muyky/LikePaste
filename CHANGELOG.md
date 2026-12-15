@@ -2,6 +2,14 @@
 
 All notable changes to **LikePaste** will be documented in this file.
 
+## [2.3.2] - 2026-12-15
+
+### Improved
+- **Markdown Preview Direction**: Switched main list card default (`cardMarkdownMode`) to raw plain-text source (`source`) while rendering Markdown by default in Spacebar QuickLook (`QuickLookWindow`) with lazy-loaded `MarkdownView`, one-click Source/Markdown toggle, and double-click editing.
+- **Frosted-Glass Floating Toolbars**:
+  - Redesigned Pinned Image controls (`PinImageWindow`) into a top-left frosted-glass Pin orb, top-right Close orb, and bottom-center frosted-glass Dock ordered by priority (`Copy → Capsule → Dock → Edit → LiveText`) with an automatic `···` overflow menu on narrow images.
+  - Redesigned Image Quick-Access (`ImageQuickAccessWindow`) with a top-left Preview orb, top-right Delete + countdown Close pill, monochrome bottom frosted-glass Dock (`Pin / Capsule / Save`), and unified multi-card batch bar.
+
 ## [2.3.1] - 2026-12-14
 
 ### Added & Improved
