@@ -1,8 +1,8 @@
 (function () {
   var dict = {
     zh: {
-      'rr-tag': 'v2.3.3 正式发布',
-      'rr-text': 'Markdown 空格预览默认渲染、贴图与快捷图片浮窗毛玻璃重塑、统一复用浮层与原生图片拖出',
+      'rr-tag': 'v2.3.4 正式发布',
+      'rr-text': '居中双栏/鼠标就近圆角对齐、OCR 字数英文切换修复、Markdown 空格预览与毛玻璃悬浮工具栏',
       'rr-cta': '查看更新日志 →',
       'nav-layouts': '卡片界面',
       'nav-spatial': '空间转换',
@@ -11,7 +11,7 @@
       'nav-sc': '快捷键',
       'nav-dl': '下载',
       'nav-star': 'GitHub',
-      'nav-dl-btn': '下载 v2.3.3',
+      'nav-dl-btn': '下载 v2.3.4',
       'badge-1': '卡片界面 × 多空间形态',
       'badge-2': 'Windows 10 / 11',
       'badge-3': '极致轻量 · 100% 本地离线',
@@ -21,7 +21,7 @@
       'sub-slogan': '每一条剪贴，都是可自由变形的桌面卡片。',
       'lead': '平时以高辨识卡片流静默收纳；需要对照时一键钉到桌面、折叠为悬浮胶囊，或贴边收起为悬停即看的微条——在面板卡片与桌面空间形态之间无缝流转。',
       'hook': '<b>卡片流 · 桌面便签 · 悬浮胶囊 · 贴边微条</b> · 全部实时联动持久化。',
-      'cta-dl': '下载 v2.3.3 安装包',
+      'cta-dl': '下载 v2.3.4 安装包',
       'cta-gh': '浏览 GitHub 仓库',
       'works': 'Rust + Tauri v2 极致轻量（~9 MB）· 100% 本地 SQLite 离线存储，零上传零遥测，覆盖升级不丢配置',
 
@@ -74,10 +74,10 @@
       'st-c2-t': '色值',
       'st-c2-d': '宝石蓝主色',
       'st-c3-t': '链接',
-      'st-c3-d': 'v2.3.3 发布页',
+      'st-c3-d': 'v2.3.4 发布页',
       'st-c4-t': '笔记',
       'st-c4-h': '待办清单',
-      'st-c4-d': '[x] 完善 v2.3.3 文档',
+      'st-c4-d': '[x] 完善 v2.3.4 文档',
 
       'k-2': '核心亮点 02 · 多空间形态与 1 ⇄ 2 转换',
       'h2-2': '一卡四态：面板卡片 ⇄ 桌面便签 ⇄ 胶囊 ⇄ 贴边微条',
@@ -107,7 +107,7 @@
       'pin-topmost': '置顶',
       'pin-i1': '[x] 单元测试通过 (15/15)',
       'pin-i2': '[x] 安装包构建完成',
-      'pin-i3': '[ ] 发布 LikePaste v2.3.3',
+      'pin-i3': '[ ] 发布 LikePaste v2.3.4',
 
       'k-pin': '核心亮点 03 · 截图贴图',
       'h2-pin': '截图即现快捷浮窗，随手钉在工作区旁',
@@ -189,7 +189,7 @@
       'sc-r14': '贴边收起为悬停微条',
       'sc-r15': '100% / 800% 缩放看图',
 
-      'k-dl': '获取 LikePaste v2.3.3',
+      'k-dl': '获取 LikePaste v2.3.4',
       'h2-dl': '一分钟上手，开箱即用',
       'p-dl': '基于 Rust 原生内核，低内存占用、秒开响应；首次启动附 3 步极简引导，支持安装包与绿色单文件。',
       'dl1-tag': '推荐 · 安装版',
@@ -200,12 +200,12 @@
       'dl2-t': '单文件绿色版 (.exe)',
       'dl2-p': '免安装便携版，依赖系统内置 WebView2，与安装版共用 %APPDATA%\\com.likepaste.app 数据目录。',
       'dl2-btn': '前往 Releases 下载',
-      'rel-h': 'v2.3.3 核心更新内容',
-      'rel-1': '对齐 Markdown 预览方向：主列表卡片默认显示纯文本源码，空格预览（QuickLook）默认直接渲染 Markdown，支持一键切换源码与双击编辑。',
-      'rel-2': '贴图悬浮工具栏毛玻璃重塑：左上角置顶圆钮、右上角关闭圆钮，底部 Dock 按「复制 → 胶囊 → 贴边 → 编辑 → 提字」排序并在窄图自动收纳进 ··· 菜单。',
-      'rel-3': '快捷图片浮窗精修：30×30 左上角下载圆钮（点击图片本体预览）、右上角删除与倒计时关闭双圆钮，底部精简为中英双语「贴图 / 胶囊」毛玻璃 Dock。',
+      'rel-h': 'v2.3.4 核心更新内容',
+      'rel-1': '修复居中双栏与鼠标就近浮窗边角双层色差（圆角对齐 Windows 11 DWM），并修复 OCR 划词、复制与提字统计的英文切换。',
+      'rel-2': '对齐 Markdown 预览方向：主列表卡片默认显示纯文本源码，空格预览（QuickLook）默认直接渲染 Markdown，支持一键切换源码与双击编辑。',
+      'rel-3': '贴图与快捷图片浮窗毛玻璃重塑：贴图支持左上置顶、右上关闭与底部优先级 Dock（窄图自动收纳 ···）；图片浮窗支持 30×30 顶部圆钮与底部双语「贴图 / 胶囊」。',
       'rel-4': '延续 v2.3.1 统一复用浮层、模块化轻量默认开关、全形态语义化 Ctrl+滚轮调尺寸及主面板原生 CF_HDROP 图片拖出。',
-      'rel-next': '下阶段计划（v2.3.4+）：继续围绕优化体验、轻量化、简洁高效打磨，推进动态 Windows 效率模式（EcoQoS）、流式 ZIP 备份恢复与代理分辨率图片编辑。',
+      'rel-next': '下阶段计划（v2.3.5+）：继续围绕优化体验、轻量化、简洁高效打磨，推进动态 Windows 效率模式（EcoQoS）、流式 ZIP 备份恢复与代理分辨率图片编辑。',
       'k-faq': '常见疑问',
       'h2-faq': '开始前你可能想了解',
       'q1': '桌面便签、胶囊和边条在重启后还会保留吗？',
@@ -230,8 +230,8 @@
       'foot-lic': 'MIT 开源协议'
     },
     en: {
-      'rr-tag': 'v2.3.3 OUT NOW',
-      'rr-text': 'Markdown QuickLook rendering by default, frosted-glass Pin & Image Quick-Access toolbars, unified overlay & direct native image drag',
+      'rr-tag': 'v2.3.4 OUT NOW',
+      'rr-text': 'Spotlight & cursor corner alignment, OCR i18n polish, Markdown QuickLook rendering & frosted-glass Pin/QA toolbars',
       'rr-cta': 'See changelog →',
       'nav-layouts': 'Card UI',
       'nav-spatial': 'Spatial Forms',
@@ -240,7 +240,7 @@
       'nav-sc': 'Shortcuts',
       'nav-dl': 'Download',
       'nav-star': 'GitHub',
-      'nav-dl-btn': 'Get v2.3.3',
+      'nav-dl-btn': 'Get v2.3.4',
       'badge-1': 'Card UI × Spatial Forms',
       'badge-2': 'Windows 10 / 11',
       'badge-3': 'Ultra-Light · 100% Local',
@@ -250,7 +250,7 @@
       'sub-slogan': 'Every clip is a card—free to morph across your desktop space.',
       'lead': 'Browse history in a high-contrast card stream, then pin any card straight onto your desktop as a sticky note, collapse it into a floating capsule, or tuck it into an auto-peeking edge strip.',
       'hook': '<b>Card Shelf · Desktop Note · Floating Capsule · Edge Strip</b> · Fluidly convertible.',
-      'cta-dl': 'Download v2.3.3',
+      'cta-dl': 'Download v2.3.4',
       'cta-gh': 'View on GitHub',
       'works': 'Ultra-light Rust + Tauri v2 (~9 MB) · 100% local SQLite, zero telemetry & lossless upgrades',
 
@@ -303,10 +303,10 @@
       'st-c2-t': 'Color',
       'st-c2-d': 'Sapphire Primary',
       'st-c3-t': 'Link',
-      'st-c3-d': 'v2.3.3 Releases',
+      'st-c3-d': 'v2.3.4 Releases',
       'st-c4-t': 'Markdown',
       'st-c4-h': 'Checklist',
-      'st-c4-d': '[x] Ship v2.3.3 Docs',
+      'st-c4-d': '[x] Ship v2.3.4 Docs',
 
       'k-2': 'Core Highlight 02 · Spatial Forms & 1 ⇄ 2 Conversion',
       'h2-2': 'One Card, Four States: Shelf ⇄ Sticky Note ⇄ Capsule ⇄ Edge Strip',
@@ -336,7 +336,7 @@
       'pin-topmost': 'Topmost',
       'pin-i1': '[x] cargo test --lib (15/15)',
       'pin-i2': '[x] pnpm.cmd tauri build',
-      'pin-i3': '[ ] Publish LikePaste v2.3.3',
+      'pin-i3': '[ ] Publish LikePaste v2.3.4',
 
       'k-pin': 'Core Highlight 03 · Screenshot Pin',
       'h2-pin': 'Snap, Preview, and Pin Right Beside Your Work',
@@ -418,7 +418,7 @@
       'sc-r14': 'Dock Auto-Peek Edge Strip',
       'sc-r15': '100% / 800% Zoom',
 
-      'k-dl': 'Get LikePaste v2.3.3',
+      'k-dl': 'Get LikePaste v2.3.4',
       'h2-dl': 'Ready in under a minute',
       'p-dl': 'Native Rust core with tiny RAM footprint and instant launch. Includes a 3-step guide as NSIS setup or portable .exe.',
       'dl1-tag': 'Recommended · Installer',
@@ -429,12 +429,12 @@
       'dl2-t': 'Portable Executable',
       'dl2-p': 'Portable binary with zero install—uses Windows built-in WebView2 and shares %APPDATA%\\com.likepaste.app.',
       'dl2-btn': 'Open GitHub Releases',
-      'rel-h': 'What’s New in v2.3.3',
-      'rel-1': 'Reversed Markdown preview direction: main list cards default to clean plain-text source, while Spacebar QuickLook renders Markdown by default with one-click Source/Markdown toggle and double-click editing.',
-      'rel-2': 'Redesigned Pinned Image frosted-glass controls: top-left Pin orb, top-right Close orb, and priority-ordered bottom Dock (Copy → Capsule → Dock → Edit → LiveText) with an automatic ··· overflow menu on narrow images.',
-      'rel-3': 'Refined Image Quick-Access frosted-glass toolbar: 30×30 top-left Download orb (click image to preview), top-right Delete & countdown Close orbs, and bilingual bottom Pin / Capsule Dock.',
+      'rel-h': 'What’s New in v2.3.4',
+      'rel-1': 'Aligned Spotlight & Cursor Popover corner radius (8px) with Windows 11 DWM rounded corners to eliminate double-layer corner artifacts, and fixed OCR character-count English switching.',
+      'rel-2': 'Reversed Markdown preview direction: main list cards default to clean plain-text source, while Spacebar QuickLook renders Markdown by default with one-click Source/Markdown toggle.',
+      'rel-3': 'Redesigned Pinned Image & Image Quick-Access frosted-glass toolbars: top-left Pin/Download orbs, top-right Close/Delete orbs, and priority-ordered / bilingual bottom Docks.',
       'rel-4': 'Includes v2.3.1 unified overlay window, modular lightweight defaults, layout-aware Ctrl+Wheel sizing, and direct native CF_HDROP image file drag.',
-      'rel-next': 'Next Phase (v2.3.4+): Continuing to optimize everyday experience, lightweight footprint, simplicity, and high efficiency—including dynamic Windows Efficiency Mode (EcoQoS), streaming ZIP backup, and proxy-resolution Image Studio.',
+      'rel-next': 'Next Phase (v2.3.5+): Continuing to optimize everyday experience, lightweight footprint, simplicity, and high efficiency—including dynamic Windows Efficiency Mode (EcoQoS), streaming ZIP backup, and proxy-resolution Image Studio.',
       'k-faq': 'FAQ',
       'h2-faq': 'Good to know before you start',
       'q1': 'Do desktop sticky notes, capsules, and strips persist across restarts?',
@@ -503,14 +503,14 @@
     },
     {
       id: 2, app: 'Snipping', tagZh: '1920×1080', tagEn: '1920×1080', kind: 'ocr',
-      title: 'Release_Notes_v2.3.3.png',
+      title: 'Release_Notes_v2.3.4.png',
       subZh: '离线 OCR 已建索引', subEn: 'Offline OCR Indexed',
-      ocrZh: 'OCR: LikePaste v2.3.3 发布', ocrEn: 'OCR: LikePaste v2.3.3 Release'
+      ocrZh: 'OCR: LikePaste v2.3.4 发布', ocrEn: 'OCR: LikePaste v2.3.4 Release'
     },
     {
       id: 3, app: 'TipTap', tagZh: 'Markdown', tagEn: 'Markdown', kind: 'md',
       title: 'Weekly Sync & LaTeX',
-      subZh: 'E = mc^2 · [x] 发布 v2.3.3', subEn: 'E = mc^2 · [x] Ship v2.3.3',
+      subZh: 'E = mc^2 · [x] 发布 v2.3.4', subEn: 'E = mc^2 · [x] Ship v2.3.4',
       ocrZh: '', ocrEn: ''
     }
   ];
@@ -1134,12 +1134,12 @@
       resEn: '✓ https://github.com/Muyky/LikePaste'
     },
     json: {
-      raw: '{"app":"LikePaste","version":"2.3.3","offline":true}',
+      raw: '{"app":"LikePaste","version":"2.3.4","offline":true}',
       badgeZh: '开发调试 · JSON', badgeEn: 'Dev · Minified JSON',
       titleZh: '检测到单行压缩 JSON', titleEn: 'Minified JSON Detected',
       actZh: '格式化美化', actEn: 'Format JSON',
-      resZh: '{\n  "app": "LikePaste",\n  "version": "2.3.3",\n  "offline": true\n}',
-      resEn: '{\n  "app": "LikePaste",\n  "version": "2.3.3",\n  "offline": true\n}'
+      resZh: '{\n  "app": "LikePaste",\n  "version": "2.3.4",\n  "offline": true\n}',
+      resEn: '{\n  "app": "LikePaste",\n  "version": "2.3.4",\n  "offline": true\n}'
     }
   };
   var activeSmartKey = 'doi';
@@ -1335,7 +1335,7 @@
   var stackItems = [
     { keyEn: 'Name', keyZh: '姓名', val: 'Muyky' },
     { keyEn: 'Email', keyZh: '邮箱', val: 'dev@likepaste.app' },
-    { keyEn: 'Version', keyZh: '版本', val: 'v2.3.3' }
+    { keyEn: 'Version', keyZh: '版本', val: 'v2.3.4' }
   ];
   var stackCursor = 0;
 
