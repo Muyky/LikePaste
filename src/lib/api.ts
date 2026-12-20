@@ -1125,6 +1125,28 @@ export async function importBackupFromJson(
   };
 }
 
+export async function pickBackupFile(): Promise<string | null> {
+  if (isTauriRuntime()) {
+    return invoke<string | null>('pick_backup_file');
+  }
+  return null;
+}
+
+export async function importBackupFromPath(
+  filePath: string,
+  mode: 'merge' | 'replace'
+): Promise<BackupImportResult> {
+  if (isTauriRuntime()) {
+    return invoke<BackupImportResult>('import_backup_from_path', { filePath, mode });
+  }
+  return {
+    importedItems: 0,
+    skippedItems: 0,
+    importedPinboards: 0,
+    restoredImages: 0,
+  };
+}
+
 export async function copyTextOnly(text: string): Promise<void> {
   if (isTauriRuntime()) {
     return invoke('copy_text_only', { text });

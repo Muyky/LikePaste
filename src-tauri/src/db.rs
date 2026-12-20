@@ -2909,6 +2909,504 @@ impl Database {
         })
     }
 
+    pub fn export_backup_zip(&self, zip_path: &Path) -> Result<(usize, usize, usize, u64), String> {
+        #[derive(serde::Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct BackupPinboard {
+            name: String,
+            color: String,
+            sort_order: i64,
+        }
+        #[derive(serde::Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct ZipBackupItem {
+            content_type: String,
+            text_content: String,
+            alias: Option<String>,
+            ocr_text: Option<String>,
+            preview_title: Option<String>,
+            metadata_json: Option<String>,
+            source_app: String,
+            source_color: String,
+            char_count: usize,
+            content_hash: String,
+            is_favorite: bool,
+            is_sensitive: bool,
+            expires_at: Option<i64>,
+            created_at: i64,
+            updated_at: i64,
+            pinboard_names: Vec<String>,
+            image_entry: Option<String>,
+            image_ext: Option<String>,
+        }
+
+        let settings = self.get_settings();
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut pb_map: std::collections::HashMap<i64, String> = std::collections::HashMap::new();
+        let mut pinboards = Vec::new();
+        {
+            let mut stmt = conn
+                .prepare("SELECT id, name, color, sort_order FROM pinboards ORDER BY sort_order ASC, id ASC")
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, i64>(3)?,
+                    ))
+                })
+                .map_err(|e| e.to_string())?;
+            for r in rows {
+                let (id, name, color, sort_order) = r.map_err(|e| e.to_string())?;
+                pb_map.insert(id, name.clone());
+                pinboards.push(BackupPinboard { name, color, sort_order });
+            }
+        }
+        let pinboard_count = pinboards.len();
+        let now = Utc::now().timestamp_millis();
+
+        let mut image_count = 0usize;
+        let mut to_copy: Vec<(PathBuf, String)> = Vec::new();
+        let file = std::fs::File::create(zip_path)
+            .map_err(|e| format!("创建备份 ZIP 文件失败: {e}"))?;
+        let mut zip = zip::ZipWriter::new(file);
+        let deflated = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+
+        zip.start_file("settings.json", deflated)
+            .map_err(|e| e.to_string())?;
+        serde_json::to_writer_pretty(&mut zip, &settings).map_err(|e| e.to_string())?;
+
+        zip.start_file("pinboards.json", deflated)
+            .map_err(|e| e.to_string())?;
+        serde_json::to_writer(&mut zip, &pinboards).map_err(|e| e.to_string())?;
+
+        zip.start_file("items.jsonl", deflated)
+            .map_err(|e| e.to_string())?;
+        let mut item_count = 0usize;
+        {
+            use std::io::Write;
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, content_type, text_content, alias, ocr_text, preview_title, metadata_json,
+                            source_app, source_color, char_count, content_hash,
+                            is_favorite, is_sensitive, expires_at, created_at, updated_at
+                     FROM items
+                     WHERE (expires_at IS NULL OR expires_at > ?1) AND is_sensitive = 0
+                     ORDER BY updated_at DESC",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map(params![now], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, Option<String>>(3)?,
+                        r.get::<_, Option<String>>(4)?,
+                        r.get::<_, Option<String>>(5)?,
+                        r.get::<_, Option<String>>(6)?,
+                        r.get::<_, String>(7)?,
+                        r.get::<_, String>(8)?,
+                        r.get::<_, i64>(9)? as usize,
+                        r.get::<_, String>(10)?,
+                        r.get::<_, i64>(11).unwrap_or(0) != 0,
+                        r.get::<_, i64>(12).unwrap_or(0) != 0,
+                        r.get::<_, Option<i64>>(13)?,
+                        r.get::<_, i64>(14)?,
+                        r.get::<_, i64>(15)?,
+                    ))
+                })
+                .map_err(|e| e.to_string())?;
+
+            for r in rows {
+                let (
+                    id, content_type, text_content, alias, ocr_text, preview_title, metadata_json,
+                    source_app, source_color, char_count, content_hash,
+                    is_favorite, is_sensitive, expires_at, created_at, updated_at,
+                ) = r.map_err(|e| e.to_string())?;
+
+                let pids = Self::get_pinboard_ids_locked(&conn, id)?;
+                let pinboard_names: Vec<String> = pids
+                    .into_iter()
+                    .filter_map(|pid| pb_map.get(&pid).cloned())
+                    .collect();
+
+                let mut image_entry: Option<String> = None;
+                let mut image_ext: Option<String> = None;
+                if content_type == "image" && self.is_managed_image_path(&text_content) {
+                    let img_path = PathBuf::from(&text_content);
+                    if let Ok(meta) = std::fs::metadata(&img_path) {
+                        if meta.is_file() && meta.len() > 0 && meta.len() <= 32 * 1024 * 1024 {
+                            let ext = img_path
+                                .extension()
+                                .and_then(|s| s.to_str())
+                                .unwrap_or("png")
+                                .to_ascii_lowercase();
+                            let entry = format!("images/{}_{}.{}", item_count, &content_hash.chars().take(12).collect::<String>(), ext);
+                            to_copy.push((img_path, entry.clone()));
+                            image_entry = Some(entry);
+                            image_ext = Some(ext);
+                            image_count += 1;
+                        }
+                    }
+                }
+
+                let rec = ZipBackupItem {
+                    content_type,
+                    text_content,
+                    alias,
+                    ocr_text,
+                    preview_title,
+                    metadata_json,
+                    source_app,
+                    source_color,
+                    char_count,
+                    content_hash,
+                    is_favorite,
+                    is_sensitive,
+                    expires_at,
+                    created_at,
+                    updated_at,
+                    pinboard_names,
+                    image_entry,
+                    image_ext,
+                };
+                serde_json::to_writer(&mut zip, &rec).map_err(|e| e.to_string())?;
+                zip.write_all(b"\n").map_err(|e| e.to_string())?;
+                item_count += 1;
+            }
+        }
+        // Release DB lock before streaming image files into ZIP.
+        drop(conn);
+
+        for (local_path, entry_name) in to_copy {
+            if let Ok(mut src) = std::fs::File::open(&local_path) {
+                zip.start_file(&entry_name, stored)
+                    .map_err(|e| e.to_string())?;
+                let _ = std::io::copy(&mut src, &mut zip);
+            }
+        }
+
+        let manifest = serde_json::json!({
+            "version": 2,
+            "format": "likepaste-zip-v1",
+            "appVersion": env!("CARGO_PKG_VERSION"),
+            "exportedAt": now,
+            "itemCount": item_count,
+            "pinboardCount": pinboard_count,
+            "imageCount": image_count,
+        });
+        zip.start_file("manifest.json", deflated)
+            .map_err(|e| e.to_string())?;
+        serde_json::to_writer_pretty(&mut zip, &manifest).map_err(|e| e.to_string())?;
+
+        zip.finish().map_err(|e| format!("完成 ZIP 写入失败: {e}"))?;
+        let size_bytes = std::fs::metadata(zip_path).map(|m| m.len()).unwrap_or(0);
+        Ok((item_count, pinboard_count, image_count, size_bytes))
+    }
+
+    pub fn import_backup_zip(
+        &self,
+        zip_path: &Path,
+        mode: &str,
+    ) -> Result<crate::models::BackupImportResult, String> {
+        use std::io::{BufRead, BufReader};
+
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct BackupPinboard {
+            name: String,
+            color: String,
+            #[serde(default)]
+            sort_order: i64,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct ZipBackupItem {
+            content_type: String,
+            text_content: String,
+            alias: Option<String>,
+            ocr_text: Option<String>,
+            preview_title: Option<String>,
+            metadata_json: Option<String>,
+            source_app: String,
+            source_color: String,
+            #[serde(default)]
+            char_count: usize,
+            content_hash: String,
+            #[serde(default)]
+            is_favorite: bool,
+            #[serde(default)]
+            is_sensitive: bool,
+            expires_at: Option<i64>,
+            created_at: i64,
+            updated_at: i64,
+            #[serde(default)]
+            pinboard_names: Vec<String>,
+            image_entry: Option<String>,
+            image_ext: Option<String>,
+        }
+
+        let file = std::fs::File::open(zip_path)
+            .map_err(|e| format!("打开备份 ZIP 失败: {e}"))?;
+        let mut archive = zip::ZipArchive::new(file)
+            .map_err(|e| format!("无效的 ZIP 备份文件: {e}"))?;
+
+        let settings_opt: Option<AppSettings> = archive
+            .by_name("settings.json")
+            .ok()
+            .and_then(|f| serde_json::from_reader(f).ok());
+        let pinboards: Vec<BackupPinboard> = archive
+            .by_name("pinboards.json")
+            .ok()
+            .and_then(|f| serde_json::from_reader(f).ok())
+            .unwrap_or_default();
+
+        // Parse items.jsonl line-by-line & extract images directly to images_dir before acquiring DB lock
+        let canon_images_dir = self
+            .images_dir
+            .canonicalize()
+            .unwrap_or_else(|_| self.images_dir.clone());
+        let mut parsed_items: Vec<ZipBackupItem> = Vec::new();
+        let mut restored_images = 0usize;
+        let mut skipped_items = 0usize;
+
+        let mut items_meta: Vec<(ZipBackupItem, Option<String>)> = Vec::new();
+        {
+            let items_file = archive
+                .by_name("items.jsonl")
+                .map_err(|_| "ZIP 备份缺少 items.jsonl".to_string())?;
+            let reader = BufReader::new(items_file);
+            for line in reader.lines() {
+                let line = line.map_err(|e| e.to_string())?;
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let rec: ZipBackupItem = serde_json::from_str(&line)
+                    .map_err(|e| format!("备份记录解析失败: {e}"))?;
+                let entry_opt = rec.image_entry.clone();
+                items_meta.push((rec, entry_opt));
+            }
+        }
+
+        for (mut rec, entry_opt) in items_meta {
+            if rec.content_type == "image" {
+                let mut restored = false;
+                if let Some(entry_name) = entry_opt {
+                    let safe_entry = entry_name.starts_with("images/")
+                        && !entry_name.contains("..")
+                        && !entry_name.contains('\\');
+                    if safe_entry {
+                        if let Ok(mut img_entry) = archive.by_name(&entry_name) {
+                            let raw_ext = rec
+                                .image_ext
+                                .as_deref()
+                                .unwrap_or("png")
+                                .to_ascii_lowercase();
+                            let safe_ext = match raw_ext.as_str() {
+                                "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "ico" | "tif"
+                                | "tiff" => raw_ext.as_str(),
+                                _ => "png",
+                            };
+                            let temp_name = format!(
+                                "zip_{}_{}.{}",
+                                Utc::now().timestamp_nanos_opt().unwrap_or(0),
+                                parsed_items.len(),
+                                safe_ext
+                            );
+                            let target = self.images_dir.join(&temp_name);
+                            let target_parent_ok = target
+                                .parent()
+                                .and_then(|p| p.canonicalize().ok())
+                                .map(|p| p == canon_images_dir)
+                                .unwrap_or(false);
+                            if target_parent_ok {
+                                if let Ok(mut out) = std::fs::File::create(&target) {
+                                    if std::io::copy(&mut img_entry, &mut out).is_ok() {
+                                        rec.text_content = target.to_string_lossy().to_string();
+                                        restored_images += 1;
+                                        restored = true;
+                                    } else {
+                                        let _ = std::fs::remove_file(&target);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if !restored {
+                    skipped_items += 1;
+                    continue;
+                }
+            }
+            parsed_items.push(rec);
+        }
+
+        let replace_mode = mode == "replace";
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut old_image_paths: Vec<String> = Vec::new();
+        if replace_mode {
+            if let Some(data_dir) = self.settings_backup_path.parent() {
+                let auto_dir = data_dir.join("auto_backups");
+                std::fs::create_dir_all(&auto_dir)
+                    .map_err(|e| format!("创建覆盖前自动备份目录失败: {e}"))?;
+                let stamp = Local::now().format("%Y%m%d_%H%M%S_%3f");
+                let snap_path = auto_dir.join(format!("pre_replace_{stamp}.db"));
+                let snap_str = snap_path.to_string_lossy().to_string();
+                conn.execute("VACUUM INTO ?1", params![snap_str])
+                    .map_err(|e| format!("覆盖前自动快照失败: {e}"))?;
+            }
+            let mut stmt = conn
+                .prepare("SELECT text_content FROM items WHERE content_type = 'image'")
+                .map_err(|e| e.to_string())?;
+            old_image_paths = stmt
+                .query_map([], |r| r.get::<_, String>(0))
+                .map_err(|e| e.to_string())?
+                .filter_map(Result::ok)
+                .collect();
+        }
+
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        if replace_mode {
+            tx.execute("DELETE FROM item_formats", []).map_err(|e| e.to_string())?;
+            tx.execute("DELETE FROM item_pinboards", []).map_err(|e| e.to_string())?;
+            let _ = tx.execute("DELETE FROM item_ocr_layouts", []);
+            let _ = tx.execute("DELETE FROM pinned_cards WHERE item_id IS NOT NULL", []);
+            tx.execute("DELETE FROM items", []).map_err(|e| e.to_string())?;
+            tx.execute("DELETE FROM pinboards", []).map_err(|e| e.to_string())?;
+        }
+
+        let imported_settings = if replace_mode { settings_opt } else { None };
+        if let Some(ref s) = imported_settings {
+            let s_json = serde_json::to_string(s).map_err(|e| e.to_string())?;
+            tx.execute(
+                "INSERT INTO kv_settings (key, value) VALUES ('app_settings', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![s_json],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+
+        let mut name_to_pid: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+        {
+            let mut stmt = tx.prepare("SELECT id, name FROM pinboards").map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+                .map_err(|e| e.to_string())?;
+            for r in rows {
+                let (id, name) = r.map_err(|e| e.to_string())?;
+                name_to_pid.insert(name, id);
+            }
+        }
+        let mut imported_pinboards = 0usize;
+        for pb in pinboards {
+            if !name_to_pid.contains_key(&pb.name) {
+                tx.execute(
+                    "INSERT INTO pinboards (name, color, sort_order) VALUES (?1, ?2, ?3)",
+                    params![pb.name, pb.color, pb.sort_order],
+                )
+                .map_err(|e| e.to_string())?;
+                name_to_pid.insert(pb.name, tx.last_insert_rowid());
+                imported_pinboards += 1;
+            }
+        }
+
+        let mut imported_items = 0usize;
+        for it in parsed_items {
+            let existing_id: Option<i64> = tx
+                .query_row(
+                    "SELECT id FROM items WHERE content_hash = ?1",
+                    params![it.content_hash],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+            let item_id = if let Some(eid) = existing_id {
+                skipped_items += 1;
+                eid
+            } else {
+                tx.execute(
+                    "INSERT INTO items (
+                        content_type, text_content, alias, ocr_text, preview_title, metadata_json,
+                        source_app, source_color, char_count, content_hash,
+                        is_favorite, is_sensitive, expires_at, created_at, updated_at
+                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                    params![
+                        it.content_type,
+                        it.text_content,
+                        it.alias,
+                        it.ocr_text,
+                        it.preview_title,
+                        it.metadata_json,
+                        it.source_app,
+                        it.source_color,
+                        it.char_count as i64,
+                        it.content_hash,
+                        if it.is_favorite { 1 } else { 0 },
+                        if it.is_sensitive { 1 } else { 0 },
+                        it.expires_at,
+                        it.created_at,
+                        it.updated_at,
+                    ],
+                )
+                .map_err(|e| e.to_string())?;
+                imported_items += 1;
+                tx.last_insert_rowid()
+            };
+            for pname in it.pinboard_names {
+                if let Some(&pid) = name_to_pid.get(&pname) {
+                    let _ = tx.execute(
+                        "INSERT OR IGNORE INTO item_pinboards (item_id, pinboard_id, sort_order) VALUES (?1, ?2, 0)",
+                        params![item_id, pid],
+                    );
+                }
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+
+        if replace_mode && !old_image_paths.is_empty() {
+            let still_used: std::collections::HashSet<String> = {
+                let mut stmt = conn
+                    .prepare("SELECT text_content FROM items WHERE content_type = 'image'")
+                    .map_err(|e| e.to_string())?;
+                let v = stmt
+                    .query_map([], |r| r.get::<_, String>(0))
+                    .map_err(|e| e.to_string())?
+                    .filter_map(Result::ok)
+                    .collect();
+                v
+            };
+            drop(conn);
+            for p in old_image_paths {
+                if !still_used.contains(&p) {
+                    self.remove_managed_image(&p);
+                }
+            }
+        } else {
+            drop(conn);
+        }
+        if replace_mode {
+            self.clear_undo_stack();
+            if let Some(ref s) = imported_settings {
+                if let Ok(pretty) = serde_json::to_string_pretty(s) {
+                    let _ = self.write_settings_file_atomic(&pretty);
+                }
+            }
+        }
+        crate::clipboard::reset_payload_signature();
+        Ok(crate::models::BackupImportResult {
+            imported_items,
+            skipped_items,
+            imported_pinboards,
+            restored_images,
+        })
+    }
+
     /// Creates a user-authored custom card (Markdown/Text/Code/Link/Color) directly in SQLite.
     pub fn create_manual_item(
         &self,
@@ -4113,5 +4611,86 @@ mod tests {
         assert_eq!(pin_count, 1);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn export_and_import_backup_zip_roundtrip_merge_and_replace() {
+        let dir = std::env::temp_dir().join(format!(
+            "likepaste_zip_roundtrip_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let db = Database::open(&dir.join("test.db"), dir.join("images")).unwrap();
+        let pb = db.create_pinboard("Docs".to_string(), "#3B82F6".to_string()).unwrap();
+
+        let img_path = db.images_dir().join("sample.png");
+        std::fs::write(&img_path, b"\x89PNG\r\n\x1a\nfakeimagebytes").unwrap();
+
+        let saved_text = db
+            .upsert_item(
+                NewClipboardPayload {
+                    content_type: ContentType::Text,
+                    text_content: "zip-roundtrip-text".to_string(),
+                    preview_title: None,
+                    metadata_json: None,
+                    source_app: "Test".to_string(),
+                    source_color: "#000000".to_string(),
+                    source_icon: None,
+                    is_favorite: false,
+                    is_sensitive: false,
+                    expires_at: None,
+                    html_content: None,
+                    rtf_content: None,
+                },
+                100,
+            )
+            .unwrap();
+        db.assign_item_to_pinboard(saved_text.id, pb.id).unwrap();
+
+        db.upsert_item(
+            NewClipboardPayload {
+                content_type: ContentType::Image,
+                text_content: img_path.to_string_lossy().to_string(),
+                preview_title: None,
+                metadata_json: None,
+                source_app: "Test".to_string(),
+                source_color: "#000000".to_string(),
+                source_icon: None,
+                is_favorite: false,
+                is_sensitive: false,
+                expires_at: None,
+                html_content: None,
+                rtf_content: None,
+            },
+            100,
+        )
+        .unwrap();
+
+        let zip_path = dir.join("backup.zip");
+        let (items_n, pbs_n, imgs_n, size_b) = db.export_backup_zip(&zip_path).unwrap();
+        assert_eq!(items_n, 2);
+        assert!(pbs_n >= 1);
+        assert_eq!(imgs_n, 1);
+        assert!(size_b > 0);
+
+        // Merge into same DB should skip duplicates
+        let merge_res = db.import_backup_zip(&zip_path, "merge").unwrap();
+        assert_eq!(merge_res.imported_items, 0);
+        assert_eq!(merge_res.restored_images, 1);
+
+        // Replace into a fresh DB should restore both items, pinboards, and image bytes
+        let dir2 = std::env::temp_dir().join(format!(
+            "likepaste_zip_roundtrip_target_{}_{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let db2 = Database::open(&dir2.join("test.db"), dir2.join("images")).unwrap();
+        let rep_res = db2.import_backup_zip(&zip_path, "replace").unwrap();
+        assert_eq!(rep_res.imported_items, 2);
+        assert_eq!(rep_res.imported_pinboards, pbs_n);
+        assert_eq!(rep_res.restored_images, 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir2);
     }
 }

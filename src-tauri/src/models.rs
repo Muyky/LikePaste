@@ -167,6 +167,8 @@ pub struct AppSettings {
     pub launch_at_startup: bool,
     #[serde(default = "default_true")]
     pub update_notify_enabled: bool,
+    #[serde(default = "default_true")]
+    pub eco_mode_enabled: bool,
     pub shelf_height: u32,
     pub shelf_width_percent: u32,
     pub side_drawer_width: u32,
@@ -267,6 +269,7 @@ impl Default for AppSettings {
             quick_look_shortcut: "Space".to_string(),
             launch_at_startup: false,
             update_notify_enabled: true,
+            eco_mode_enabled: true,
             shelf_height: 340,
             shelf_width_percent: 100,
             side_drawer_width: 396,

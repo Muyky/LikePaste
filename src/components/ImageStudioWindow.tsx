@@ -497,6 +497,24 @@ export const ImageEditorPane: React.FC<ImageEditorPaneProps> = ({
   const imgRef = useRef<HTMLImageElement | null>(null);
   const metricsRef = useRef<ReturnType<typeof computeCompositionMetrics> | null>(null);
   const [imgLoadedTick, setImgLoadedTick] = useState(0);
+  const PROXY_MAX_DIM = 1600;
+  const nativeDims = React.useMemo(() => {
+    if (!item.metadataJson) return null;
+    try {
+      const m = JSON.parse(item.metadataJson) as { width?: number; height?: number };
+      const w = Number(m.width || 0);
+      const h = Number(m.height || 0);
+      if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
+        return { w, h };
+      }
+    } catch {
+      // ignore malformed metadata
+    }
+    return null;
+  }, [item.metadataJson]);
+  const isProxyActive = Boolean(
+    nativeDims && Math.max(nativeDims.w, nativeDims.h) > PROXY_MAX_DIM
+  );
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -522,7 +540,7 @@ export const ImageEditorPane: React.FC<ImageEditorPaneProps> = ({
       imgRef.current = img;
       setImgLoadedTick((t) => t + 1);
     };
-    img.src = resolveImageSrc(item.textContent);
+    img.src = resolveImageSrc(item.textContent, PROXY_MAX_DIM);
   }, [item]);
 
   // Re-render canvas whenever image, style, selection, or annotations change
@@ -814,11 +832,25 @@ export const ImageEditorPane: React.FC<ImageEditorPaneProps> = ({
             : '正在保存 PNG...'
       );
       try {
-        // Render cleanly WITHOUT selection box before exporting PNG
-        renderComposition(canvas, img, style, annotations, null, null);
-        const dataUrl = canvas.toDataURL('image/png');
-        // Restore visual selection box immediately after capture
-        renderComposition(canvas, img, style, annotations, null, selectedId);
+        let dataUrl: string;
+        if (isProxyActive) {
+          const nativeImg = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const full = new Image();
+            full.crossOrigin = 'anonymous';
+            full.onload = () => resolve(full);
+            full.onerror = () => reject(new Error('加载原图失败'));
+            full.src = resolveImageSrc(item.textContent);
+          });
+          const offscreen = document.createElement('canvas');
+          renderComposition(offscreen, nativeImg, style, annotations, null, null);
+          dataUrl = offscreen.toDataURL('image/png');
+        } else {
+          // Render cleanly WITHOUT selection box before exporting PNG
+          renderComposition(canvas, img, style, annotations, null, null);
+          dataUrl = canvas.toDataURL('image/png');
+          // Restore visual selection box immediately after capture
+          renderComposition(canvas, img, style, annotations, null, selectedId);
+        }
         await saveEditedImage(dataUrl, mode, item?.id);
         showToast(
           mode === 'overwrite'
@@ -838,7 +870,7 @@ export const ImageEditorPane: React.FC<ImageEditorPaneProps> = ({
         setBusyMsg(null);
       }
     },
-    [showToast, style, annotations, selectedId, onOverwriteDone, onCopiedDone, item?.id]
+    [showToast, style, annotations, selectedId, onOverwriteDone, onCopiedDone, item?.id, item?.textContent, isProxyActive]
   );
 
   // Keyboard shortcuts scoped to editor pane
@@ -1031,6 +1063,16 @@ export const ImageEditorPane: React.FC<ImageEditorPaneProps> = ({
                   </button>
                 </div>
               </form>
+            </div>
+          )}
+
+          {/* Subtle Proxy Resolution Indicator */}
+          {isProxyActive && nativeDims && (
+            <div
+              title={`${nativeDims.w} × ${nativeDims.h}`}
+              className="pointer-events-none absolute top-3 left-3 rounded-full border border-white/15 bg-zinc-900/65 px-2.5 py-1 text-[10.5px] font-medium text-white/90 shadow-md backdrop-blur-xl"
+            >
+              代理预览 · 导出原图
             </div>
           )}
 

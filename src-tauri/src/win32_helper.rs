@@ -1921,6 +1921,70 @@ pub mod platform {
             ) == IDYES
         }
     }
+
+    /// Toggles Windows Efficiency Mode (EcoQoS) for the current process via SetProcessInformation.
+    pub fn set_process_efficiency_mode(enabled: bool) -> bool {
+        use windows::Win32::System::Threading::{
+            ProcessPowerThrottling, SetProcessInformation, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
+        };
+        let state = PROCESS_POWER_THROTTLING_STATE {
+            Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+            StateMask: if enabled {
+                PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+            } else {
+                0
+            },
+        };
+        unsafe {
+            SetProcessInformation(
+                GetCurrentProcess(),
+                ProcessPowerThrottling,
+                &state as *const _ as *const core::ffi::c_void,
+                std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+            )
+            .is_ok()
+        }
+    }
+
+    /// Opens a native Windows file dialog filtered to LikePaste backups (.zip / .json).
+    pub fn pick_backup_file_dialog() -> Option<String> {
+        use windows::Win32::System::Com::{
+            CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+            CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+        };
+        use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+        use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH};
+
+        unsafe {
+            let com_ok = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+            let result = (|| -> Option<String> {
+                let dialog: IFileOpenDialog =
+                    CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+                let name: Vec<u16> = "LikePaste 备份 (*.zip; *.json)\0".encode_utf16().collect();
+                let spec: Vec<u16> = "*.zip;*.json\0".encode_utf16().collect();
+                let filters = [COMDLG_FILTERSPEC {
+                    pszName: windows::core::PCWSTR(name.as_ptr()),
+                    pszSpec: windows::core::PCWSTR(spec.as_ptr()),
+                }];
+                let _ = dialog.SetFileTypes(&filters);
+                let _ = dialog.SetFileTypeIndex(1);
+                if dialog.Show(None).is_err() {
+                    return None;
+                }
+                let item = dialog.GetResult().ok()?;
+                let raw_pwstr = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+                let path_str = raw_pwstr.to_string().ok();
+                CoTaskMemFree(Some(raw_pwstr.0 as *const core::ffi::c_void));
+                path_str
+            })();
+            if com_ok {
+                CoUninitialize();
+            }
+            result
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -1967,6 +2031,8 @@ pub mod platform {
     pub fn start_native_file_drag(_file_path: &Path) -> Result<(), String> { Ok(()) }
     pub fn write_clipboard_files(_paths: &[std::path::PathBuf]) -> Result<(), String> { Ok(()) }
     pub fn start_native_files_drag(_file_paths: &[std::path::PathBuf]) -> Result<(), String> { Ok(()) }
+    pub fn set_process_efficiency_mode(_enabled: bool) -> bool { false }
+    pub fn pick_backup_file_dialog() -> Option<String> { None }
     pub fn get_monitor_work_area_at_point(_x: i32, _y: i32) -> Option<MonitorRect> { None }
     pub fn get_cursor_monitor_work_area() -> Option<MonitorRect> { None }
     pub fn is_clipboard_event_from_external_owner() -> bool { true }

@@ -1416,7 +1416,32 @@ fn start_shelf_outside_click_watcher(app: &AppHandle) {
     });
 }
 
+static ECO_QOS_ACTIVE: AtomicBool = AtomicBool::new(false);
+static ECO_QOS_BUSY_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn set_eco_qos(enabled: bool) {
+    let prev = ECO_QOS_ACTIVE.swap(enabled, Ordering::SeqCst);
+    if prev != enabled {
+        let _ = platform::set_process_efficiency_mode(enabled);
+    }
+}
+
+struct EcoQosBusyGuard;
+impl EcoQosBusyGuard {
+    fn new() -> Self {
+        ECO_QOS_BUSY_COUNT.fetch_add(1, Ordering::SeqCst);
+        set_eco_qos(false);
+        Self
+    }
+}
+impl Drop for EcoQosBusyGuard {
+    fn drop(&mut self) {
+        ECO_QOS_BUSY_COUNT.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 fn show_shelf_on_active_monitor(app: &AppHandle) {
+    set_eco_qos(false);
     MAIN_SUSPEND_GEN.fetch_add(1, Ordering::SeqCst);
     LAST_SHELF_SHOW_MS.store(chrono::Utc::now().timestamp_millis(), Ordering::SeqCst);
     platform::capture_foreground_hwnd();
@@ -1470,6 +1495,7 @@ fn show_shelf_on_active_monitor(app: &AppHandle) {
 
 #[tauri::command]
 fn reveal_main_shelf(app: AppHandle) {
+    set_eco_qos(false);
     #[cfg(target_os = "windows")]
     if let Some(window) = app.get_webview_window("main") {
         if let Ok(hwnd) = window.hwnd() {
@@ -1900,6 +1926,26 @@ fn hide_shelf_and_quicklook(app: &AppHandle) {
         if still_hidden {
             suspend_main_webview_guarded(&app_c, suspend_gen);
         }
+        // After an additional 10s (15s total idle), enter Windows EcoQoS if enabled and no heavy jobs are running.
+        std::thread::sleep(std::time::Duration::from_secs(10));
+        if MAIN_SUSPEND_GEN.load(Ordering::SeqCst) != suspend_gen {
+            return;
+        }
+        let still_hidden_after_15s = app_c
+            .get_webview_window("main")
+            .and_then(|w| w.is_visible().ok())
+            .map(|vis| !vis)
+            .unwrap_or(false);
+        let eco_enabled = app_c
+            .try_state::<AppState>()
+            .map(|s| s.db.get_settings().eco_mode_enabled)
+            .unwrap_or(false);
+        if still_hidden_after_15s
+            && eco_enabled
+            && ECO_QOS_BUSY_COUNT.load(Ordering::SeqCst) == 0
+        {
+            set_eco_qos(true);
+        }
     });
 }
 
@@ -2298,6 +2344,9 @@ fn save_settings(
     }
     state.keep_open.store(settings.keep_open, Ordering::SeqCst);
     state.db.save_settings(&settings)?;
+    if !settings.eco_mode_enabled {
+        set_eco_qos(false);
+    }
     if prev.unified_overlay_enabled && !settings.unified_overlay_enabled {
         force_hide_unified_overlay(&app);
     }
@@ -2855,21 +2904,77 @@ async fn export_backup_to_desktop(
         .map_err(|e| format!("无法定位桌面目录: {e}"))?;
     let db = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let (json, item_count, pinboard_count, image_count) = db.export_backup_json()?;
+        let _eco = EcoQosBusyGuard::new();
         let ts = chrono::Local::now().format("%Y%m%d-%H%M%S");
-        let file_path = desktop.join(format!("LikePaste-Backup-{ts}.json"));
-        std::fs::write(&file_path, json.as_bytes())
-            .map_err(|e| format!("写入备份文件失败: {e}"))?;
+        let file_path = desktop.join(format!("LikePaste-Backup-{ts}.zip"));
+        let (item_count, pinboard_count, image_count, size_bytes) =
+            db.export_backup_zip(&file_path)?;
         Ok(models::BackupExportResult {
             file_path: file_path.to_string_lossy().to_string(),
             item_count,
             pinboard_count,
             image_count,
-            size_bytes: json.len() as u64,
+            size_bytes,
         })
     })
     .await
     .map_err(|e| format!("导出备份任务异常: {e}"))?
+}
+
+#[tauri::command]
+async fn pick_backup_file() -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(platform::pick_backup_file_dialog)
+        .await
+        .map_err(|e| format!("打开文件选择框失败: {e}"))
+}
+
+#[tauri::command]
+async fn import_backup_from_path(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    file_path: String,
+    mode: String,
+) -> Result<models::BackupImportResult, String> {
+    if !is_safe_local_path(&file_path) {
+        return Err("无效的备份文件路径".to_string());
+    }
+    let db = state.db.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        let _eco = EcoQosBusyGuard::new();
+        let p = std::path::Path::new(&file_path);
+        if !p.exists() {
+            return Err("备份文件不存在".to_string());
+        }
+        let is_zip = p
+            .extension()
+            .and_then(|s| s.to_str())
+            .map(|s| s.eq_ignore_ascii_case("zip"))
+            .unwrap_or(false)
+            || std::fs::File::open(p)
+                .ok()
+                .and_then(|mut f| {
+                    use std::io::Read;
+                    let mut magic = [0u8; 2];
+                    f.read_exact(&mut magic).ok().map(|_| magic == *b"PK")
+                })
+                .unwrap_or(false);
+        if is_zip {
+            db.import_backup_zip(p, &mode)
+        } else {
+            let json = std::fs::read_to_string(p)
+                .map_err(|e| format!("读取 JSON 备份失败: {e}"))?;
+            db.import_backup_json(&json, &mode)
+        }
+    })
+    .await
+    .map_err(|e| format!("导入备份任务异常: {e}"))??;
+    let settings = state.db.get_settings();
+    state.keep_open.store(settings.keep_open, Ordering::SeqCst);
+    let _ = sync_global_shortcuts(&app, &settings);
+    apply_language_to_native_ui(&app, &settings.language);
+    let _ = app.emit("settings-updated", settings);
+    emit_shelf_refresh(&app, "import");
+    Ok(res)
 }
 
 #[tauri::command]
@@ -6369,6 +6474,8 @@ pub fn run() {
             save_edited_image,
             save_item_image_to_desktop,
             inspect_file_paths,
+            pick_backup_file,
+            import_backup_from_path,
             toggle_item_favorite,
             set_item_sensitive,
             delete_items_batch,

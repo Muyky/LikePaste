@@ -902,6 +902,15 @@ const ZH_TO_EN_EXACT: Record<string, string> = {
   '保存到桌面': 'Save to Desktop',
   '在资源管理器中显示': 'Reveal in Explorer',
   '页内查找': 'Find in preview',
+  '后台效率模式（Windows EcoQoS）': 'Background Efficiency Mode (Windows EcoQoS)',
+  '主面板隐藏 15 秒且无后台任务时自动降频节能，呼出或交互瞬间立即恢复满速':
+    'Throttle process after 15s idle with no background jobs; wakes instantly on show',
+  '已开启后台效率模式': 'Efficiency Mode ON',
+  '已关闭后台效率模式': 'Efficiency Mode OFF',
+  '一键流式导出 ZIP 备份到桌面（兼容导入 .zip 与旧版 .json），支持合并或覆盖恢复':
+    'Stream-export a ZIP backup to Desktop (.zip & legacy .json supported on import)',
+  '代理预览 · 导出原图': 'Proxy Preview · Full-Res Export',
+  '加载原图失败': 'Failed to load full-res image',
   '按住拖动直接拖出图片文件到微信、桌面或 Word': 'Drag image file out to another app',
   '按住拖出直接粘贴到外部软件 · 单击预览与编辑': 'Drag out to paste directly · Click to preview & edit',
   '需包含 Ctrl / Alt / Shift': 'Must include Ctrl / Alt / Shift',

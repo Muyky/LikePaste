@@ -24,6 +24,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   quickLookShortcut: 'Space',
   launchAtStartup: false,
   updateNotifyEnabled: true,
+  ecoModeEnabled: true,
   shelfHeight: 340,
   shelfWidthPercent: 100,
   sideDrawerWidth: 396,

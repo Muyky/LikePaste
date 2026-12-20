@@ -256,6 +256,7 @@ export interface AppSettings {
   quickLookShortcut: string;
   launchAtStartup: boolean;
   updateNotifyEnabled?: boolean;
+  ecoModeEnabled?: boolean;
   shelfHeight: number;
   shelfWidthPercent: number;
   sideDrawerWidth: number;

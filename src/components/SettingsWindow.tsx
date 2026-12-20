@@ -42,9 +42,12 @@ import {
   getSettingsFilePath,
   getStorageInfo,
   importBackupFromJson,
+  importBackupFromPath,
+  isTauriRuntime,
   listPinboards,
   listRunningApps,
   notifyWindowReady,
+  pickBackupFile,
   resolveImageSrc,
   revealInExplorer,
   runHistoryCleanup,
@@ -119,7 +122,8 @@ export const SettingsWindow: React.FC = () => {
   const [backupBusy, setBackupBusy] = useState(false);
   const [pendingReplaceBackup, setPendingReplaceBackup] = useState<{
     fileName: string;
-    text: string;
+    filePath?: string;
+    text?: string;
   } | null>(null);
   const [lastBackupPath, setLastBackupPath] = useState<string | null>(null);
   const [confirmClearUnpinned, setConfirmClearUnpinned] = useState(false);
@@ -1607,6 +1611,46 @@ export const SettingsWindow: React.FC = () => {
               </button>
             </div>
 
+            {/* Windows EcoQoS Efficiency Mode */}
+            <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+              <div className="flex items-center gap-3">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-teal-500/12 text-teal-500">
+                  <Sparkles className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="font-semibold text-slate-800 dark:text-slate-100">
+                    后台效率模式（Windows EcoQoS）
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    主面板隐藏 15 秒且无后台任务时自动降频节能，呼出或交互瞬间立即恢复满速
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={draft.ecoModeEnabled !== false}
+                onClick={() => {
+                  const next = !(draft.ecoModeEnabled !== false);
+                  void persist(
+                    { ...draft, ecoModeEnabled: next },
+                    next ? '已开启后台效率模式' : '已关闭后台效率模式'
+                  );
+                }}
+                className={[
+                  'relative h-6 w-11 shrink-0 rounded-full transition-colors',
+                  draft.ecoModeEnabled !== false ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+                ].join(' ')}
+              >
+                <span
+                  className={[
+                    'block h-5 w-5 rounded-full bg-white shadow transition-transform',
+                    draft.ecoModeEnabled !== false ? 'translate-x-5.5' : 'translate-x-0.5',
+                  ].join(' ')}
+                />
+              </button>
+            </div>
+
             {/* Keep Open (Pin Window) */}
             <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
               <div className="flex items-center gap-3">
@@ -2872,7 +2916,7 @@ export const SettingsWindow: React.FC = () => {
                       一键全量备份与迁移（含历史、看板、图片与设置）
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      一键导出 JSON 备份到桌面（含历史、看板、设置与 ≤12MB 图片），支持合并或覆盖恢复
+                      一键流式导出 ZIP 备份到桌面（兼容导入 .zip 与旧版 .json），支持合并或覆盖恢复
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
@@ -2903,7 +2947,39 @@ export const SettingsWindow: React.FC = () => {
                     <button
                       type="button"
                       disabled={backupBusy}
-                      onClick={() => fileInputRef.current?.click()}
+                      onClick={async () => {
+                        if (isTauriRuntime()) {
+                          const picked = await pickBackupFile();
+                          if (!picked) return;
+                          const name = picked.split(/[/\\]/).pop() || picked;
+                          if (backupImportMode === 'replace') {
+                            setPendingReplaceBackup({ fileName: name, filePath: picked });
+                            return;
+                          }
+                          setBackupBusy(true);
+                          try {
+                            const res = await importBackupFromPath(picked, 'merge');
+                            const [reloaded, info] = await Promise.all([
+                              getSettings(),
+                              getStorageInfo(),
+                            ]);
+                            dirtyRef.current = false;
+                            draftRef.current = reloaded;
+                            setDraft(reloaded);
+                            setStorageInfo(info);
+                            setStatusMsg({
+                              type: 'ok',
+                              text: `导入成功：新增 ${res.importedItems} 条记录（跳过重复 ${res.skippedItems} 条）、${res.importedPinboards} 个看板、还原 ${res.restoredImages} 张图片`,
+                            });
+                          } catch (err) {
+                            setStatusMsg({ type: 'err', text: String(err) });
+                          } finally {
+                            setBackupBusy(false);
+                          }
+                          return;
+                        }
+                        fileInputRef.current?.click();
+                      }}
                       className="flex items-center gap-1 rounded-xl bg-blue-500 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-600 disabled:opacity-50"
                     >
                       <Upload className="h-3.5 w-3.5" />
@@ -3012,7 +3088,9 @@ export const SettingsWindow: React.FC = () => {
                           setPendingReplaceBackup(null);
                           setBackupBusy(true);
                           try {
-                            const res = await importBackupFromJson(payload.text, 'replace');
+                            const res = payload.filePath
+                              ? await importBackupFromPath(payload.filePath, 'replace')
+                              : await importBackupFromJson(payload.text || '', 'replace');
                             const [reloaded, info] = await Promise.all([
                               getSettings(),
                               getStorageInfo(),
