@@ -2023,10 +2023,22 @@ fn update_item_content(
     alias: Option<String>,
     text_content: Option<String>,
 ) -> Result<ClipboardItem, String> {
+    let content_edited = text_content.is_some();
     let updated = state.db.update_item_content(id, alias, text_content)?;
     let _ = state
         .db
         .sync_pinned_cards_title_for_item(updated.id, updated.alias.as_deref());
+    if content_edited
+        && matches!(
+            updated.content_type,
+            ContentType::Text | ContentType::Code | ContentType::Link
+        )
+        && state.db.is_latest_item(updated.id)
+    {
+        clipboard::suppress_next_event();
+        clipboard::record_self_text_sig(&updated.content_type, &updated.text_content);
+        let _ = platform::write_clipboard_text(&updated.text_content);
+    }
     if let Ok(mut guard) = state.quicklook_item.lock() {
         if guard.as_ref().map(|it| it.id) == Some(updated.id) {
             *guard = Some(updated.clone());

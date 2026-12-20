@@ -11,6 +11,7 @@ import {
   FolderKanban,
   FolderOpen,
   Globe,
+  GripVertical,
   Layers,
   Pencil,
   PictureInPicture2,
@@ -21,7 +22,7 @@ import {
   Trash2,
   Wand2,
 } from 'lucide-react';
-import { openImageStudio, openPinImageWindow, resolveImageSrc } from '../lib/api';
+import { openImageStudio, openPinImageWindow, resolveImageSrc, startNativeFileDrag } from '../lib/api';
 import { ImageStage } from './ImageStage';
 import { LazyMarkdownEditor } from './LazyMarkdownEditor';
 import {
@@ -503,17 +504,50 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
             </span>
           </div>
         ) : isImage ? (
-          <ImageStage
-            key={item.id}
-            item={item}
-            highlightQuery={searchQuery}
-            maxDim={1024}
-            thumbDim={480}
-            deferFullMs={120}
-            zoomable={true}
-            className="p-2.5 dark:bg-black/35"
-            imgClassName="rounded-lg shadow-md"
-          />
+          <div className="relative h-full w-full">
+            <div
+              role="button"
+              tabIndex={-1}
+              title={en ? 'Drag image file out to another app' : '按住拖动直接拖出图片文件到微信、桌面或 Word'}
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                e.stopPropagation();
+                const start = { x: e.clientX, y: e.clientY };
+                let started = false;
+                const onMove = (ev: PointerEvent) => {
+                  if (started) return;
+                  if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 5) {
+                    started = true;
+                    cleanup();
+                    void startNativeFileDrag(item.textContent);
+                  }
+                };
+                const cleanup = () => {
+                  window.removeEventListener('pointermove', onMove);
+                  window.removeEventListener('pointerup', cleanup);
+                  window.removeEventListener('pointercancel', cleanup);
+                };
+                window.addEventListener('pointermove', onMove);
+                window.addEventListener('pointerup', cleanup);
+                window.addEventListener('pointercancel', cleanup);
+              }}
+              className="absolute top-2.5 left-2.5 z-20 flex cursor-grab items-center gap-1 rounded-full border border-white/24 bg-zinc-950/50 px-2 py-1 text-[10.5px] font-medium text-white/90 shadow-md backdrop-blur-xl transition-all hover:bg-zinc-950/70 hover:text-white active:cursor-grabbing"
+            >
+              <GripVertical className="h-3 w-3" />
+              <span>{en ? 'Drag File' : '拖出文件'}</span>
+            </div>
+            <ImageStage
+              key={item.id}
+              item={item}
+              highlightQuery={searchQuery}
+              maxDim={1024}
+              thumbDim={480}
+              deferFullMs={120}
+              zoomable={true}
+              className="p-2.5 dark:bg-black/35"
+              imgClassName="rounded-lg shadow-md"
+            />
+          </div>
         ) : isLink ? (
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-500/20 bg-blue-500/8 px-3 py-2.5">

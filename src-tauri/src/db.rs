@@ -725,15 +725,16 @@ impl Database {
                 .optional()
                 .unwrap_or(None)
                 .unwrap_or(false);
+            let _ = conn.execute("DELETE FROM item_formats WHERE item_id = ?1", params![id]);
             if hash_conflict {
                 conn.execute(
-                    "UPDATE items SET alias = ?1, text_content = ?2, char_count = ?3, updated_at = ?4 WHERE id = ?5",
+                    "UPDATE items SET alias = ?1, text_content = ?2, char_count = ?3, updated_at = ?4, has_rich_snapshot = 0, html_content = NULL, rtf_content = NULL WHERE id = ?5",
                     params![clean_alias, new_text, char_count, now, id],
                 )
                 .map_err(|e| e.to_string())?;
             } else {
                 conn.execute(
-                    "UPDATE items SET alias = ?1, text_content = ?2, char_count = ?3, content_hash = ?4, updated_at = ?5 WHERE id = ?6",
+                    "UPDATE items SET alias = ?1, text_content = ?2, char_count = ?3, content_hash = ?4, updated_at = ?5, has_rich_snapshot = 0, html_content = NULL, rtf_content = NULL WHERE id = ?6",
                     params![clean_alias, new_text, char_count, new_hash, now, id],
                 )
                 .map_err(|e| e.to_string())?;
@@ -747,6 +748,20 @@ impl Database {
         }
 
         Self::get_item_by_id_locked(&conn, id)?.ok_or_else(|| "Item not found".to_string())
+    }
+
+    pub fn is_latest_item(&self, id: i64) -> bool {
+        let Ok(conn) = self.conn.lock() else {
+            return false;
+        };
+        conn.query_row(
+            "SELECT id FROM items ORDER BY updated_at DESC, id DESC LIMIT 1",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .ok()
+        .map(|latest_id| latest_id == id)
+        .unwrap_or(false)
     }
 
     fn snapshot_item_in_tx(

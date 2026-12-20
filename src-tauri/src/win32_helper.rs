@@ -1091,10 +1091,10 @@ pub mod platform {
     pub fn read_clipboard_bmp() -> Option<Vec<u8>> {
         const CF_DIBV5_ID: u32 = 17;
         unsafe {
-            let fmt = if IsClipboardFormatAvailable(CF_DIB.0 as u32).is_ok() {
-                CF_DIB.0 as u32
-            } else if IsClipboardFormatAvailable(CF_DIBV5_ID).is_ok() {
+            let fmt = if IsClipboardFormatAvailable(CF_DIBV5_ID).is_ok() {
                 CF_DIBV5_ID
+            } else if IsClipboardFormatAvailable(CF_DIB.0 as u32).is_ok() {
+                CF_DIB.0 as u32
             } else {
                 return None;
             };
@@ -1263,6 +1263,28 @@ pub mod platform {
 
             let _ = CloseClipboard();
             Ok(())
+        }
+    }
+
+    /// Checks whether the clipboard currently contains Office internal shape/slide/OLE formats
+    /// (e.g., PowerPoint text box or drawing shape copies that include a companion PNG/DIB preview).
+    pub fn has_office_object_clipboard_format() -> bool {
+        const OFFICE_OBJECT_FORMATS: &[&str] = &[
+            "PowerPoint 12.0 Internal Slides",
+            "PowerPoint 14.0 Slides Package",
+            "PowerPoint 12.0 Internal Theme",
+            "Art::GVML ClipFormat",
+            "Office Drawing Shape Format",
+            "Object Descriptor",
+            "Embed Source",
+            "Link Source",
+        ];
+        unsafe {
+            OFFICE_OBJECT_FORMATS.iter().any(|name| {
+                let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+                let fmt = RegisterClipboardFormatW(windows::core::PCWSTR(wide.as_ptr()));
+                fmt != 0 && IsClipboardFormatAvailable(fmt).is_ok()
+            })
         }
     }
 
@@ -1777,6 +1799,7 @@ pub mod platform {
     pub fn get_cursor_monitor_work_area() -> Option<MonitorRect> { None }
     pub fn is_clipboard_event_from_external_owner() -> bool { true }
     pub fn is_clipboard_private() -> bool { false }
+    pub fn has_office_object_clipboard_format() -> bool { false }
     pub fn read_clipboard_files() -> Option<Vec<String>> { None }
     pub fn read_clipboard_png() -> Option<Vec<u8>> { None }
     pub fn read_clipboard_bmp() -> Option<Vec<u8>> { None }

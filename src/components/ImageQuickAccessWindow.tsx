@@ -207,7 +207,7 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
         transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
       }}
       className={[
-        'group relative flex shrink-0 flex-col overflow-hidden rounded-2xl bg-zinc-950/95 shadow-[0_14px_34px_rgba(0,0,0,0.46),0_2px_8px_rgba(0,0,0,0.28)] ring-1 ring-inset ring-white/18 transition-all duration-250',
+        'group relative flex shrink-0 flex-col overflow-hidden rounded-2xl bg-zinc-900/60 shadow-[0_14px_34px_rgba(0,0,0,0.46),0_2px_8px_rgba(0,0,0,0.28)] ring-1 ring-inset ring-white/18 backdrop-blur-xl transition-all duration-250',
         card.closing
           ? 'translate-x-5 scale-95 opacity-0'
           : 'translate-x-0 scale-100 opacity-100',

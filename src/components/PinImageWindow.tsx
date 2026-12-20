@@ -1377,7 +1377,7 @@ export const PinImageWindow: React.FC = () => {
           }
         }}
         className={[
-          'relative flex h-screen w-screen items-center justify-center overflow-hidden rounded-lg bg-zinc-950 select-none',
+          'relative flex h-screen w-screen items-center justify-center overflow-hidden rounded-lg bg-transparent select-none',
           ctrlHeld && hovered ? 'cursor-grab ring-2 ring-blue-500/75' : liveTextEnabled ? 'cursor-text' : 'cursor-move',
         ].join(' ')}
       >
@@ -1413,8 +1413,8 @@ export const PinImageWindow: React.FC = () => {
 
         <div
           className={[
-            'pointer-events-none absolute inset-0 rounded-lg ring-1 ring-inset',
-            liveTextEnabled ? 'ring-blue-400/75' : 'ring-white/22',
+            'pointer-events-none absolute inset-0 rounded-lg ring-1 ring-inset transition-colors duration-150',
+            liveTextEnabled ? 'ring-blue-400/75' : hovered ? 'ring-white/28' : 'ring-transparent',
           ].join(' ')}
         />
 

@@ -113,6 +113,18 @@ fn record_payload_sig(sig: String) {
     }
 }
 
+pub fn record_self_text_sig(content_type: &ContentType, text: &str) {
+    record_payload_sig(format!("{}::{}", content_type.as_str(), text));
+}
+
+fn is_office_process(exe: &str) -> bool {
+    let lower = exe.trim().to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "powerpnt.exe" | "winword.exe" | "excel.exe" | "wps.exe" | "wpp.exe" | "et.exe"
+    )
+}
+
 pub fn suppress_next_event() {
     SUPPRESS_UNTIL_MS.store(now_millis() + SUPPRESS_WINDOW_MS, Ordering::SeqCst);
 }
@@ -194,7 +206,12 @@ fn is_cjk_prose_line(line: &str) -> bool {
     if t.is_empty() {
         return false;
     }
-    if t.starts_with("//") || t.starts_with("/*") || t.starts_with('*') || t.starts_with("--") {
+    if t.starts_with("//")
+        || t.starts_with("/*")
+        || t.starts_with('*')
+        || t.starts_with("--")
+        || t.starts_with('#')
+    {
         return false;
     }
     if !has_cjk(t) {
@@ -207,7 +224,12 @@ fn is_cjk_prose_line(line: &str) -> bool {
         || t.ends_with('{')
         || t.ends_with('}')
         || t.contains("=>")
-        || t.contains("::");
+        || t.contains("::")
+        || t.contains("->")
+        || t.contains(":=")
+        || t.contains("</")
+        || t.contains("/>")
+        || (t.contains('=') && (t.contains('(') || t.contains('[') || t.contains('"') || t.contains('\'')));
     has_zh_punct || !has_code_syntax
 }
 
@@ -235,6 +257,8 @@ fn looks_like_markdown_document(s: &str) -> bool {
     let mut in_fence = false;
     let mut prose_outside_fence = 0usize;
     let mut md_struct_lines = 0usize;
+    let mut strong_md_struct = false;
+    let mut code_like_count = 0usize;
 
     for raw in &lines {
         let t = raw.trim();
@@ -247,13 +271,27 @@ fn looks_like_markdown_document(s: &str) -> bool {
             continue;
         }
 
-        if is_markdown_heading(t)
-            || t.starts_with("- [ ] ")
+        if is_code_like_line(t) {
+            code_like_count += 1;
+            continue;
+        }
+
+        if is_markdown_heading(t) {
+            if t.starts_with("## ") || t.starts_with("### ") || t.starts_with("#### ") {
+                strong_md_struct = true;
+            }
+            md_struct_lines += 1;
+            prose_outside_fence += 1;
+            continue;
+        }
+
+        if t.starts_with("- [ ] ")
             || t.starts_with("- [x] ")
             || t.starts_with("- [X] ")
             || t.starts_with("> ")
             || is_markdown_table_sep(t)
         {
+            strong_md_struct = true;
             md_struct_lines += 1;
             prose_outside_fence += 1;
             continue;
@@ -271,7 +309,9 @@ fn looks_like_markdown_document(s: &str) -> bool {
         return true;
     }
     if md_struct_lines >= 1 && prose_outside_fence >= 2 {
-        return true;
+        if strong_md_struct || code_like_count < 2 {
+            return true;
+        }
     }
 
     let has_inline_md = (s.contains("**") && s.matches("**").count() >= 2)
@@ -290,28 +330,83 @@ fn is_color_string(s: &str) -> bool {
         && lower.len() <= 40
 }
 
+fn is_html_or_xml_tag_line(t: &str) -> bool {
+    if !t.starts_with('<') || !t.contains('>') {
+        return false;
+    }
+    let bytes = t.as_bytes();
+    bytes.get(1).map(|b| b.is_ascii_alphabetic() || *b == b'/' || *b == b'!' || *b == b'?').unwrap_or(false)
+}
+
+fn is_css_decl_line(t: &str) -> bool {
+    if !t.ends_with(';') || t.contains(' ') && t.split_whitespace().count() > 8 {
+        return false;
+    }
+    if let Some((k, v)) = t.split_once(':') {
+        let key = k.trim();
+        let val = v.trim();
+        return !key.is_empty()
+            && !val.is_empty()
+            && key.bytes().all(|b| b.is_ascii_lowercase() || b == b'-' || b == b'_');
+    }
+    false
+}
+
 fn is_code_like_line(line: &str) -> bool {
     let t = line.trim();
     if t.is_empty() {
         return false;
     }
     let code_prefixes = [
-        "fn ", "pub ", "const ", "let ", "var ", "function ", "import ", "export ",
-        "class ", "interface ", "type ", "struct ", "enum ", "impl ", "def ", "async ",
-        "return ", "if ", "for ", "while ", "SELECT ", "CREATE ", "ALTER ", "FROM ",
-        "WHERE ", "package ", "#include", "using ",
+        "fn ", "pub ", "const ", "let ", "var ", "function ", "import ", "export ", "from ",
+        "class ", "interface ", "type ", "struct ", "enum ", "impl ", "def ", "async ", "await ",
+        "return ", "if ", "if(", "elif ", "else:", "else {", "for ", "for(", "while ", "while(",
+        "switch ", "case ", "try:", "try {", "catch ", "except ", "finally:", "with ", "func ",
+        "SELECT ", "INSERT ", "UPDATE ", "DELETE ", "CREATE ", "ALTER ", "DROP ", "WHERE ",
+        "JOIN ", "FROM ", "RUN ", "COPY ", "CMD ", "ENV ", "EXPOSE ", "WORKDIR ", "ARG ",
+        "package ", "namespace ", "public ", "private ", "protected ", "static ", "void ",
+        "int ", "float ", "double ", "bool ", "string ", "#include", "#define", "#pragma",
+        "#!/", "using ", "echo ", "$env:", "print(", "console.", "println!(", "fmt.", "std::",
     ];
     if code_prefixes.iter().any(|p| t.starts_with(p)) {
         return true;
     }
-    t.contains("=>")
+    if is_html_or_xml_tag_line(t) || is_css_decl_line(t) {
+        return true;
+    }
+    if t.starts_with('@') && t.len() > 2 && t.as_bytes()[1].is_ascii_alphabetic() {
+        return true;
+    }
+    if t.contains("=>")
         || t.contains("::")
         || t.contains("->")
+        || t.contains(":=")
+        || t.contains("===")
+        || t.contains("!==")
+        || t.contains("&&")
+        || t.contains("||")
         || t.ends_with(';')
         || t.ends_with('{')
+        || t.ends_with("):")
         || t == "}"
         || t == "};"
         || t == "});"
+        || t == "])"
+    {
+        return true;
+    }
+    // Assignment with call/index/literal (e.g., `x = foo(1)` or `data = [1, 2]`)
+    if let Some((lhs, rhs)) = t.split_once('=') {
+        let lhs = lhs.trim();
+        let rhs = rhs.trim();
+        let ident_like = !lhs.is_empty()
+            && !lhs.contains(' ')
+            && lhs.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'$' | b'[' | b']'));
+        if ident_like && !rhs.is_empty() && !has_cjk(lhs) {
+            return true;
+        }
+    }
+    false
 }
 
 fn looks_like_code(s: &str) -> bool {
@@ -320,9 +415,29 @@ fn looks_like_code(s: &str) -> bool {
         return false;
     }
 
+    // Shebang script
+    if non_empty[0].starts_with("#!") {
+        return true;
+    }
+
     // Pure JSON object / array literal
     if (s.starts_with('{') && s.ends_with('}') && s.contains(':'))
         || (s.starts_with('[') && s.ends_with(']') && s.contains('{'))
+    {
+        return true;
+    }
+
+    // Pure HTML / XML / SVG / JSX markup
+    let lower_start = s.trim_start().to_ascii_lowercase();
+    if (lower_start.starts_with("<!doctype html")
+        || lower_start.starts_with("<html")
+        || lower_start.starts_with("<svg")
+        || lower_start.starts_with("<?xml")
+        || lower_start.starts_with("<template")
+        || lower_start.starts_with("<div")
+        || lower_start.starts_with("<section")
+        || lower_start.starts_with("<form"))
+        && (s.contains("</") || s.contains("/>"))
     {
         return true;
     }
@@ -333,40 +448,68 @@ fn looks_like_code(s: &str) -> bool {
         return false;
     }
 
-    // Single-line CLI command
+    let has_zh_punct = ['，', '。', '！', '？', '；', '：'].iter().any(|c| s.contains(*c));
+
+    // Single-line CLI command or code statement
     if non_empty.len() == 1 {
         let line = non_empty[0];
         let cli_prefixes = [
-            "git ", "docker ", "curl ", "pnpm ", "npm ", "cargo ", "pip ", "python ", "kubectl ",
+            "git ", "docker ", "curl ", "pnpm ", "npm ", "yarn ", "cargo ", "pip ", "python ",
+            "kubectl ", "winget ", "ssh ", "scp ", "pwsh ", "powershell ",
         ];
-        let has_zh_punct = ['，', '。', '！', '？', '；', '：'].iter().any(|c| line.contains(*c));
-        return cli_prefixes.iter().any(|p| line.starts_with(p)) && !has_zh_punct;
+        if cli_prefixes.iter().any(|p| line.starts_with(p)) && !has_zh_punct {
+            return true;
+        }
+        let stmt_prefixes = [
+            "const ", "let ", "var ", "import ", "export ", "from ", "fn ", "pub fn ",
+            "def ", "func ", "SELECT ", "INSERT ", "UPDATE ", "DELETE ", "CREATE ",
+            "#include", "return ", "console.", "print(", "std::", "fmt.",
+        ];
+        return stmt_prefixes.iter().any(|p| line.starts_with(p)) && !has_zh_punct;
     }
 
     let indicators = [
-        "fn ", "pub fn ", "const ", "let ", "function ", "import ", "export ",
-        "class ", "interface ", "def ", "return ", "=>", "SELECT ", "FROM ",
-        "curl ", "docker ", "git ", "pnpm ", "npm ", "cargo ", "::", "->",
+        "fn ", "pub fn ", "const ", "let ", "var ", "function ", "import ", "export ",
+        "class ", "interface ", "def ", "func ", "return ", "=>", "SELECT ", "FROM ",
+        "INSERT ", "UPDATE ", "DELETE ", "CREATE ", "curl ", "docker ", "git ",
+        "pnpm ", "npm ", "cargo ", "::", "->", ":=", "#include", "console.", "print(",
+        "fmt.", "std::", "</", "/>",
     ];
     let hit_count = indicators.iter().filter(|k| s.contains(**k)).count();
     let code_lines = non_empty.iter().filter(|l| is_code_like_line(l)).count();
-    hit_count >= 2 && (code_lines * 100 / non_empty.len() >= 35)
+    (code_lines >= 2 && code_lines * 100 / non_empty.len() >= 45)
+        || (hit_count >= 1 && code_lines * 100 / non_empty.len() >= 35)
 }
 
 fn detect_code_language(s: &str) -> &'static str {
-    if s.contains("fn ") || s.contains("impl ") || s.contains("let mut ") {
+    let lower = s.to_ascii_lowercase();
+    if s.contains("fn ") || s.contains("impl ") || s.contains("let mut ") || s.contains("println!(") {
         "Rust"
-    } else if s.contains("interface ") || s.contains(": string") || s.contains("tsx") {
+    } else if s.contains("#include") || s.contains("std::") {
+        "C/C++"
+    } else if s.contains("func ") || (s.contains("package ") && s.contains(":=")) {
+        "Go"
+    } else if s.contains("interface ") || s.contains(": string") || s.contains(": number") || s.contains("tsx") {
         "TypeScript"
-    } else if s.contains("function ") || s.contains("const ") || s.contains("=>") {
+    } else if s.contains("function ") || s.contains("const ") || s.contains("=>") || s.contains("console.") {
         "JavaScript"
-    } else if s.contains("def ") || (s.contains("import ") && s.contains(':')) {
+    } else if s.contains("def ") || s.contains("elif ") || s.contains("print(") || (s.contains("import ") && s.contains(':') && !s.contains(';')) {
         "Python"
-    } else if s.contains("SELECT ") && s.contains("FROM ") {
+    } else if (lower.contains("select ") && lower.contains("from "))
+        || lower.contains("insert into ")
+        || lower.contains("update ") && lower.contains(" set ")
+        || lower.contains("create table ")
+    {
         "SQL"
-    } else if s.starts_with('{') && s.ends_with('}') {
+    } else if lower.contains("<!doctype html") || lower.contains("<html") || (s.contains("</") && s.contains('<')) {
+        "HTML"
+    } else if s.lines().filter(|l| is_css_decl_line(l.trim())).count() >= 2 {
+        "CSS"
+    } else if s.trim_start().starts_with('{') && s.trim_end().ends_with('}') && s.contains(':') {
         "JSON"
-    } else if s.contains("git ") || s.contains("cargo ") || s.contains("pnpm ") || s.contains("docker ") {
+    } else if s.contains("FROM ") && (s.contains("RUN ") || s.contains("COPY ") || s.contains("CMD ")) {
+        "Dockerfile"
+    } else if s.starts_with("#!") || s.contains("git ") || s.contains("cargo ") || s.contains("pnpm ") || s.contains("docker ") || s.contains("$env:") {
         "Shell"
     } else {
         "Code"
@@ -959,6 +1102,8 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
     if total_payloads == 0 {
         return;
     }
+    let is_office_shape_copy =
+        is_office_process(&app_info.process_exe) && platform::has_office_object_clipboard_format();
 
     let mut stored_batch_sig = false;
     let mut qa_batch: Vec<crate::models::ImageQuickAccessPayload> = Vec::new();
@@ -1051,7 +1196,11 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
             // Suppress phantom overlay popups on identical recopy without an external clipboard owner
             let allow_overlay = should_allow_recopy_overlay(is_new, external_owner);
             let mut smart_shown = false;
-            if allow_overlay && item.content_type == ContentType::Image && settings.image_quick_access_enabled {
+            if allow_overlay
+                && !is_office_shape_copy
+                && item.content_type == ContentType::Image
+                && settings.image_quick_access_enabled
+            {
                 let already_pinned = !is_new
                     && db
                         .list_pinned_cards()
@@ -1245,6 +1394,34 @@ mod tests {
 
         let cli = "git commit -m \"fix: update\"";
         assert_eq!(classify_text(cli).0, ContentType::Code);
+
+        let py_with_comment = "# 初始化配置\nimport os\ndef load_cfg(path):\n    return os.path.exists(path)";
+        assert_eq!(classify_text(py_with_comment).0, ContentType::Code);
+
+        let html = "<div class=\"card\">\n  <span>Hello</span>\n</div>";
+        assert_eq!(classify_text(html).0, ContentType::Code);
+
+        let css = ".card {\n  display: flex;\n  padding: 12px;\n}";
+        assert_eq!(classify_text(css).0, ContentType::Code);
+
+        let go_code = "package main\nfunc main() {\n    x := 42\n    fmt.Println(x)\n}";
+        assert_eq!(classify_text(go_code).0, ContentType::Code);
+
+        let one_liner = "const total = items.reduce((a, b) => a + b, 0);";
+        assert_eq!(classify_text(one_liner).0, ContentType::Code);
+
+        let sql_one = "SELECT id, name FROM users WHERE active = 1;";
+        assert_eq!(classify_text(sql_one).0, ContentType::Code);
+    }
+
+    #[test]
+    fn office_process_detection_matches_known_apps() {
+        assert!(super::is_office_process("POWERPNT.EXE"));
+        assert!(super::is_office_process("winword.exe"));
+        assert!(super::is_office_process("EXCEL.EXE"));
+        assert!(super::is_office_process("wpp.exe"));
+        assert!(!super::is_office_process("Code.exe"));
+        assert!(!super::is_office_process("explorer.exe"));
     }
 
     #[test]

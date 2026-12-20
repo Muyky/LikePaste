@@ -288,6 +288,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
 
   const beginImageFileDrag = (e: React.PointerEvent) => {
     if (e.button !== 0 || e.ctrlKey) return;
+    if ((e.target as HTMLElement | null)?.closest('button, [data-no-drag]')) return;
     e.stopPropagation();
     draggingFromImageRef.current = true;
     imgDragStartRef.current = { x: e.clientX, y: e.clientY };
@@ -374,9 +375,11 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
     return (
       <div
         {...rootDragAndClickProps}
+        {...(isImage ? nativeImgDragHandlers : {})}
         style={{ height: `${rowH}px` }}
         className={[
-          'group relative flex w-full select-none cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 transition-all duration-120',
+          'group relative flex w-full select-none items-center gap-2.5 rounded-xl border px-2.5 transition-all duration-120',
+          isImage ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
           isDragging ? 'scale-[0.98] opacity-45' : '',
           multiSelected
             ? 'border-blue-600 bg-blue-500/18 ring-1 ring-blue-500/50'
@@ -408,9 +411,8 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
         ) : isImage ? (
           <div
             title="直接拖出图片文件到微信、桌面或 Word"
-            {...nativeImgDragHandlers}
             style={{ width: `${badgeSize}px`, height: `${badgeSize}px` }}
-            className="shrink-0 cursor-grab overflow-hidden rounded-lg border border-slate-900/10 bg-slate-900/5 active:cursor-grabbing dark:border-white/10"
+            className="shrink-0 overflow-hidden rounded-lg border border-slate-900/10 bg-slate-900/5 dark:border-white/10"
           >
             <img
               src={resolveImageSrc(item.textContent, 480)}

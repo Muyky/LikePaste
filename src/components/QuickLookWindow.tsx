@@ -196,6 +196,7 @@ export const QuickLookWindow: React.FC = () => {
   const [quickToast, setQuickToast] = useState<string | null>(null);
   const quickToastTimerRef = useRef<number | null>(null);
   const [draftText, setDraftText] = useState('');
+  const draftTextRef = useRef('');
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const saveTimerRef = useRef<number | null>(null);
   const savedBadgeTimerRef = useRef<number | null>(null);
@@ -256,6 +257,7 @@ export const QuickLookWindow: React.FC = () => {
   );
 
   const handleDraftChange = (nextText: string) => {
+    draftTextRef.current = nextText;
     setDraftText(nextText);
     if (!item) return;
     pendingEditRef.current = { item, text: nextText };
@@ -288,6 +290,7 @@ export const QuickLookWindow: React.FC = () => {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
+    draftTextRef.current = item.textContent;
     setDraftText(item.textContent);
     setSaveState('idle');
     setRevealSensitive(false);
@@ -693,7 +696,7 @@ export const QuickLookWindow: React.FC = () => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && item) {
         e.preventDefault();
         void (async () => {
-          const latest = isEditableText ? await flushSave(item, draftText) : item;
+          const latest = isEditableText ? await flushSave(item, draftTextRef.current) : item;
           await pasteItem(latest, e.shiftKey, true);
         })();
         return;
@@ -735,7 +738,7 @@ export const QuickLookWindow: React.FC = () => {
       } else if (e.key === 'Enter' && item) {
         e.preventDefault();
         void (async () => {
-          const latest = isEditableText ? await flushSave(item, draftText) : item;
+          const latest = isEditableText ? await flushSave(item, draftTextRef.current) : item;
           await pasteItem(latest, e.shiftKey, true);
         })();
       }
@@ -1215,7 +1218,7 @@ export const QuickLookWindow: React.FC = () => {
               title="纯文本粘贴 (Shift+Enter)"
               onClick={() =>
                 void (async () => {
-                  const latest = isEditableText ? await flushSave(item, draftText) : item;
+                  const latest = isEditableText ? await flushSave(item, draftTextRef.current) : item;
                   await pasteItem(latest, true, true);
                 })()
               }
@@ -1230,7 +1233,7 @@ export const QuickLookWindow: React.FC = () => {
             title="立即粘贴 (Enter)"
             onClick={() =>
               void (async () => {
-                const latest = isEditableText ? await flushSave(item, draftText) : item;
+                const latest = isEditableText ? await flushSave(item, draftTextRef.current) : item;
                 await pasteItem(latest, false, true);
               })()
             }
@@ -1674,7 +1677,7 @@ export const QuickLookWindow: React.FC = () => {
           }}
           onPaste={(plain) => {
             void (async () => {
-              const latest = isEditableText ? await flushSave(item, draftText) : item;
+              const latest = isEditableText ? await flushSave(item, draftTextRef.current) : item;
               await pasteItem(latest, plain, true);
             })();
           }}

@@ -887,6 +887,8 @@ const ZH_TO_EN_EXACT: Record<string, string> = {
   '更多操作': 'More Actions',
   '贴图': 'Pin',
   '胶囊': 'Capsule',
+  '拖出文件': 'Drag File',
+  '按住拖动直接拖出图片文件到微信、桌面或 Word': 'Drag image file out to another app',
   '按住拖出直接粘贴到外部软件 · 单击预览与编辑': 'Drag out to paste directly · Click to preview & edit',
   '需包含 Ctrl / Alt / Shift': 'Must include Ctrl / Alt / Shift',
   '输入内容，支持 Markdown 实时排版...': 'Type here — live Markdown formatting supported...',
