@@ -176,7 +176,9 @@ interface UserGuidePanelProps {
   language?: AppLanguage;
   settings?: AppSettings;
   noviceMode: boolean;
+  updateNotifyEnabled?: boolean;
   onToggleNoviceMode: () => void;
+  onToggleUpdateNotify?: () => void;
   onReplayOnboarding?: () => void;
 }
 
@@ -184,7 +186,9 @@ export const UserGuidePanel: React.FC<UserGuidePanelProps> = ({
   language = 'zh-CN',
   settings,
   noviceMode,
+  updateNotifyEnabled = true,
   onToggleNoviceMode,
+  onToggleUpdateNotify,
   onReplayOnboarding,
 }) => {
   const isEn = language.startsWith('en');
@@ -226,8 +230,8 @@ export const UserGuidePanel: React.FC<UserGuidePanelProps> = ({
             </div>
             <div className="mt-0.5 text-[10.5px] text-slate-500 dark:text-slate-400">
               {isEn
-                ? 'Manual update check only — LikePaste never connects to the internet in the background.'
-                : '仅手动点击时联网检查 GitHub Releases，日常运行 100% 离线'}
+                ? 'Only connects to GitHub Releases when checking for updates — daily use stays 100% offline.'
+                : '仅手动检查或开启更新提醒时查询 GitHub Releases，日常运行 100% 离线'}
             </div>
           </div>
           <button
@@ -250,6 +254,38 @@ export const UserGuidePanel: React.FC<UserGuidePanelProps> = ({
                 : '检查更新'}
           </button>
         </div>
+
+        {onToggleUpdateNotify && (
+          <div className="flex items-center justify-between gap-3 border-t border-slate-900/6 pt-2.5 dark:border-white/8">
+            <div className="min-w-0">
+              <div className="text-[11.5px] font-medium text-slate-700 dark:text-slate-200">
+                {isEn ? 'Update Notifications' : '新版本更新提醒'}
+              </div>
+              <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                {isEn
+                  ? 'Silently check GitHub Releases at most once per day and show a subtle top banner (no auto-download).'
+                  : '每日最多静默检查一次 GitHub Releases，发现新版本时在主面板顶部轻提示（不自动下载）'}
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={updateNotifyEnabled !== false}
+              onClick={onToggleUpdateNotify}
+              className={[
+                'relative h-5 w-9 shrink-0 rounded-full transition-colors',
+                updateNotifyEnabled !== false ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+              ].join(' ')}
+            >
+              <span
+                className={[
+                  'block h-4 w-4 rounded-full bg-white shadow transition-transform',
+                  updateNotifyEnabled !== false ? 'translate-x-4.5' : 'translate-x-0.5',
+                ].join(' ')}
+              />
+            </button>
+          </div>
+        )}
 
         {updateResult && (
           <div className="rounded-xl border border-slate-900/8 bg-white/75 p-2.5 text-[11px] dark:border-white/10 dark:bg-zinc-900/60">

@@ -14,11 +14,7 @@ import {
   Keyboard,
   Lock,
   Maximize2,
-  Monitor,
-  Moon,
-  Pin,
   Plus,
-  Power,
   RefreshCw,
   RotateCcw,
   ScanText,
@@ -26,10 +22,8 @@ import {
   Shield,
   Sliders,
   Sparkles,
-  Sun,
   Trash2,
   Upload,
-  Volume2,
   X,
 } from 'lucide-react';
 import {
@@ -107,6 +101,9 @@ export const SettingsWindow: React.FC = () => {
   draftRef.current = draft;
   const loadedRef = useRef(false);
   useTheme(draft.theme);
+  useEffect(() => {
+    document.documentElement.dataset.cardSurface = draft.cardSurfaceStyle || 'solid';
+  }, [draft.cardSurfaceStyle]);
   const [newIgnoreInput, setNewIgnoreInput] = useState('');
   const [runningApps, setRunningApps] = useState<RunningAppInfo[]>([]);
   const [runningLoading, setRunningLoading] = useState(false);
@@ -116,7 +113,6 @@ export const SettingsWindow: React.FC = () => {
   const [settingsFilePath, setSettingsFilePath] = useState<string>('');
   const [logFilePath, setLogFilePath] = useState<string>('');
   const [settingsSearch, setSettingsSearch] = useState('');
-  const [advancedGeneralOpen, setAdvancedGeneralOpen] = useState(false);
   const [advancedOverlaysOpen, setAdvancedOverlaysOpen] = useState(false);
   const [backupImportMode, setBackupImportMode] = useState<'merge' | 'replace'>('merge');
   const [backupBusy, setBackupBusy] = useState(false);
@@ -289,10 +285,6 @@ export const SettingsWindow: React.FC = () => {
     }
   };
 
-  const handleSaveAll = async () => {
-    await persist(draftRef.current);
-  };
-
   const normalizeExeRule = (raw: string): string => {
     const t = raw.trim();
     if (!t) return '';
@@ -346,78 +338,73 @@ export const SettingsWindow: React.FC = () => {
   const t = (key: Parameters<typeof translate>[1]) => translate(draft.language, key);
 
   return (
-    <div className="h-screen w-screen bg-transparent p-2">
-      <div className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white text-slate-800 shadow-[0_12px_30px_-8px_rgba(15,23,42,0.22),0_2px_8px_-2px_rgba(15,23,42,0.08)] dark:border-white/14 dark:bg-zinc-900 dark:text-slate-100 dark:shadow-[0_16px_36px_-8px_rgba(0,0,0,0.6)]">
-      {/* Draggable Titlebar */}
-      <header
-        data-tauri-drag-region
-        className="flex h-12 shrink-0 cursor-move items-center justify-between border-b border-slate-900/8 px-4 dark:border-white/10"
-      >
-        <div className="pointer-events-none flex items-center gap-2">
-          <Sliders className="h-4 w-4 text-blue-500" />
-          <span className="text-sm font-semibold">{t('settings.title')}</span>
-          <span className="rounded-md bg-blue-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+    <div
+      className="card-surface-glass flex h-screen w-screen overflow-hidden rounded-[8px] border text-slate-800 dark:text-slate-100"
+      style={{ backgroundColor: 'var(--ql-bg)', borderColor: 'var(--ql-border)' }}
+    >
+      {/* Full-Height Left Navigation Rail */}
+      <aside className="flex w-[204px] shrink-0 flex-col gap-3 border-r border-slate-900/8 bg-slate-900/[0.025] px-2.5 pt-3.5 pb-2.5 dark:border-white/8 dark:bg-white/[0.025]">
+        {/* Brand Header (Draggable) */}
+        <div data-tauri-drag-region className="flex cursor-move items-center gap-2 px-1.5 select-none">
+          <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-blue-500 to-indigo-500 text-[11px] font-extrabold text-white shadow-xs">
+            L
+          </div>
+          <span className="truncate text-[13px] font-bold tracking-tight">LikePaste</span>
+          <span className="ml-auto rounded-md bg-slate-900/6 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500 dark:bg-white/10 dark:text-slate-400">
             v{pkg.version}
           </span>
         </div>
-        <button
-          type="button"
-          onClick={handleCloseSettings}
-          className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-900/6 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </header>
 
-      {/* Modern Dual-Column Body: Left Sidebar Navigation + Right Scrollable Content */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <aside className="flex w-44 shrink-0 flex-col gap-2.5 overflow-y-auto border-r border-slate-900/8 bg-slate-900/[0.02] p-2.5 dark:border-white/10 dark:bg-white/[0.02]">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3 w-3 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={settingsSearch}
-              onChange={(e) => setSettingsSearch(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && settingsSearch.trim()) {
-                  const q = settingsSearch.trim().toLowerCase();
-                  const kwMap: Record<TabId, string> = {
-                    general: '常规 语言 主题 音效 钉住 纯文本 markdown 源码 富文本 office 快照 毛玻璃 磨砂 质感 general language theme sound markdown rich snapshot glass frost surface',
-                    features: '功能 模块 轻量 精简 进阶 ocr 编辑 粘贴栈 草稿本 二维码 相似图 贴图 统计 规则 features modules minimal preset',
-                    overlays: '浮窗 提示 智能动作 复制提示 图片 贴图 缩放 胶囊 保存 目录 overlay toast smart action image pin save',
-                    layout: '布局 尺寸 底部 顶部 侧边 居中 鼠标 卡片 宽度 高度 锁定 胶囊 layout size shelf drawer popover card width height capsule',
-                    shortcuts: '快捷键 热键 呼出 粘贴 预览 队列 shortcut hotkey',
-                    rules: '智能规则 自动化 看板 追踪 星标 rule automation pinboard',
-                    privacy: '隐私 数据 清理 屏蔽 脱敏 备份 导出 导入 配置 日志 privacy cleanup ignore sensitive backup export import log settings',
-                    stats: '统计 使用 图表 分布 stats chart usage',
-                    guide: '帮助 新手 手册 更新 版本 github guide help manual update version',
-                  };
-                  const first = (Object.keys(kwMap) as TabId[]).find((id) => kwMap[id].includes(q));
-                  if (first) setTab(first);
-                }
-              }}
-              placeholder={draft.language === 'en-US' ? 'Filter settings...' : '搜索设置项...'}
-              className="h-7 w-full rounded-lg border border-slate-900/10 bg-white/80 pr-6 pl-7 text-[11px] text-slate-700 outline-none focus:border-blue-500 dark:border-white/10 dark:bg-zinc-800/80 dark:text-slate-200"
-            />
-            {settingsSearch && (
-              <button
-                type="button"
-                onClick={() => setSettingsSearch('')}
-                className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-              >
-                <X className="h-2.5 w-2.5" />
-              </button>
-            )}
-          </div>
+        {/* Search Filter */}
+        <div className="relative px-0.5">
+          <Search className="pointer-events-none absolute top-1/2 left-3 h-3 w-3 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={settingsSearch}
+            onChange={(e) => setSettingsSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && settingsSearch.trim()) {
+                const q = settingsSearch.trim().toLowerCase();
+                const kwMap: Record<TabId, string> = {
+                  general: '常规 语言 主题 质感 毛玻璃 磨砂 配色 markdown 源码 纯文本 office 快照 提示音 开机 节能 ecoqos general language theme surface glass frost color markdown plain office snapshot sound startup eco',
+                  features: '功能 模块 轻量 精简 进阶 ocr 编辑 粘贴栈 草稿本 二维码 相似图 贴图 统计 规则 features modules minimal preset',
+                  overlays: '浮窗 提示 智能动作 复制提示 图片 贴图 缩放 胶囊 保存 目录 统一复用 overlay toast smart action image pin save unified',
+                  layout: '布局 尺寸 底部 顶部 侧边 居中 鼠标 钉住 keep open 卡片 宽度 高度 锁定 胶囊 layout size shelf drawer popover keepopen pin card width height capsule',
+                  shortcuts: '快捷键 热键 呼出 粘贴 预览 队列 shortcut hotkey',
+                  rules: '智能规则 自动化 看板 追踪 星标 rule automation pinboard',
+                  privacy: '隐私 数据 清理 屏蔽 脱敏 备份 导出 导入 配置 日志 privacy cleanup ignore sensitive backup export import log settings',
+                  stats: '统计 使用 图表 分布 stats chart usage',
+                  guide: '帮助 新手 手册 更新 新版本 提醒 版本 github guide help manual update notify version',
+                };
+                const first = (Object.keys(kwMap) as TabId[]).find((id) => kwMap[id].includes(q));
+                if (first) setTab(first);
+              }
+            }}
+            placeholder={draft.language === 'en-US' ? 'Filter settings...' : '搜索设置项...'}
+            className="h-7.5 w-full rounded-lg border border-slate-900/10 bg-white/80 pr-6 pl-7 text-[11px] text-slate-700 outline-none focus:border-blue-500/60 focus:ring-2 focus:ring-blue-500/15 dark:border-white/10 dark:bg-white/[0.06] dark:text-slate-200"
+          />
+          {settingsSearch && (
+            <button
+              type="button"
+              onClick={() => setSettingsSearch('')}
+              className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+            >
+              <X className="h-2.5 w-2.5" />
+            </button>
+          )}
+        </div>
+
+        {/* Grouped Navigation (Restrained Neutral-Pill Active State) */}
+        <div className="flex-1 space-y-3 overflow-y-auto px-0.5">
           {(
             [
               {
                 group: t('settings.group.basic'),
                 items: [
-                  { id: 'general', label: t('settings.tab.general'), Icon: Sliders, kw: '常规 语言 主题 音效 钉住 纯文本 markdown 源码 富文本 office 快照 毛玻璃 磨砂 质感 general language theme sound markdown rich snapshot glass frost surface' },
+                  { id: 'general', label: t('settings.tab.general'), Icon: Sliders, kw: '常规 语言 主题 质感 毛玻璃 磨砂 配色 markdown 源码 纯文本 office 快照 提示音 开机 节能 ecoqos general language theme surface glass frost color markdown plain office snapshot sound startup eco' },
                   { id: 'features', label: t('settings.tab.features'), Icon: Blocks, kw: '功能 模块 轻量 精简 进阶 ocr 编辑 粘贴栈 草稿本 二维码 相似图 贴图 统计 规则 features modules minimal preset' },
-                  { id: 'layout', label: t('settings.tab.layout'), Icon: Maximize2, kw: '布局 尺寸 底部 顶部 侧边 居中 鼠标 卡片 宽度 高度 锁定 胶囊 layout size shelf drawer popover card width height capsule' },
-                  { id: 'overlays', label: t('settings.tab.overlays'), Icon: Bell, kw: '浮窗 提示 智能动作 复制提示 图片 贴图 缩放 胶囊 保存 目录 overlay toast smart action image pin save' },
+                  { id: 'layout', label: t('settings.tab.layout'), Icon: Maximize2, kw: '布局 尺寸 底部 顶部 侧边 居中 鼠标 钉住 keep open 卡片 宽度 高度 锁定 胶囊 layout size shelf drawer popover keepopen pin card width height capsule' },
+                  { id: 'overlays', label: t('settings.tab.overlays'), Icon: Bell, kw: '浮窗 提示 智能动作 复制提示 图片 贴图 缩放 胶囊 保存 目录 统一复用 overlay toast smart action image pin save unified' },
                   { id: 'shortcuts', label: t('settings.tab.shortcuts'), Icon: Keyboard, kw: '快捷键 热键 呼出 粘贴 预览 队列 shortcut hotkey' },
                 ],
               },
@@ -435,7 +422,7 @@ export const SettingsWindow: React.FC = () => {
               },
               {
                 group: t('settings.group.help'),
-                items: [{ id: 'guide', label: t('settings.tab.guide'), Icon: BookOpen, kw: '帮助 新手 手册 更新 版本 github guide help manual update version' }],
+                items: [{ id: 'guide', label: t('settings.tab.guide'), Icon: BookOpen, kw: '帮助 新手 手册 更新 新版本 提醒 版本 github guide help manual update notify version' }],
               },
             ] as const
           ).map(({ group, items }) => {
@@ -445,205 +432,541 @@ export const SettingsWindow: React.FC = () => {
               : items;
             if (filtered.length === 0) return null;
             return (
-            <div key={group} className="space-y-0.5">
-              <div className="px-2 pb-1 text-[10px] font-semibold tracking-wider text-slate-400 uppercase dark:text-slate-500">
-                {group}
+              <div key={group} className="space-y-0.5">
+                <div className="px-2 pb-1 text-[10px] font-semibold tracking-wider text-slate-400 uppercase dark:text-slate-500">
+                  {group}
+                </div>
+                {filtered.map(({ id, label, Icon }) => {
+                  const active = tab === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setTab(id)}
+                      className={[
+                        'flex w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[12px] transition-all',
+                        active
+                          ? 'border-slate-900/8 bg-white font-semibold text-slate-900 shadow-xs dark:border-white/12 dark:bg-white/10 dark:text-white'
+                          : 'border-transparent font-medium text-slate-600 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/6 dark:hover:text-white',
+                      ].join(' ')}
+                    >
+                      <Icon className={['h-3.5 w-3.5 shrink-0', active ? 'text-blue-600 dark:text-blue-400' : 'opacity-75'].join(' ')} />
+                      <span className="truncate">{label}</span>
+                    </button>
+                  );
+                })}
               </div>
-              {filtered.map(({ id, label, Icon }) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setTab(id)}
-                  className={[
-                    'flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[12px] font-medium transition-colors',
-                    tab === id
-                      ? 'bg-blue-500 text-white shadow-xs'
-                      : 'text-slate-600 hover:bg-slate-900/6 dark:text-slate-300 dark:hover:bg-white/10',
-                  ].join(' ')}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">{label}</span>
-                </button>
-              ))}
-            </div>
             );
           })}
-        </aside>
+        </div>
 
-        {/* Main Content */}
-        <main className="shelf-scroll-y flex-1 space-y-4 overflow-y-auto px-5 py-4 text-xs">
-          <div className="border-b border-slate-900/6 pb-2.5 dark:border-white/8">
-            <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100">
+        {/* Bottom Offline Status */}
+        <div className="flex items-center gap-2 rounded-lg bg-slate-900/[0.045] px-2.5 py-1.5 text-[10.5px] text-slate-500 dark:bg-white/[0.05] dark:text-slate-400">
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,0.18)]" />
+          <span className="truncate">100% 本地离线 · 即时自动保存</span>
+        </div>
+      </aside>
+
+      {/* Right Content Area */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Sticky Draggable Header */}
+        <header
+          data-tauri-drag-region
+          className="flex h-[54px] shrink-0 cursor-move items-center justify-between border-b border-slate-900/8 px-5 dark:border-white/8"
+        >
+          <div className="pointer-events-none min-w-0">
+            <h2 className="truncate text-[14.5px] font-bold tracking-tight text-slate-900 dark:text-slate-100">
               {t(`settings.tab.${tab}` as Parameters<typeof translate>[1])}
             </h2>
-            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+            <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
               {t(`settings.sub.${tab}` as Parameters<typeof translate>[1])}
             </p>
           </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {statusMsg && (
+              <span
+                className={[
+                  'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium',
+                  statusMsg.type === 'ok'
+                    ? 'border-emerald-500/25 bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                    : 'border-red-500/25 bg-red-500/12 text-red-600 dark:text-red-400',
+                ].join(' ')}
+              >
+                {statusMsg.type === 'ok' && <Check className="h-3 w-3" />}
+                <span className="max-w-[200px] truncate">{statusMsg.text}</span>
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={handleCloseSettings}
+              className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-900/6 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </header>
 
+        {/* Scrollable Content */}
+        <main className="shelf-scroll-y flex-1 space-y-4 overflow-y-auto px-5 py-4 text-xs">
           {tab === 'general' && (
-          <>
-            {/* Display Language */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-slate-600 dark:text-slate-300">
-                  {t('settings.language')}
-                </span>
-                <span className="text-[10.5px] text-slate-400">
-                  {draft.language === 'en-US' ? 'English' : '简体中文'}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                {(
-                  [
-                    { id: 'zh-CN', label: '简体中文', desc: '默认中文界面' },
-                    { id: 'en-US', label: 'English', desc: 'English UI' },
-                  ] as const
-                ).map((lang) => (
-                  <button
-                    key={lang.id}
-                    type="button"
-                    onClick={() => {
-                      setGlobalLanguage(lang.id);
-                      void persist(
-                        { ...draft, language: lang.id },
-                        lang.id === 'en-US' ? 'Switched to English' : '已切换为简体中文'
-                      );
-                    }}
-                    className={[
-                      'flex flex-col items-start gap-0.5 rounded-xl border px-3 py-2 text-left transition-colors',
-                      (draft.language || 'zh-CN') === lang.id
-                        ? 'border-blue-500 bg-blue-500/10 text-blue-600 dark:text-blue-400'
-                        : 'border-slate-900/10 hover:bg-slate-900/5 dark:border-white/10 dark:hover:bg-white/6',
-                    ].join(' ')}
-                  >
-                    <span className="font-semibold">{lang.label}</span>
-                    <span className="text-[10.5px] opacity-70">{lang.desc}</span>
-                  </button>
-                ))}
-              </div>
-              <div className="text-[10.5px] text-slate-400">{t('settings.languageDesc')}</div>
-            </div>
+            <div className="space-y-4">
+              {/* Group 1: Appearance & Display */}
+              <div>
+                <div className="px-1 pb-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  外观与显示
+                </div>
+                <div className="divide-y divide-slate-900/6 overflow-hidden rounded-xl border border-slate-900/8 bg-white/70 dark:divide-white/8 dark:border-white/10 dark:bg-white/[0.03]">
+                  {/* Display Language */}
+                  <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-medium text-slate-800 dark:text-slate-100">
+                        界面语言
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                        切换主面板、浮窗与预览窗的显示语言
+                      </div>
+                    </div>
+                    <div className="inline-flex shrink-0 rounded-lg bg-slate-900/[0.055] p-0.5 dark:bg-white/[0.08]">
+                      {(
+                        [
+                          { id: 'zh-CN', label: '简体中文' },
+                          { id: 'en-US', label: 'English' },
+                        ] as const
+                      ).map((lang) => {
+                        const active = (draft.language || 'zh-CN') === lang.id;
+                        return (
+                          <button
+                            key={lang.id}
+                            type="button"
+                            onClick={() => {
+                              setGlobalLanguage(lang.id);
+                              void persist(
+                                { ...draft, language: lang.id },
+                                lang.id === 'en-US' ? 'Switched to English' : '已切换为简体中文'
+                              );
+                            }}
+                            className={[
+                              'rounded-md px-2.5 py-1 text-[11px] font-medium transition-all',
+                              active
+                                ? 'bg-white font-semibold text-slate-900 shadow-xs dark:bg-white/16 dark:text-white'
+                                : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white',
+                            ].join(' ')}
+                          >
+                            {lang.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-            {/* Theme */}
-            <div className="space-y-2">
-              <div className="font-semibold text-slate-600 dark:text-slate-300">外观主题</div>
-              <div className="grid grid-cols-3 gap-2.5">
-                {(
-                  [
-                    { id: 'system', label: '跟随系统', Icon: Monitor },
-                    { id: 'light', label: '浅色模式', Icon: Sun },
-                    { id: 'dark', label: '暗黑模式', Icon: Moon },
-                  ] as const
-                ).map(({ id, label, Icon }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => void persist({ ...draft, theme: id })}
-                    className={[
-                      'flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 font-medium transition-colors',
-                      draft.theme === id
-                        ? 'border-blue-500 bg-blue-500/10 text-blue-600 dark:text-blue-400'
-                        : 'border-slate-900/10 hover:bg-slate-900/5 dark:border-white/10 dark:hover:bg-white/6',
-                    ].join(' ')}
-                  >
-                    <Icon className="h-4 w-4" />
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
+                  {/* Theme */}
+                  <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-medium text-slate-800 dark:text-slate-100">
+                        外观主题
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                        跟随 Windows 系统深浅色或手动指定
+                      </div>
+                    </div>
+                    <div className="inline-flex shrink-0 rounded-lg bg-slate-900/[0.055] p-0.5 dark:bg-white/[0.08]">
+                      {(
+                        [
+                          { id: 'system', label: '跟随系统' },
+                          { id: 'light', label: '浅色' },
+                          { id: 'dark', label: '暗黑' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = draft.theme === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => void persist({ ...draft, theme: opt.id })}
+                            className={[
+                              'rounded-md px-2.5 py-1 text-[11px] font-medium transition-all',
+                              active
+                                ? 'bg-white font-semibold text-slate-900 shadow-xs dark:bg-white/16 dark:text-white'
+                                : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white',
+                            ].join(' ')}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-            {/* Card Surface Style */}
-            <div className="space-y-2">
-              <div className="font-semibold text-slate-600 dark:text-slate-300">卡片质感</div>
-              <div className="grid grid-cols-3 gap-2.5">
-                {(
-                  [
-                    {
-                      id: 'solid',
-                      label: '实色清晰',
-                      desc: '高对比度实色卡片，阅读最清晰',
-                    },
-                    {
-                      id: 'glass',
-                      label: '轻盈毛玻璃',
-                      desc: '柔和半透明与高光边框',
-                    },
-                    {
-                      id: 'frost',
-                      label: '深度磨砂',
-                      desc: '更强背景透视与磨砂层次',
-                    },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() =>
-                      void persist(
-                        { ...draft, cardSurfaceStyle: opt.id },
-                        `已切换为「${opt.label}」`
-                      )
-                    }
-                    className={[
-                      'flex flex-col items-start gap-0.5 rounded-xl border px-3 py-2.5 text-left transition-colors',
-                      (draft.cardSurfaceStyle || 'solid') === opt.id
-                        ? 'border-blue-500 bg-blue-500/10 text-blue-600 dark:text-blue-400'
-                        : 'border-slate-900/10 hover:bg-slate-900/5 dark:border-white/10 dark:hover:bg-white/6',
-                    ].join(' ')}
-                  >
-                    <span className="font-semibold">{opt.label}</span>
-                    <span className="text-[10.5px] opacity-70">{opt.desc}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
+                  {/* Card Surface Style */}
+                  <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-medium text-slate-800 dark:text-slate-100">
+                        卡片质感
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                        覆盖 6 种主面板形态卡片与空格预览
+                      </div>
+                    </div>
+                    <div className="inline-flex shrink-0 rounded-lg bg-slate-900/[0.055] p-0.5 dark:bg-white/[0.08]">
+                      {(
+                        [
+                          { id: 'solid', label: '实色清晰' },
+                          { id: 'glass', label: '轻盈毛玻璃' },
+                          { id: 'frost', label: '深度磨砂' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = (draft.cardSurfaceStyle || 'solid') === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() =>
+                              void persist(
+                                { ...draft, cardSurfaceStyle: opt.id },
+                                `已切换为「${opt.label}」`
+                              )
+                            }
+                            className={[
+                              'rounded-md px-2.5 py-1 text-[11px] font-medium transition-all',
+                              active
+                                ? 'bg-white font-semibold text-slate-900 shadow-xs dark:bg-white/16 dark:text-white'
+                                : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white',
+                            ].join(' ')}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-            {/* Card Color Mode */}
-            <div className="space-y-2">
-              <div className="font-semibold text-slate-600 dark:text-slate-300">
-                卡片顶部配色逻辑
+                  {/* Card Header Color Mode */}
+                  <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-medium text-slate-800 dark:text-slate-100">
+                        卡片顶部配色
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                        按来源应用主色或按内容类型区分
+                      </div>
+                    </div>
+                    <div className="inline-flex shrink-0 rounded-lg bg-slate-900/[0.055] p-0.5 dark:bg-white/[0.08]">
+                      {(
+                        [
+                          { id: 'app', label: '来源应用' },
+                          { id: 'type', label: '内容类型' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = draft.cardColorMode === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() =>
+                              void persist(
+                                { ...draft, cardColorMode: opt.id },
+                                `已切换为「${opt.label}」`
+                              )
+                            }
+                            className={[
+                              'rounded-md px-2.5 py-1 text-[11px] font-medium transition-all',
+                              active
+                                ? 'bg-white font-semibold text-slate-900 shadow-xs dark:bg-white/16 dark:text-white'
+                                : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white',
+                            ].join(' ')}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Markdown Preview & Card Display */}
+                  <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-medium text-slate-800 dark:text-slate-100">
+                        {draft.language === 'en-US'
+                          ? 'Markdown WYSIWYG Preview & Editor'
+                          : '文本 Markdown 所见即所得预览与编辑'}
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                        {draft.language === 'en-US'
+                          ? 'QuickLook renders Markdown with inline editing; turn off for pure plain text.'
+                          : '空格预览直接渲染 Markdown 并支持编辑；关闭后保持纯文本'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={draft.markdownPreviewEnabled !== false}
+                      onClick={() =>
+                        void persist(
+                          {
+                            ...draft,
+                            markdownPreviewEnabled: !(draft.markdownPreviewEnabled !== false),
+                          },
+                          draft.markdownPreviewEnabled !== false
+                            ? draft.language === 'en-US'
+                              ? 'Markdown WYSIWYG disabled'
+                              : '已关闭 Markdown 所见即所得预览'
+                            : draft.language === 'en-US'
+                              ? 'Markdown WYSIWYG enabled'
+                              : '已开启 Markdown 所见即所得预览'
+                        )
+                      }
+                      className={[
+                        'relative h-5 w-9 shrink-0 rounded-full transition-colors',
+                        draft.markdownPreviewEnabled !== false
+                          ? 'bg-blue-500'
+                          : 'bg-slate-300 dark:bg-zinc-700',
+                      ].join(' ')}
+                    >
+                      <span
+                        className={[
+                          'block h-4 w-4 rounded-full bg-white shadow transition-transform',
+                          draft.markdownPreviewEnabled !== false ? 'translate-x-4.5' : 'translate-x-0.5',
+                        ].join(' ')}
+                      />
+                    </button>
+                  </div>
+
+                  {draft.markdownPreviewEnabled !== false && (
+                    <div className="flex items-center justify-between gap-4 bg-slate-900/[0.015] px-3.5 py-2 dark:bg-white/[0.015]">
+                      <div className="min-w-0">
+                        <div className="text-[11.5px] font-medium text-slate-700 dark:text-slate-200">
+                          {draft.language === 'en-US' ? 'Card Content Display' : '卡片正文显示'}
+                        </div>
+                        <div className="text-[10.5px] text-slate-400">
+                          {draft.language === 'en-US'
+                            ? 'Choose whether list cards show rendered Markdown or raw source text'
+                            : '选择主列表卡片默认显示渲染后的 Markdown 还是原始纯文本源码'}
+                        </div>
+                      </div>
+                      <div className="inline-flex shrink-0 rounded-lg bg-slate-900/[0.055] p-0.5 dark:bg-white/[0.08]">
+                        {(
+                          [
+                            { id: 'source', label: draft.language === 'en-US' ? 'Source' : '纯文本源码' },
+                            { id: 'markdown', label: draft.language === 'en-US' ? 'Markdown' : 'Markdown 渲染' },
+                          ] as const
+                        ).map((opt) => {
+                          const active = (draft.cardMarkdownMode ?? 'source') === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() =>
+                                void persist(
+                                  { ...draft, cardMarkdownMode: opt.id },
+                                  draft.language === 'en-US'
+                                    ? `Card display: ${opt.label}`
+                                    : `卡片正文已设为${opt.label}`
+                                )
+                              }
+                              className={[
+                                'rounded-md px-2.5 py-1 text-[11px] font-medium transition-all',
+                                active
+                                  ? 'bg-white font-semibold text-slate-900 shadow-xs dark:bg-white/16 dark:text-white'
+                                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white',
+                              ].join(' ')}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                {(
-                  [
-                    {
-                      id: 'app',
-                      label: '按来源应用主色（推荐）',
-                      desc: '自动提取软件真实图标主色，卡片视觉更具辨识度',
-                    },
-                    {
-                      id: 'type',
-                      label: '按内容类型配色',
-                      desc: '文本/代码/链接/图片/文件使用统一类型色',
-                    },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() =>
-                      void persist(
-                        { ...draft, cardColorMode: opt.id },
-                        `已切换为「${opt.label}」`
-                      )
-                    }
-                    className={[
-                      'flex flex-col items-start gap-0.5 rounded-xl border px-3 py-2.5 text-left transition-colors',
-                      draft.cardColorMode === opt.id
-                        ? 'border-blue-500 bg-blue-500/10 text-blue-600 dark:text-blue-400'
-                        : 'border-slate-900/10 hover:bg-slate-900/5 dark:border-white/10 dark:hover:bg-white/6',
-                    ].join(' ')}
-                  >
-                    <span className="font-semibold">{opt.label}</span>
-                    <span className="text-[10.5px] opacity-70">{opt.desc}</span>
-                  </button>
-                ))}
+
+              {/* Group 2: Paste & Feedback */}
+              <div>
+                <div className="px-1 pb-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  粘贴与反馈
+                </div>
+                <div className="divide-y divide-slate-900/6 overflow-hidden rounded-xl border border-slate-900/8 bg-white/70 dark:divide-white/8 dark:border-white/10 dark:bg-white/[0.03]">
+                  <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-medium text-slate-800 dark:text-slate-100">
+                        默认以纯文本粘贴
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                        双击或按 Enter 粘贴时自动去除富文本格式
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={draft.plainTextDefault}
+                      onClick={() =>
+                        void persist({ ...draft, plainTextDefault: !draft.plainTextDefault })
+                      }
+                      className={[
+                        'relative h-5 w-9 shrink-0 rounded-full transition-colors',
+                        draft.plainTextDefault ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+                      ].join(' ')}
+                    >
+                      <span
+                        className={[
+                          'block h-4 w-4 rounded-full bg-white shadow transition-transform',
+                          draft.plainTextDefault ? 'translate-x-4.5' : 'translate-x-0.5',
+                        ].join(' ')}
+                      />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-[12.5px] font-medium text-slate-800 dark:text-slate-100">
+                        <span>保留 Office / 富文本原始格式快照</span>
+                        <span className="rounded bg-violet-500/12 px-1.5 py-0.5 text-[9.5px] font-semibold text-violet-600 dark:text-violet-300">
+                          无损回放
+                        </span>
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                        保留 Word / Excel / PowerPoint 原生格式（RTF / Biff12 / HTML），按 Shift+Enter 仍可纯文本粘贴
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={draft.richSnapshotEnabled}
+                      onClick={() =>
+                        void persist(
+                          { ...draft, richSnapshotEnabled: !draft.richSnapshotEnabled },
+                          !draft.richSnapshotEnabled
+                            ? '已开启 Office 原始格式无损快照'
+                            : '已关闭 Office 原始格式快照'
+                        )
+                      }
+                      className={[
+                        'relative h-5 w-9 shrink-0 rounded-full transition-colors',
+                        draft.richSnapshotEnabled ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+                      ].join(' ')}
+                    >
+                      <span
+                        className={[
+                          'block h-4 w-4 rounded-full bg-white shadow transition-transform',
+                          draft.richSnapshotEnabled ? 'translate-x-4.5' : 'translate-x-0.5',
+                        ].join(' ')}
+                      />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-medium text-slate-800 dark:text-slate-100">
+                        极简复制 / 粘贴提示音
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                        复制与粘贴时播放轻柔微音效反馈
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={draft.soundEnabled}
+                      onClick={() => {
+                        const nextVal = !draft.soundEnabled;
+                        if (nextVal) playCopySound();
+                        void persist(
+                          { ...draft, soundEnabled: nextVal },
+                          nextVal ? '已开启提示音' : '已关闭提示音'
+                        );
+                      }}
+                      className={[
+                        'relative h-5 w-9 shrink-0 rounded-full transition-colors',
+                        draft.soundEnabled ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+                      ].join(' ')}
+                    >
+                      <span
+                        className={[
+                          'block h-4 w-4 rounded-full bg-white shadow transition-transform',
+                          draft.soundEnabled ? 'translate-x-4.5' : 'translate-x-0.5',
+                        ].join(' ')}
+                      />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Group 3: System & Efficiency */}
+              <div>
+                <div className="px-1 pb-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  系统与节能
+                </div>
+                <div className="divide-y divide-slate-900/6 overflow-hidden rounded-xl border border-slate-900/8 bg-white/70 dark:divide-white/8 dark:border-white/10 dark:bg-white/[0.03]">
+                  <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-medium text-slate-800 dark:text-slate-100">
+                        开机自动启动
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                        登录 Windows 时自动在后台静默启动并监听剪贴板
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={draft.launchAtStartup}
+                      onClick={() =>
+                        void persist(
+                          { ...draft, launchAtStartup: !draft.launchAtStartup },
+                          !draft.launchAtStartup ? '已开启开机自动启动' : '已关闭开机自动启动'
+                        )
+                      }
+                      className={[
+                        'relative h-5 w-9 shrink-0 rounded-full transition-colors',
+                        draft.launchAtStartup ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+                      ].join(' ')}
+                    >
+                      <span
+                        className={[
+                          'block h-4 w-4 rounded-full bg-white shadow transition-transform',
+                          draft.launchAtStartup ? 'translate-x-4.5' : 'translate-x-0.5',
+                        ].join(' ')}
+                      />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <div className="text-[12.5px] font-medium text-slate-800 dark:text-slate-100">
+                        后台效率模式（Windows EcoQoS）
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                        主面板隐藏 15 秒且无后台任务时自动降频节能，呼出或交互瞬间立即恢复满速
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={draft.ecoModeEnabled !== false}
+                      onClick={() => {
+                        const next = !(draft.ecoModeEnabled !== false);
+                        void persist(
+                          { ...draft, ecoModeEnabled: next },
+                          next ? '已开启后台效率模式' : '已关闭后台效率模式'
+                        );
+                      }}
+                      className={[
+                        'relative h-5 w-9 shrink-0 rounded-full transition-colors',
+                        draft.ecoModeEnabled !== false ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+                      ].join(' ')}
+                    >
+                      <span
+                        className={[
+                          'block h-4 w-4 rounded-full bg-white shadow transition-transform',
+                          draft.ecoModeEnabled !== false ? 'translate-x-4.5' : 'translate-x-0.5',
+                        ].join(' ')}
+                      />
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
-          </>
-        )}
+          )}
 
         {tab === 'features' && (() => {
           const flags = resolveFeatureFlags(draft);
@@ -677,12 +1000,6 @@ export const SettingsWindow: React.FC = () => {
                   checked: flags.smartAction,
                   title: '智能动作浮窗',
                   desc: '复制链接/路径/公式时弹出快捷动作浮窗',
-                },
-                {
-                  key: 'unifiedOverlayEnabled',
-                  checked: draft.unifiedOverlayEnabled !== false,
-                  title: '统一浮层窗口（低内存）',
-                  desc: '将复制提示、图片浮窗、智能动作与托盘菜单合并到单一复用浮层，减少常驻进程（关闭可回退传统多窗）',
                 },
               ],
             },
@@ -1532,395 +1849,45 @@ export const SettingsWindow: React.FC = () => {
                 </div>
               )}
             </div>
-          </>
-        )}
-
-        {tab === 'general' && (
-          <>
-            {/* Sound Effects */}
-            <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
-              <div className="flex items-center gap-3">
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-violet-500/12 text-violet-500">
-                  <Volume2 className="h-4 w-4" />
-                </div>
-                <div>
-                  <div className="font-semibold text-slate-800 dark:text-slate-100">
-                    极简复制 / 粘贴提示音
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    复制与粘贴时播放轻柔微音效反馈
-                  </div>
-                </div>
+            <div>
+              <div className="px-1 pb-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                底层性能
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={draft.soundEnabled}
-                onClick={() => {
-                  const nextVal = !draft.soundEnabled;
-                  if (nextVal) playCopySound();
-                  void persist(
-                    { ...draft, soundEnabled: nextVal },
-                    nextVal ? '已开启提示音' : '已关闭提示音'
-                  );
-                }}
-                className={[
-                  'relative h-6 w-11 shrink-0 rounded-full transition-colors',
-                  draft.soundEnabled ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
-                ].join(' ')}
-              >
-                <span
-                  className={[
-                    'block h-5 w-5 rounded-full bg-white shadow transition-transform',
-                    draft.soundEnabled ? 'translate-x-5.5' : 'translate-x-0.5',
-                  ].join(' ')}
-                />
-              </button>
-            </div>
-
-            {/* Launch at Startup */}
-            <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
-              <div className="flex items-center gap-3">
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-500">
-                  <Power className="h-4 w-4" />
-                </div>
-                <div>
-                  <div className="font-semibold text-slate-800 dark:text-slate-100">
-                    开机自动启动
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    登录 Windows 时自动在后台静默启动并监听剪贴板
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={draft.launchAtStartup}
-                onClick={() =>
-                  void persist(
-                    { ...draft, launchAtStartup: !draft.launchAtStartup },
-                    !draft.launchAtStartup ? '已开启开机自动启动' : '已关闭开机自动启动'
-                  )
-                }
-                className={[
-                  'relative h-6 w-11 shrink-0 rounded-full transition-colors',
-                  draft.launchAtStartup ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
-                ].join(' ')}
-              >
-                <span
-                  className={[
-                    'block h-5 w-5 rounded-full bg-white shadow transition-transform',
-                    draft.launchAtStartup ? 'translate-x-5.5' : 'translate-x-0.5',
-                  ].join(' ')}
-                />
-              </button>
-            </div>
-
-            {/* Update Notification */}
-            <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
-              <div className="flex items-center gap-3">
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-500/12 text-sky-500">
-                  <Bell className="h-4 w-4" />
-                </div>
-                <div>
-                  <div className="font-semibold text-slate-800 dark:text-slate-100">
-                    新版本更新提醒
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    每日最多静默检查一次 GitHub Releases，发现新版本时在主面板顶部轻提示（不自动下载）
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={draft.updateNotifyEnabled !== false}
-                onClick={() => {
-                  const next = !(draft.updateNotifyEnabled !== false);
-                  void persist(
-                    { ...draft, updateNotifyEnabled: next },
-                    next ? '已开启新版本更新提醒' : '已关闭新版本更新提醒'
-                  );
-                }}
-                className={[
-                  'relative h-6 w-11 shrink-0 rounded-full transition-colors',
-                  draft.updateNotifyEnabled !== false ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
-                ].join(' ')}
-              >
-                <span
-                  className={[
-                    'block h-5 w-5 rounded-full bg-white shadow transition-transform',
-                    draft.updateNotifyEnabled !== false ? 'translate-x-5.5' : 'translate-x-0.5',
-                  ].join(' ')}
-                />
-              </button>
-            </div>
-
-            {/* Windows EcoQoS Efficiency Mode */}
-            <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
-              <div className="flex items-center gap-3">
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-teal-500/12 text-teal-500">
-                  <Sparkles className="h-4 w-4" />
-                </div>
-                <div>
-                  <div className="font-semibold text-slate-800 dark:text-slate-100">
-                    后台效率模式（Windows EcoQoS）
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    主面板隐藏 15 秒且无后台任务时自动降频节能，呼出或交互瞬间立即恢复满速
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={draft.ecoModeEnabled !== false}
-                onClick={() => {
-                  const next = !(draft.ecoModeEnabled !== false);
-                  void persist(
-                    { ...draft, ecoModeEnabled: next },
-                    next ? '已开启后台效率模式' : '已关闭后台效率模式'
-                  );
-                }}
-                className={[
-                  'relative h-6 w-11 shrink-0 rounded-full transition-colors',
-                  draft.ecoModeEnabled !== false ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
-                ].join(' ')}
-              >
-                <span
-                  className={[
-                    'block h-5 w-5 rounded-full bg-white shadow transition-transform',
-                    draft.ecoModeEnabled !== false ? 'translate-x-5.5' : 'translate-x-0.5',
-                  ].join(' ')}
-                />
-              </button>
-            </div>
-
-            {/* Keep Open (Pin Window) */}
-            <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
-              <div className="flex items-center gap-3">
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/12 text-amber-500">
-                  <Pin className="h-4 w-4" />
-                </div>
-                <div>
-                  <div className="font-semibold text-slate-800 dark:text-slate-100">
-                    常驻钉住主面板（Keep Open）
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    开启后点击外部软件时面板不自动收起，方便连续拖拽或参照粘贴
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={draft.keepOpen}
-                onClick={() =>
-                  void persist(
-                    { ...draft, keepOpen: !draft.keepOpen },
-                    !draft.keepOpen ? '已开启常驻钉住' : '已关闭常驻钉住'
-                  )
-                }
-                className={[
-                  'relative h-6 w-11 shrink-0 rounded-full transition-colors',
-                  draft.keepOpen ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
-                ].join(' ')}
-              >
-                <span
-                  className={[
-                    'block h-5 w-5 rounded-full bg-white shadow transition-transform',
-                    draft.keepOpen ? 'translate-x-5.5' : 'translate-x-0.5',
-                  ].join(' ')}
-                />
-              </button>
-            </div>
-
-            {/* Collapsible Advanced General Options */}
-            <div className="rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] dark:border-white/10 dark:bg-white/[0.03]">
-              <button
-                type="button"
-                onClick={() => setAdvancedGeneralOpen((v) => !v)}
-                className="flex w-full items-center justify-between px-3.5 py-2.5 text-left font-semibold text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white"
-              >
-                <span>{draft.language === 'en-US' ? 'More Advanced Options (Plain Text / Markdown / Office Snapshot)' : '更多进阶配置（纯文本默认 / Markdown / Office 无损快照）'}</span>
-                <ChevronDown className={`h-4 w-4 transition-transform ${advancedGeneralOpen ? 'rotate-180' : ''}`} />
-              </button>
-              {advancedGeneralOpen && (
-                <div className="space-y-3 border-t border-slate-900/6 p-3 dark:border-white/8">
-            {/* Default Plain Text */}
-            <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
-              <div>
-                <div className="font-semibold text-slate-800 dark:text-slate-100">
-                  默认以纯文本粘贴
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  双击或按 Enter 粘贴时自动去除富文本格式
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={draft.plainTextDefault}
-                onClick={() =>
-                  void persist({ ...draft, plainTextDefault: !draft.plainTextDefault })
-                }
-                className={[
-                  'relative h-6 w-11 shrink-0 rounded-full transition-colors',
-                  draft.plainTextDefault ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
-                ].join(' ')}
-              >
-                <span
-                  className={[
-                    'block h-5 w-5 rounded-full bg-white shadow transition-transform',
-                    draft.plainTextDefault ? 'translate-x-5.5' : 'translate-x-0.5',
-                  ].join(' ')}
-                />
-              </button>
-            </div>
-
-            {/* Optional Markdown WYSIWYG Preview & Editor */}
-            <div className="space-y-3 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <div className="font-semibold text-slate-800 dark:text-slate-100">
-                    {draft.language === 'en-US'
-                      ? 'Markdown WYSIWYG Preview & Editor'
-                      : '文本 Markdown 所见即所得预览与编辑'}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {draft.language === 'en-US'
-                      ? 'When enabled, previews and sticky cards render Markdown directly with inline WYSIWYG editing; turn off for pure plain text.'
-                      : '开启后，预览与桌面卡片直接按 Markdown 排版并支持所见即所得实时编辑；关闭后保持纯文本'}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={draft.markdownPreviewEnabled !== false}
-                  onClick={() =>
-                    void persist(
-                      {
-                        ...draft,
-                        markdownPreviewEnabled: !(draft.markdownPreviewEnabled !== false),
-                      },
-                      draft.markdownPreviewEnabled !== false
-                        ? draft.language === 'en-US'
-                          ? 'Markdown WYSIWYG disabled'
-                          : '已关闭 Markdown 所见即所得预览'
-                        : draft.language === 'en-US'
-                          ? 'Markdown WYSIWYG enabled'
-                          : '已开启 Markdown 所见即所得预览'
-                    )
-                  }
-                  className={[
-                    'relative h-6 w-11 shrink-0 rounded-full transition-colors',
-                    draft.markdownPreviewEnabled !== false
-                      ? 'bg-blue-500'
-                      : 'bg-slate-300 dark:bg-zinc-700',
-                  ].join(' ')}
-                >
-                  <span
-                    className={[
-                      'block h-5 w-5 rounded-full bg-white shadow transition-transform',
-                      draft.markdownPreviewEnabled !== false ? 'translate-x-5.5' : 'translate-x-0.5',
-                    ].join(' ')}
-                  />
-                </button>
-              </div>
-              {draft.markdownPreviewEnabled !== false && (
-                <div className="flex items-center justify-between gap-3 border-t border-slate-900/6 pt-2.5 dark:border-white/8">
-                  <div>
-                    <div className="text-[11.5px] font-medium text-slate-700 dark:text-slate-200">
-                      {draft.language === 'en-US' ? 'Card Content Display' : '卡片正文显示'}
+              <div className="overflow-hidden rounded-xl border border-slate-900/8 bg-white/70 dark:border-white/10 dark:bg-white/[0.03]">
+                <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
+                  <div className="min-w-0">
+                    <div className="text-[12.5px] font-medium text-slate-800 dark:text-slate-100">
+                      统一浮层窗口（低内存）
                     </div>
-                    <div className="text-[10.5px] text-slate-400">
-                      {draft.language === 'en-US'
-                        ? 'Choose whether list cards show rendered Markdown or raw source text'
-                        : '选择主列表卡片默认显示渲染后的 Markdown 还是原始纯文本源码'}
+                    <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                      将复制提示、图片浮窗、智能动作与托盘菜单合并到单一复用浮层，减少常驻进程（关闭可回退传统多窗）
                     </div>
                   </div>
-                  <div className="inline-flex shrink-0 items-center rounded-xl border border-slate-900/10 bg-white/80 p-0.5 text-[11px] dark:border-white/10 dark:bg-zinc-800/80">
-                    {(
-                      [
-                        {
-                          id: 'source',
-                          label: draft.language === 'en-US' ? 'Source' : '纯文本源码',
-                        },
-                        {
-                          id: 'markdown',
-                          label: draft.language === 'en-US' ? 'Markdown' : 'Markdown 渲染',
-                        },
-                      ] as const
-                    ).map((opt) => {
-                      const active = (draft.cardMarkdownMode ?? 'source') === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() =>
-                            void persist(
-                              { ...draft, cardMarkdownMode: opt.id },
-                              draft.language === 'en-US'
-                                ? `Card display: ${opt.label}`
-                                : `卡片正文已设为${opt.label}`
-                            )
-                          }
-                          className={[
-                            'rounded-lg px-2.5 py-1 font-medium transition-colors',
-                            active
-                              ? 'bg-blue-500 text-white shadow-xs'
-                              : 'text-slate-600 hover:bg-slate-900/5 dark:text-slate-300 dark:hover:bg-white/10',
-                          ].join(' ')}
-                        >
-                          {opt.label}
-                        </button>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={draft.unifiedOverlayEnabled !== false}
+                    onClick={() => {
+                      const next = !(draft.unifiedOverlayEnabled !== false);
+                      void persist(
+                        { ...draft, unifiedOverlayEnabled: next },
+                        next ? '已开启统一浮层窗口' : '已关闭统一浮层窗口'
                       );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-            {/* Optional Office / Rich Format Raw Binary Snapshot (v1.8.0) */}
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-violet-500/20 bg-violet-500/[0.04] p-3.5 dark:border-violet-400/20 dark:bg-violet-500/[0.06]">
-              <div>
-                <div className="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-100">
-                  <span>保留 Office / 富文本原始格式快照</span>
-                  <span className="rounded bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-violet-600 dark:text-violet-300">
-                    无损回放
-                  </span>
-                </div>
-                <div className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                  开启后在 Word / Excel / PowerPoint 中连续多次复制时，原样保存底层二进制格式（RTF / Biff12 / GVML / HTML），回放时完整保留公式、表格与排版；按 Shift+Enter 仍可纯文本粘贴。
+                    }}
+                    className={[
+                      'relative h-5 w-9 shrink-0 rounded-full transition-colors',
+                      draft.unifiedOverlayEnabled !== false ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+                    ].join(' ')}
+                  >
+                    <span
+                      className={[
+                        'block h-4 w-4 rounded-full bg-white shadow transition-transform',
+                        draft.unifiedOverlayEnabled !== false ? 'translate-x-4.5' : 'translate-x-0.5',
+                      ].join(' ')}
+                    />
+                  </button>
                 </div>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={draft.richSnapshotEnabled}
-                onClick={() =>
-                  void persist(
-                    { ...draft, richSnapshotEnabled: !draft.richSnapshotEnabled },
-                    !draft.richSnapshotEnabled
-                      ? '已开启 Office 原始格式无损快照'
-                      : '已关闭 Office 原始格式快照'
-                  )
-                }
-                className={[
-                  'relative h-6 w-11 shrink-0 rounded-full transition-colors',
-                  draft.richSnapshotEnabled ? 'bg-violet-500' : 'bg-slate-300 dark:bg-zinc-700',
-                ].join(' ')}
-              >
-                <span
-                  className={[
-                    'block h-5 w-5 rounded-full bg-white shadow transition-transform',
-                    draft.richSnapshotEnabled ? 'translate-x-5.5' : 'translate-x-0.5',
-                  ].join(' ')}
-                />
-              </button>
-            </div>
-                </div>
-              )}
             </div>
           </>
         )}
@@ -1967,7 +1934,42 @@ export const SettingsWindow: React.FC = () => {
               </div>
             </div>
 
-            <div className="space-y-3 rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+            <div className="overflow-hidden rounded-xl border border-slate-900/8 bg-white/70 dark:border-white/10 dark:bg-white/[0.03]">
+              <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
+                <div className="min-w-0">
+                  <div className="text-[12.5px] font-medium text-slate-800 dark:text-slate-100">
+                    常驻钉住主面板（Keep Open）
+                  </div>
+                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                    开启后点击外部软件时面板不自动收起，方便连续拖拽或参照粘贴
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draft.keepOpen}
+                  onClick={() =>
+                    void persist(
+                      { ...draft, keepOpen: !draft.keepOpen },
+                      !draft.keepOpen ? '已开启常驻钉住' : '已关闭常驻钉住'
+                    )
+                  }
+                  className={[
+                    'relative h-5 w-9 shrink-0 rounded-full transition-colors',
+                    draft.keepOpen ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+                  ].join(' ')}
+                >
+                  <span
+                    className={[
+                      'block h-4 w-4 rounded-full bg-white shadow transition-transform',
+                      draft.keepOpen ? 'translate-x-4.5' : 'translate-x-0.5',
+                    ].join(' ')}
+                  />
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-3 rounded-xl border border-slate-900/8 bg-white/70 p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
                 提示：也可以直接用鼠标**拖拽横向面板/侧边抽屉边缘**实时调整尺寸
               </div>
@@ -3219,6 +3221,14 @@ export const SettingsWindow: React.FC = () => {
             language={draft.language}
             settings={draft}
             noviceMode={draft.noviceMode !== false}
+            updateNotifyEnabled={draft.updateNotifyEnabled !== false}
+            onToggleUpdateNotify={() => {
+              const next = !(draft.updateNotifyEnabled !== false);
+              void persist(
+                { ...draft, updateNotifyEnabled: next },
+                next ? '已开启新版本更新提醒' : '已关闭新版本更新提醒'
+              );
+            }}
             onToggleNoviceMode={() =>
               void persist(
                 { ...draft, noviceMode: !(draft.noviceMode !== false) },
@@ -3238,40 +3248,6 @@ export const SettingsWindow: React.FC = () => {
           />
         )}
         </main>
-      </div>
-
-      {/* Footer */}
-      <footer className="flex h-13 shrink-0 items-center justify-between border-t border-slate-900/8 px-4 dark:border-white/10">
-        <div className="min-w-0 text-[11px]">
-          {statusMsg && (
-            <span
-              className={[
-                'flex items-center gap-1 font-medium',
-                statusMsg.type === 'ok' ? 'text-emerald-500' : 'text-red-500',
-              ].join(' ')}
-            >
-              {statusMsg.type === 'ok' && <Check className="h-3.5 w-3.5" />}
-              <span className="truncate">{statusMsg.text}</span>
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleCloseSettings}
-            className="rounded-xl px-3.5 py-1.5 text-xs text-slate-500 hover:bg-slate-900/6 dark:hover:bg-white/10"
-          >
-            {t('settings.close')}
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleSaveAll()}
-            className="rounded-xl bg-blue-500 px-4 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-600"
-          >
-            {t('settings.save')}
-          </button>
-        </div>
-      </footer>
       </div>
     </div>
   );

@@ -1562,9 +1562,14 @@ fn position_settings_window(win: &tauri::WebviewWindow) {
 }
 
 fn show_settings_window(app: &AppHandle) {
+    let surface_style = app
+        .try_state::<AppState>()
+        .map(|st| st.db.get_settings().card_surface_style)
+        .unwrap_or_else(|| "solid".to_string());
     match get_window_status("settings") {
         Some(WindowStatus::Ready) => {
             if let Some(win) = app.get_webview_window("settings") {
+                apply_quicklook_surface(&win, &surface_style);
                 position_settings_window(&win);
                 let _ = win.show();
                 position_settings_window(&win);
@@ -1590,6 +1595,7 @@ fn show_settings_window(app: &AppHandle) {
     }
     if mark_window_creating("settings") {
         let app_c = app.clone();
+        let style_c = surface_style;
         tauri::async_runtime::spawn(async move {
             let res = tauri::WebviewWindowBuilder::new(
                 &app_c,
@@ -1597,7 +1603,7 @@ fn show_settings_window(app: &AppHandle) {
                 tauri::WebviewUrl::App("index.html?view=settings".into()),
             )
             .title("LikePaste · 偏好设置")
-            .inner_size(720.0, 600.0)
+            .inner_size(SETTINGS_LOGICAL_WIDTH, SETTINGS_LOGICAL_HEIGHT)
             .resizable(true)
             .decorations(false)
             .transparent(true)
@@ -1608,10 +1614,7 @@ fn show_settings_window(app: &AppHandle) {
             .build();
             match res {
                 Ok(win) => {
-                    #[cfg(target_os = "windows")]
-                    if let Ok(hwnd) = win.hwnd() {
-                        platform::remove_window_border_artifacts(hwnd.0 as isize, false);
-                    }
+                    apply_quicklook_surface(&win, &style_c);
                     attach_flush_on_close(&app_c, &win, "settings", true);
                 }
                 Err(_) => clear_window_slot("settings"),
@@ -2427,6 +2430,9 @@ fn save_settings(
     if prev.card_surface_style != settings.card_surface_style {
         if let Some(ql) = app.get_webview_window("quicklook") {
             apply_quicklook_surface(&ql, &settings.card_surface_style);
+        }
+        if let Some(st_win) = app.get_webview_window("settings") {
+            apply_quicklook_surface(&st_win, &settings.card_surface_style);
         }
     }
     if prev.language != settings.language {
