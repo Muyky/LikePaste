@@ -1561,6 +1561,31 @@ fn position_settings_window(win: &tauri::WebviewWindow) {
     }
 }
 
+fn bring_normal_window_to_front(app: &AppHandle, win: &tauri::WebviewWindow) {
+    let keep_open = app
+        .try_state::<AppState>()
+        .map(|s| s.keep_open.load(Ordering::SeqCst))
+        .unwrap_or(false);
+    if !keep_open {
+        if let Some(main) = app.get_webview_window("main") {
+            if main.is_visible().unwrap_or(false) {
+                let _ = main.hide();
+            }
+        }
+    }
+    let _ = win.unminimize();
+    let _ = win.show();
+    #[cfg(target_os = "windows")]
+    {
+        let _ = win.set_always_on_top(true);
+        let _ = win.set_always_on_top(false);
+        if let Ok(hwnd) = win.hwnd() {
+            platform::force_foreground_window(hwnd.0 as isize);
+        }
+    }
+    let _ = win.set_focus();
+}
+
 fn show_settings_window(app: &AppHandle) {
     let surface_style = app
         .try_state::<AppState>()
@@ -1571,9 +1596,8 @@ fn show_settings_window(app: &AppHandle) {
             if let Some(win) = app.get_webview_window("settings") {
                 apply_quicklook_surface(&win, &surface_style);
                 position_settings_window(&win);
-                let _ = win.show();
+                bring_normal_window_to_front(app, &win);
                 position_settings_window(&win);
-                let _ = win.set_focus();
                 return;
             }
         }
@@ -2462,10 +2486,12 @@ async fn apply_layout_mode(
             apply_shelf_geometry(&app, &settings);
         }
     }
+    let settings_for_emit = settings.clone();
     let db = state.db.clone();
     tauri::async_runtime::spawn_blocking(move || db.save_settings(&settings))
         .await
         .map_err(|e| format!("保存布局设置失败: {e}"))??;
+    let _ = app.emit("settings-updated", settings_for_emit);
     Ok(())
 }
 
@@ -5833,9 +5859,8 @@ fn window_ready(app: AppHandle, label: String) {
     match label.as_str() {
         "settings" => {
             position_settings_window(&win);
-            let _ = win.show();
+            bring_normal_window_to_front(&app, &win);
             position_settings_window(&win);
-            let _ = win.set_focus();
         }
         "stack" => {
             position_stack_window(&win);
@@ -5851,8 +5876,7 @@ fn window_ready(app: AppHandle, label: String) {
         }
         "newcard" => {
             position_newcard_window(&win);
-            let _ = win.show();
-            let _ = win.set_focus();
+            bring_normal_window_to_front(&app, &win);
         }
         "quicklook" => {
             if let Some(state) = app.try_state::<AppState>() {

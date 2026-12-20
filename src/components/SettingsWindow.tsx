@@ -114,6 +114,7 @@ export const SettingsWindow: React.FC = () => {
   const [logFilePath, setLogFilePath] = useState<string>('');
   const [settingsSearch, setSettingsSearch] = useState('');
   const [advancedOverlaysOpen, setAdvancedOverlaysOpen] = useState(false);
+  const [extraSizesOpen, setExtraSizesOpen] = useState(false);
   const [backupImportMode, setBackupImportMode] = useState<'merge' | 'replace'>('merge');
   const [backupBusy, setBackupBusy] = useState(false);
   const [pendingReplaceBackup, setPendingReplaceBackup] = useState<{
@@ -220,12 +221,21 @@ export const SettingsWindow: React.FC = () => {
             draftRef.current = s;
             setDraft(s);
           } else {
-            // Preserve unsaved local edits; only sync external runtime flags
+            // Preserve unsaved local edits; sync external runtime/layout/size flags
             const merged: AppSettings = {
               ...draftRef.current,
               paused: s.paused,
               keepOpen: s.keepOpen,
               layoutMode: s.layoutMode,
+              shelfHeight: s.shelfHeight,
+              shelfWidthPercent: s.shelfWidthPercent,
+              sideDrawerWidth: s.sideDrawerWidth,
+              popoverWidth: s.popoverWidth,
+              popoverHeight: s.popoverHeight,
+              cardWidth: s.cardWidth,
+              drawerCardHeight: s.drawerCardHeight,
+              listRowHeight: s.listRowHeight,
+              cardWidthLocked: s.cardWidthLocked,
             };
             draftRef.current = merged;
             setDraft(merged);
@@ -255,12 +265,22 @@ export const SettingsWindow: React.FC = () => {
         flushBeforeClose(() => void closeSettings());
       }
     };
+    const onFocusSync = () => {
+      if (dirtyRef.current) return;
+      void getSettings().then((s) => {
+        if (cancelled || dirtyRef.current) return;
+        draftRef.current = s;
+        setDraft(s);
+      });
+    };
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('focus', onFocusSync);
     return () => {
       cancelled = true;
       unlisten?.();
       unFlush?.();
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('focus', onFocusSync);
     };
   }, []);
 
@@ -1970,181 +1990,265 @@ export const SettingsWindow: React.FC = () => {
             </div>
 
             <div className="space-y-3 rounded-xl border border-slate-900/8 bg-white/70 p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                提示：也可以直接用鼠标**拖拽横向面板/侧边抽屉边缘**实时调整尺寸
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
+                  当前布局尺寸
+                </span>
+                <span className="text-[10.5px] text-slate-400">
+                  也可直接拖拽面板边缘调整
+                </span>
               </div>
 
               {[
                 {
                   key: 'shelfHeight' as const,
-                  label: '横向面板高度（底部/顶部模式）',
+                  label: '横向面板高度',
                   min: 240,
                   max: 540,
                   step: 10,
                   unit: 'px',
+                  modes: ['bottom', 'top'],
                 },
                 {
                   key: 'shelfWidthPercent' as const,
-                  label: '横向面板宽度占比（宽屏推荐 75%~90%）',
+                  label: '横向面板宽度占比',
                   min: 55,
                   max: 100,
                   step: 5,
                   unit: '%',
-                },
-                {
-                  key: 'sideDrawerWidth' as const,
-                  label: '侧边抽屉宽度（左/右侧边模式）',
-                  min: 320,
-                  max: 520,
-                  step: 8,
-                  unit: 'px',
-                },
-                {
-                  key: 'popoverWidth' as const,
-                  label: '鼠标就近窗口宽度（支持右下角直接拖拽）',
-                  min: 280,
-                  max: 620,
-                  step: 10,
-                  unit: 'px',
-                },
-                {
-                  key: 'popoverHeight' as const,
-                  label: '鼠标就近窗口高度（支持右下角直接拖拽）',
-                  min: 300,
-                  max: 780,
-                  step: 10,
-                  unit: 'px',
+                  modes: ['bottom', 'top'],
                 },
                 {
                   key: 'cardWidth' as const,
-                  label: '横向单张卡片宽度（底部/顶部模式）',
+                  label: '横向单张卡片宽度',
                   min: 180,
                   max: 420,
                   step: 4,
                   unit: 'px',
+                  modes: ['bottom', 'top'],
+                },
+                {
+                  key: 'sideDrawerWidth' as const,
+                  label: '侧边抽屉宽度',
+                  min: 320,
+                  max: 520,
+                  step: 8,
+                  unit: 'px',
+                  modes: ['side-left', 'side-right'],
                 },
                 {
                   key: 'drawerCardHeight' as const,
-                  label: '侧边抽屉卡片高度（左/右侧边模式）',
+                  label: '侧边抽屉卡片高度',
                   min: 80,
                   max: 220,
                   step: 4,
                   unit: 'px',
+                  modes: ['side-left', 'side-right'],
+                },
+                {
+                  key: 'popoverWidth' as const,
+                  label: '鼠标就近窗口宽度',
+                  min: 280,
+                  max: 620,
+                  step: 10,
+                  unit: 'px',
+                  modes: ['cursor-popover'],
+                },
+                {
+                  key: 'popoverHeight' as const,
+                  label: '鼠标就近窗口高度',
+                  min: 300,
+                  max: 780,
+                  step: 10,
+                  unit: 'px',
+                  modes: ['cursor-popover'],
                 },
                 {
                   key: 'listRowHeight' as const,
-                  label: '紧凑列表卡片高度（聚焦/就近模式）',
+                  label: '紧凑列表卡片高度',
                   min: 44,
                   max: 84,
                   step: 2,
                   unit: 'px',
+                  modes: ['cursor-popover', 'center-spotlight'],
                 },
-                {
-                  key: 'quickLookWidth' as const,
-                  label: '独立预览窗口宽度',
-                  min: 480,
-                  max: 1280,
-                  step: 20,
-                  unit: 'px',
-                },
-                {
-                  key: 'quickLookHeight' as const,
-                  label: '独立预览窗口高度',
-                  min: 340,
-                  max: 880,
-                  step: 20,
-                  unit: 'px',
-                },
-                {
-                  key: 'capsuleDefaultWidth' as const,
-                  label: '桌面胶囊默认横向宽度',
-                  min: 152,
-                  max: 380,
-                  step: 8,
-                  unit: 'px',
-                },
-              ].map((s) => {
-                const isWidthLockable =
-                  s.key === 'cardWidth' ||
-                  s.key === 'drawerCardHeight' ||
-                  s.key === 'listRowHeight';
-                const locked = isWidthLockable && Boolean(draft.cardWidthLocked);
-                const curVal = Number(draft[s.key] ?? s.min);
-                return (
-                  <div key={s.key} className="space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-slate-700 dark:text-slate-200">
-                        {s.label}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        {isWidthLockable && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void persist(
-                                { ...draft, cardWidthLocked: !draft.cardWidthLocked },
-                                !draft.cardWidthLocked ? '已锁定卡片尺寸' : '已解锁卡片尺寸'
-                              )
-                            }
-                            title={locked ? '点击解锁卡片尺寸' : '点击锁定当前卡片尺寸'}
-                            className={[
-                              'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium transition-colors',
-                              locked
-                                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                                : 'bg-slate-900/5 text-slate-500 hover:bg-slate-900/10 dark:bg-white/8 dark:text-slate-400',
-                            ].join(' ')}
-                          >
-                            <Lock className="h-2.5 w-2.5" />
-                            {locked ? '已锁定' : '锁定'}
-                          </button>
-                        )}
-                        <div className="flex items-center gap-1 rounded-md bg-slate-900/6 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-blue-600 dark:bg-white/10 dark:text-blue-400">
-                          <input
-                            type="number"
-                            min={s.min}
-                            max={s.max}
-                            step={s.step}
-                            disabled={locked}
-                            value={curVal}
-                            onChange={(e) => {
-                              const raw = Number(e.target.value);
-                              if (!Number.isFinite(raw)) return;
-                              updateDraft((prev) => ({ ...prev, [s.key]: raw }));
-                            }}
-                            onBlur={(e) => {
-                              const raw = Number(e.target.value);
-                              const clamped = Number.isFinite(raw)
-                                ? Math.max(s.min, Math.min(s.max, Math.round(raw)))
-                                : s.min;
-                              const next = { ...draftRef.current, [s.key]: clamped };
-                              updateDraft(() => next);
-                              void persist(next, '窗口尺寸已实时更新');
-                            }}
-                            className="w-11 bg-transparent text-right outline-none disabled:cursor-not-allowed disabled:opacity-45"
-                          />
-                          <span>{s.unit}</span>
+              ]
+                .filter((s) => s.modes.includes(draft.layoutMode))
+                .map((s) => {
+                  const isWidthLockable =
+                    s.key === 'cardWidth' ||
+                    s.key === 'drawerCardHeight' ||
+                    s.key === 'listRowHeight';
+                  const locked = isWidthLockable && Boolean(draft.cardWidthLocked);
+                  const curVal = Number(draft[s.key] ?? s.min);
+                  return (
+                    <div key={s.key} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-slate-700 dark:text-slate-200">
+                          {s.label}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {isWidthLockable && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void persist(
+                                  { ...draft, cardWidthLocked: !draft.cardWidthLocked },
+                                  !draft.cardWidthLocked ? '已锁定卡片尺寸' : '已解锁卡片尺寸'
+                                )
+                              }
+                              title={locked ? '点击解锁卡片尺寸' : '点击锁定当前卡片尺寸'}
+                              className={[
+                                'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium transition-colors',
+                                locked
+                                  ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                  : 'bg-slate-900/5 text-slate-500 hover:bg-slate-900/10 dark:bg-white/8 dark:text-slate-400',
+                              ].join(' ')}
+                            >
+                              <Lock className="h-2.5 w-2.5" />
+                              {locked ? '已锁定' : '锁定'}
+                            </button>
+                          )}
+                          <div className="flex items-center gap-1 rounded-md bg-slate-900/6 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-blue-600 dark:bg-white/10 dark:text-blue-400">
+                            <input
+                              type="number"
+                              min={s.min}
+                              max={s.max}
+                              step={s.step}
+                              disabled={locked}
+                              value={curVal}
+                              onChange={(e) => {
+                                const raw = Number(e.target.value);
+                                if (!Number.isFinite(raw)) return;
+                                updateDraft((prev) => ({ ...prev, [s.key]: raw }));
+                              }}
+                              onBlur={(e) => {
+                                const raw = Number(e.target.value);
+                                const clamped = Number.isFinite(raw)
+                                  ? Math.max(s.min, Math.min(s.max, Math.round(raw)))
+                                  : s.min;
+                                const next = { ...draftRef.current, [s.key]: clamped };
+                                updateDraft(() => next);
+                                void persist(next, '窗口尺寸已实时更新');
+                              }}
+                              className="w-11 bg-transparent text-right outline-none disabled:cursor-not-allowed disabled:opacity-45"
+                            />
+                            <span>{s.unit}</span>
+                          </div>
                         </div>
                       </div>
+                      <input
+                        type="range"
+                        min={s.min}
+                        max={s.max}
+                        step={s.step}
+                        disabled={locked}
+                        value={Math.max(s.min, Math.min(s.max, curVal))}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          updateDraft((prev) => ({ ...prev, [s.key]: val }));
+                        }}
+                        onMouseUp={() => void persist(draftRef.current, '窗口尺寸已实时更新')}
+                        onTouchEnd={() => void persist(draftRef.current, '窗口尺寸已实时更新')}
+                        onKeyUp={() => void persist(draftRef.current, '窗口尺寸已实时更新')}
+                        className="h-1.5 w-full cursor-pointer accent-blue-500 disabled:cursor-not-allowed disabled:opacity-45"
+                      />
                     </div>
-                    <input
-                      type="range"
-                      min={s.min}
-                      max={s.max}
-                      step={s.step}
-                      disabled={locked}
-                      value={Math.max(s.min, Math.min(s.max, curVal))}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        updateDraft((prev) => ({ ...prev, [s.key]: val }));
-                      }}
-                      onMouseUp={() => void persist(draftRef.current, '窗口尺寸已实时更新')}
-                      onTouchEnd={() => void persist(draftRef.current, '窗口尺寸已实时更新')}
-                      onKeyUp={() => void persist(draftRef.current, '窗口尺寸已实时更新')}
-                      className="h-1.5 w-full cursor-pointer accent-blue-500 disabled:cursor-not-allowed disabled:opacity-45"
-                    />
-                  </div>
-                );
-              })}
+                  );
+                })}
+            </div>
+
+            {/* Collapsible Auxiliary Window Sizes */}
+            <div className="overflow-hidden rounded-xl border border-slate-900/8 bg-white/70 dark:border-white/10 dark:bg-white/[0.03]">
+              <button
+                type="button"
+                onClick={() => setExtraSizesOpen((v) => !v)}
+                className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-[11.5px] font-medium text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+              >
+                <span>预览窗与桌面胶囊尺寸</span>
+                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${extraSizesOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {extraSizesOpen && (
+                <div className="space-y-3 border-t border-slate-900/6 p-3.5 dark:border-white/8">
+                  {[
+                    {
+                      key: 'quickLookWidth' as const,
+                      label: '独立预览窗口宽度',
+                      min: 480,
+                      max: 1280,
+                      step: 20,
+                      unit: 'px',
+                    },
+                    {
+                      key: 'quickLookHeight' as const,
+                      label: '独立预览窗口高度',
+                      min: 340,
+                      max: 880,
+                      step: 20,
+                      unit: 'px',
+                    },
+                    {
+                      key: 'capsuleDefaultWidth' as const,
+                      label: '桌面胶囊默认横向宽度',
+                      min: 152,
+                      max: 380,
+                      step: 8,
+                      unit: 'px',
+                    },
+                  ].map((s) => {
+                    const curVal = Number(draft[s.key] ?? s.min);
+                    return (
+                      <div key={s.key} className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-slate-700 dark:text-slate-200">
+                            {s.label}
+                          </span>
+                          <div className="flex items-center gap-1 rounded-md bg-slate-900/6 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-blue-600 dark:bg-white/10 dark:text-blue-400">
+                            <input
+                              type="number"
+                              min={s.min}
+                              max={s.max}
+                              step={s.step}
+                              value={curVal}
+                              onChange={(e) => {
+                                const raw = Number(e.target.value);
+                                if (!Number.isFinite(raw)) return;
+                                updateDraft((prev) => ({ ...prev, [s.key]: raw }));
+                              }}
+                              onBlur={(e) => {
+                                const raw = Number(e.target.value);
+                                const clamped = Number.isFinite(raw)
+                                  ? Math.max(s.min, Math.min(s.max, Math.round(raw)))
+                                  : s.min;
+                                const next = { ...draftRef.current, [s.key]: clamped };
+                                updateDraft(() => next);
+                                void persist(next, '窗口尺寸已实时更新');
+                              }}
+                              className="w-11 bg-transparent text-right outline-none"
+                            />
+                            <span>{s.unit}</span>
+                          </div>
+                        </div>
+                        <input
+                          type="range"
+                          min={s.min}
+                          max={s.max}
+                          step={s.step}
+                          value={Math.max(s.min, Math.min(s.max, curVal))}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            updateDraft((prev) => ({ ...prev, [s.key]: val }));
+                          }}
+                          onMouseUp={() => void persist(draftRef.current, '窗口尺寸已实时更新')}
+                          onTouchEnd={() => void persist(draftRef.current, '窗口尺寸已实时更新')}
+                          onKeyUp={() => void persist(draftRef.current, '窗口尺寸已实时更新')}
+                          className="h-1.5 w-full cursor-pointer accent-blue-500"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}

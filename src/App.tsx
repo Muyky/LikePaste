@@ -4104,6 +4104,12 @@ export function App() {
         open={onboardingOpen}
         settings={settings}
         onPreviewLayout={(mode) => void handleSelectLayoutMode(mode)}
+        onPreviewSurface={(style) => {
+          const next = { ...settingsRef.current, cardSurfaceStyle: style };
+          settingsRef.current = next;
+          setSettings(next);
+          void saveSettings(next);
+        }}
         onComplete={handleCompleteOnboarding}
       />
     </div>
