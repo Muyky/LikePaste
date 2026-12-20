@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import pkg from '../package.json';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
@@ -39,8 +40,11 @@ import {
   applyLayoutMode,
   assignItemToPinboard,
   assignItemsToPinboardBatch,
+  checkGitHubReleaseUpdate,
   clearUnpinned,
+  compareSemver,
   createPinboard,
+  type UpdateCheckResult,
   deleteItem,
   deleteItemsBatch,
   deletePinboard,
@@ -270,6 +274,7 @@ export function App() {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; item: ClipboardItem } | null>(null);
   const [panelContextMenu, setPanelContextMenu] = useState<{ x: number; y: number } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateCheckResult | null>(null);
   const [cardViewOverrides, setCardViewOverrides] = useState<Record<number, 'markdown' | 'source'>>({});
 
   // Horizontal & vertical virtualization viewport state
@@ -593,6 +598,72 @@ export function App() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!settingsLoaded) return;
+    if (settings.updateNotifyEnabled === false) {
+      setAvailableUpdate(null);
+      return;
+    }
+    const DAY_MS = 86_400_000;
+    let skippedVersion = '';
+    let lastCheckAt = 0;
+    let cachedRaw: string | null = null;
+    try {
+      skippedVersion = localStorage.getItem('likepaste.skippedUpdateVersion') || '';
+      lastCheckAt = Number(localStorage.getItem('likepaste.lastUpdateCheckAt') || '0') || 0;
+      cachedRaw = localStorage.getItem('likepaste.cachedUpdateInfo');
+    } catch {
+      return;
+    }
+
+    if (Date.now() - lastCheckAt < DAY_MS) {
+      if (cachedRaw) {
+        try {
+          const cached = JSON.parse(cachedRaw) as UpdateCheckResult;
+          if (
+            cached.status === 'update-available' &&
+            cached.latestVersion &&
+            cached.latestVersion !== skippedVersion &&
+            compareSemver(cached.latestVersion, pkg.version) > 0
+          ) {
+            setAvailableUpdate(cached);
+          }
+        } catch {
+          // ignore malformed cache
+        }
+      }
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void checkGitHubReleaseUpdate(pkg.version).then((res) => {
+        if (cancelled) return;
+        try {
+          localStorage.setItem('likepaste.lastUpdateCheckAt', String(Date.now()));
+          if (res.status === 'update-available' && res.latestVersion) {
+            localStorage.setItem('likepaste.cachedUpdateInfo', JSON.stringify(res));
+          } else {
+            localStorage.removeItem('likepaste.cachedUpdateInfo');
+          }
+        } catch {
+          // ignore storage errors
+        }
+        if (
+          res.status === 'update-available' &&
+          res.latestVersion &&
+          res.latestVersion !== skippedVersion
+        ) {
+          setAvailableUpdate(res);
+        }
+      });
+    }, 4500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [settingsLoaded, settings.updateNotifyEnabled]);
 
   useEffect(() => {
     void refreshData();
@@ -1073,14 +1144,20 @@ export function App() {
         playPasteSound();
       }
       await pasteItem(item, plainText || settings.plainTextDefault, autoPaste);
+      const isFiles = item.contentType === 'files';
+      const usePlain = plainText || settings.plainTextDefault;
       showToast(
         !autoPaste
-          ? '已复制到剪贴板'
+          ? isFiles && !usePlain
+            ? '已复制文件到剪贴板'
+            : '已复制到剪贴板'
           : item.contentType === 'image'
             ? '已粘贴图片到目标窗口'
-            : plainText
-              ? '已纯文本粘贴'
-              : '已粘贴到目标窗口'
+            : isFiles && !usePlain
+              ? '已粘贴文件到目标窗口'
+              : plainText
+                ? '已纯文本粘贴'
+                : '已粘贴到目标窗口'
       );
     },
     [settings.plainTextDefault, settings.soundEnabled, showToast]
@@ -2966,6 +3043,57 @@ export function App() {
           className="group/resize absolute inset-y-0 right-0 z-30 flex w-2 cursor-ew-resize items-center justify-center"
         >
           <span className="h-10 w-1 rounded-full bg-slate-400/0 transition-colors group-hover/resize:bg-blue-500/70" />
+        </div>
+      )}
+
+      {/* Restrained update notification banner across all 6 layouts */}
+      {availableUpdate?.status === 'update-available' && availableUpdate.latestVersion && (
+        <div className="mx-3 mt-2 mb-0.5 flex shrink-0 items-center justify-between gap-2 rounded-xl border border-sky-500/25 bg-sky-500/10 px-3 py-1.5 text-[11.5px] text-sky-800 backdrop-blur-xl dark:border-sky-400/25 dark:bg-sky-500/15 dark:text-sky-100">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-sky-500 dark:text-sky-300" />
+            <span className="truncate font-medium">
+              {settings.language === 'en-US'
+                ? `New version v${availableUpdate.latestVersion} available`
+                : `发现新版本 v${availableUpdate.latestVersion}`}
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                const url = availableUpdate.releaseUrl || 'https://github.com/Muyky/LikePaste/releases';
+                void openExternalUrl(url).catch(() => {
+                  window.open(url, '_blank', 'noopener,noreferrer');
+                });
+              }}
+              className="rounded-lg bg-sky-500/90 px-2 py-0.5 text-[11px] font-medium text-white transition-colors hover:bg-sky-500"
+            >
+              查看更新
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  localStorage.setItem('likepaste.skippedUpdateVersion', availableUpdate.latestVersion || '');
+                  localStorage.removeItem('likepaste.cachedUpdateInfo');
+                } catch {
+                  // ignore storage errors
+                }
+                setAvailableUpdate(null);
+              }}
+              className="rounded-lg border border-sky-500/25 bg-white/50 px-2 py-0.5 text-[11px] font-medium text-sky-700 transition-colors hover:bg-white/80 dark:border-white/15 dark:bg-white/10 dark:text-sky-100 dark:hover:bg-white/20"
+            >
+              跳过此版本
+            </button>
+            <button
+              type="button"
+              title="关闭"
+              onClick={() => setAvailableUpdate(null)}
+              className="rounded-md p-0.5 text-sky-600/80 transition-colors hover:bg-sky-500/15 hover:text-sky-800 dark:text-sky-200/80 dark:hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       )}
 

@@ -11,10 +11,17 @@ import {
   Folder,
   FolderOpen,
   Globe,
+  GripVertical,
   QrCode,
   Sparkles,
 } from 'lucide-react';
-import { copyTextOnly, inspectFilePaths, openExternalUrl, revealInExplorer } from '../lib/api';
+import {
+  copyTextOnly,
+  inspectFilePaths,
+  openExternalUrl,
+  revealInExplorer,
+  startNativeFilesDrag,
+} from '../lib/api';
 import type { FileEntryInfo } from '../types';
 
 const LANG_SUBSET = [
@@ -629,10 +636,20 @@ export const FilesPreviewCard: React.FC<{
     [entries]
   );
 
+  const existingPaths = useMemo(
+    () => (entries ? entries.filter((e) => e.exists).map((e) => e.path) : paths),
+    [entries, paths]
+  );
+
+  const missingCount = useMemo(
+    () => (entries ? entries.filter((e) => !e.exists).length : 0),
+    [entries]
+  );
+
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.025] px-4 py-2.5 dark:border-white/10 dark:bg-white/[0.03]">
-        <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-900/8 bg-slate-900/[0.025] px-4 py-2.5 dark:border-white/10 dark:bg-white/[0.03]">
+        <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
           <FolderOpen className="h-4 w-4 text-amber-500" />
           <span>{`共 ${paths.length} 个文件 / 文件夹`}</span>
           {totalSize > 0 && (
@@ -640,18 +657,58 @@ export const FilesPreviewCard: React.FC<{
               {formatBytes(totalSize)}
             </span>
           )}
+          {missingCount > 0 && (
+            <span className="rounded-md bg-red-500/12 px-1.5 py-0.5 text-[10.5px] font-medium text-red-500">
+              {`${missingCount} 项缺失`}
+            </span>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={async () => {
-            await copyTextOnly(paths.join('\n'));
-            onCopied?.(`已复制 ${paths.length} 条路径`);
-          }}
-          className="inline-flex items-center gap-1 rounded-lg bg-slate-900/6 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-900/12 dark:bg-white/10 dark:text-slate-200"
-        >
-          <Copy className="h-3 w-3" />
-          复制全部路径
-        </button>
+        <div className="flex items-center gap-1.5">
+          {existingPaths.length > 0 && (
+            <div
+              role="button"
+              tabIndex={-1}
+              title="按住拖出直接粘贴到外部软件"
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                e.stopPropagation();
+                const start = { x: e.clientX, y: e.clientY };
+                let started = false;
+                const onMove = (ev: PointerEvent) => {
+                  if (started) return;
+                  if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 5) {
+                    started = true;
+                    cleanup();
+                    void startNativeFilesDrag(existingPaths);
+                  }
+                };
+                const cleanup = () => {
+                  window.removeEventListener('pointermove', onMove);
+                  window.removeEventListener('pointerup', cleanup);
+                  window.removeEventListener('pointercancel', cleanup);
+                };
+                window.addEventListener('pointermove', onMove);
+                window.addEventListener('pointerup', cleanup);
+                window.addEventListener('pointercancel', cleanup);
+              }}
+              className="inline-flex cursor-grab items-center gap-1 rounded-lg border border-slate-900/10 bg-white/75 px-2.5 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:bg-white active:cursor-grabbing dark:border-white/15 dark:bg-white/10 dark:text-slate-100 dark:hover:bg-white/15"
+            >
+              <GripVertical className="h-3 w-3" />
+              拖出文件
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={async () => {
+              await copyTextOnly(paths.join('\n'));
+              onCopied?.(`已复制 ${paths.length} 条路径`);
+            }}
+            className="inline-flex items-center gap-1 rounded-lg bg-slate-900/6 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-900/12 dark:bg-white/10 dark:text-slate-200"
+          >
+            <Copy className="h-3 w-3" />
+            复制全部路径
+          </button>
+        </div>
       </div>
 
       <div className="space-y-2">

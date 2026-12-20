@@ -16,7 +16,7 @@ import {
   Tag,
   Trash2,
 } from 'lucide-react';
-import { resolveImageSrc, startNativeFileDrag } from '../lib/api';
+import { resolveImageSrc, startNativeFileDrag, startNativeFilesDrag } from '../lib/api';
 import {
   buildCardSummaryText,
   computeRemainSeconds,
@@ -280,11 +280,38 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
   const accentColor = colorMode === 'type' ? typeColor : item.sourceColor;
   const isColor = item.contentType === 'color';
   const isImage = item.contentType === 'image';
+  const isFiles = item.contentType === 'files';
+  const isNativeDraggable = isImage || isFiles;
   const showAppIcon = Boolean(item.sourceIcon && !iconError);
   const en = language ? language.toLowerCase().startsWith('en') : isEnglishLanguage();
   const title = getItemDisplayTitle(item, language);
   const summaryText = buildCardSummaryText(item, en);
   const remainSec = computeRemainSeconds(item.expiresAt);
+  const filesSizeLabel = (() => {
+    if (!isFiles || !item.metadataJson) return null;
+    try {
+      const meta = JSON.parse(item.metadataJson) as { totalBytes?: number };
+      const bytes = Number(meta.totalBytes || 0);
+      if (!Number.isFinite(bytes) || bytes <= 0) return null;
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+      return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    } catch {
+      return null;
+    }
+  })();
+
+  const triggerNativeDragOut = () => {
+    if (isImage) {
+      void startNativeFileDrag(item.textContent);
+    } else if (isFiles) {
+      const paths = parseFiles(item);
+      if (paths.length > 0) {
+        void startNativeFilesDrag(paths);
+      }
+    }
+  };
 
   const beginImageFileDrag = (e: React.PointerEvent) => {
     if (e.button !== 0 || e.ctrlKey) return;
@@ -313,7 +340,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
         imgDraggedRef.current = true;
         imgDragStartRef.current = null;
         draggingFromImageRef.current = false;
-        void startNativeFileDrag(item.textContent);
+        triggerNativeDragOut();
       }
     },
     onPointerUp: () => {
@@ -337,14 +364,14 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
         onCtrlPinDragStart(item);
         return;
       }
-      if (isImage && (draggingFromImageRef.current || imgDraggedRef.current)) {
+      if (isNativeDraggable && (draggingFromImageRef.current || imgDraggedRef.current)) {
         e.preventDefault();
         const shouldStart = !imgDraggedRef.current;
         draggingFromImageRef.current = false;
         imgDragStartRef.current = null;
         imgDraggedRef.current = true;
         if (shouldStart) {
-          void startNativeFileDrag(item.textContent);
+          triggerNativeDragOut();
         }
         return;
       }
@@ -375,11 +402,11 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
     return (
       <div
         {...rootDragAndClickProps}
-        {...(isImage ? nativeImgDragHandlers : {})}
+        {...(isNativeDraggable ? nativeImgDragHandlers : {})}
         style={{ height: `${rowH}px` }}
         className={[
           'group relative flex w-full select-none items-center gap-2.5 rounded-xl border px-2.5 transition-all duration-120',
-          isImage ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
+          isNativeDraggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
           isDragging ? 'scale-[0.98] opacity-45' : '',
           multiSelected
             ? 'border-blue-600 bg-blue-500/18 ring-1 ring-blue-500/50'
@@ -529,6 +556,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
     return (
       <div
         {...rootDragAndClickProps}
+        {...(isNativeDraggable ? nativeImgDragHandlers : {})}
         onMouseLeave={() => setPinMenuOpen(false)}
         style={{
           height: `${drawerH}px`,
@@ -648,11 +676,18 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
               </div>
             </div>
           ) : item.contentType === 'files' ? (
-            <div className="flex min-w-0 flex-1 items-center gap-2 text-[11.5px] text-slate-700 dark:text-slate-200">
-              <FolderOpen className="h-4 w-4 shrink-0 text-amber-500" />
-              <span data-user-content="1" style={clampStyle} className="break-all">
-                {summaryText}
-              </span>
+            <div className="flex min-w-0 flex-1 items-center justify-between gap-2 text-[11.5px] text-slate-700 dark:text-slate-200">
+              <div className="flex min-w-0 items-center gap-2">
+                <FolderOpen className="h-4 w-4 shrink-0 text-amber-500" />
+                <span data-user-content="1" style={clampStyle} className="break-all">
+                  {summaryText}
+                </span>
+              </div>
+              {filesSizeLabel && (
+                <span className="shrink-0 rounded bg-slate-900/6 px-1.5 py-0.5 font-mono text-[9.5px] text-slate-500 dark:bg-white/10 dark:text-slate-300">
+                  {filesSizeLabel}
+                </span>
+              )}
             </div>
           ) : item.contentType === 'link' ? (
             <div className="flex min-w-0 flex-1 items-start gap-2">
@@ -789,6 +824,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
   return (
     <div
       {...rootDragAndClickProps}
+      {...(isNativeDraggable ? nativeImgDragHandlers : {})}
       onMouseLeave={() => setPinMenuOpen(false)}
       style={{
         width: `${cardWidth}px`,
@@ -989,6 +1025,11 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
 
           {item.contentType === 'files' && (
             <div className="flex flex-1 flex-col gap-1.5 overflow-hidden">
+              {filesSizeLabel && (
+                <div className="flex items-center justify-between px-0.5 text-[10px] text-slate-400">
+                  <span className="font-mono">{filesSizeLabel}</span>
+                </div>
+              )}
               {parseFiles(item)
                 .slice(0, 4)
                 .map((filePath, idx) => {

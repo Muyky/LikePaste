@@ -474,7 +474,7 @@ export interface UpdateCheckResult {
   errorMessage?: string;
 }
 
-function compareSemver(a: string, b: string): number {
+export function compareSemver(a: string, b: string): number {
   const parse = (v: string) =>
     v
       .trim()
@@ -1157,6 +1157,12 @@ export async function resizeImageQuickAccessStack(
 export async function startNativeFileDrag(filePath: string): Promise<void> {
   if (isTauriRuntime()) {
     return invoke('start_native_file_drag', { filePath });
+  }
+}
+
+export async function startNativeFilesDrag(filePaths: string[]): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('start_native_files_drag', { filePaths });
   }
 }
 

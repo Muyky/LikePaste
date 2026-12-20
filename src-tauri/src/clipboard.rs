@@ -533,6 +533,29 @@ fn is_supported_image_file(path: &std::path::Path) -> bool {
         .unwrap_or(false)
 }
 
+pub fn build_files_metadata(files: &[String]) -> serde_json::Value {
+    let mut file_count = 0usize;
+    let mut dir_count = 0usize;
+    let mut total_bytes = 0u64;
+    for path in files {
+        if let Ok(meta) = std::fs::metadata(path) {
+            if meta.is_dir() {
+                dir_count += 1;
+            } else {
+                file_count += 1;
+                total_bytes = total_bytes.saturating_add(meta.len());
+            }
+        }
+    }
+    serde_json::json!({
+        "files": files,
+        "count": files.len(),
+        "fileCount": file_count,
+        "dirCount": dir_count,
+        "totalBytes": total_bytes,
+    })
+}
+
 fn cache_image_file(src_path: &std::path::Path, images_dir: &std::path::Path) -> Option<(String, String, Option<(u32, u32)>)> {
     let ext = src_path
         .extension()
@@ -934,7 +957,7 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                 });
             } else {
                 let joined = files.join("\n");
-                let meta = serde_json::json!({ "files": files, "count": 1 }).to_string();
+                let meta = build_files_metadata(&files).to_string();
                 payloads.push(NewClipboardPayload {
                     content_type: ContentType::Files,
                     text_content: joined,
@@ -990,7 +1013,7 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                 let count = files.len();
                 let joined = files.join("\n");
                 let title = format!("{} 个文件", count);
-                let meta = serde_json::json!({ "files": files, "count": count }).to_string();
+                let meta = build_files_metadata(&files).to_string();
                 payloads.push(NewClipboardPayload {
                     content_type: ContentType::Files,
                     text_content: joined,
@@ -1412,6 +1435,27 @@ mod tests {
 
         let sql_one = "SELECT id, name FROM users WHERE active = 1;";
         assert_eq!(classify_text(sql_one).0, ContentType::Code);
+    }
+
+    #[test]
+    fn build_files_metadata_counts_files_dirs_and_bytes() {
+        let dir = std::env::temp_dir().join(format!("likepaste-files-meta-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file_a = dir.join("sample.bin");
+        std::fs::write(&file_a, vec![1u8; 42]).unwrap();
+        let missing = dir.join("gone.txt");
+        let list = vec![
+            file_a.to_string_lossy().to_string(),
+            dir.to_string_lossy().to_string(),
+            missing.to_string_lossy().to_string(),
+        ];
+        let meta = super::build_files_metadata(&list);
+        assert_eq!(meta["count"], 3);
+        assert_eq!(meta["fileCount"], 1);
+        assert_eq!(meta["dirCount"], 1);
+        assert_eq!(meta["totalBytes"], 42);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

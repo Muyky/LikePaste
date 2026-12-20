@@ -2790,10 +2790,26 @@ fn paste_item(
     let mut mode = "plain";
     if !plain_text {
         if let Some(id) = item_id {
-            if let Ok(formats) = state.db.get_item_formats(id) {
-                if !formats.is_empty() {
-                    if platform::write_clipboard_raw_formats(&text, &formats).is_ok() {
-                        mode = "rich";
+            if let Ok(Some(item)) = state.db.get_item_by_id(id) {
+                if item.content_type == models::ContentType::Files {
+                    let paths: Vec<PathBuf> = text
+                        .lines()
+                        .map(|s| s.trim())
+                        .filter(|s| !s.is_empty())
+                        .map(PathBuf::from)
+                        .filter(|p| p.exists())
+                        .collect();
+                    if !paths.is_empty() && platform::write_clipboard_files(&paths).is_ok() {
+                        mode = "files";
+                    }
+                }
+            }
+            if mode == "plain" {
+                if let Ok(formats) = state.db.get_item_formats(id) {
+                    if !formats.is_empty() {
+                        if platform::write_clipboard_raw_formats(&text, &formats).is_ok() {
+                            mode = "rich";
+                        }
                     }
                 }
             }
@@ -3329,6 +3345,28 @@ async fn start_native_file_drag(app: AppHandle, file_path: String) -> Result<(),
     let _drag_guard = NativeFileDragGuard;
     app.run_on_main_thread(move || {
         let res = platform::start_native_file_drag(&path_buf);
+        let _ = tx.send(res);
+    })
+    .map_err(|e| format!("调度拖拽失败: {e}"))?;
+    rx.recv().map_err(|e| format!("拖拽中断: {e}"))?
+}
+
+#[tauri::command]
+async fn start_native_files_drag(app: AppHandle, file_paths: Vec<String>) -> Result<(), String> {
+    let safe_paths: Vec<PathBuf> = file_paths
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && is_safe_local_path(s))
+        .map(PathBuf::from)
+        .collect();
+    if safe_paths.is_empty() {
+        return Err("无效或不安全的本地文件路径".to_string());
+    }
+    let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
+    NATIVE_FILE_DRAG_ACTIVE.store(true, Ordering::SeqCst);
+    let _drag_guard = NativeFileDragGuard;
+    app.run_on_main_thread(move || {
+        let res = platform::start_native_files_drag(&safe_paths);
         let _ = tx.send(res);
     })
     .map_err(|e| format!("调度拖拽失败: {e}"))?;
@@ -6309,6 +6347,7 @@ pub fn run() {
             hide_image_quick_access,
             resize_image_quick_access_stack,
             start_native_file_drag,
+            start_native_files_drag,
             create_manual_item,
             open_new_card_window,
             open_pin_card,

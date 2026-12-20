@@ -255,6 +255,7 @@ export interface AppSettings {
   plainTextShortcut: string;
   quickLookShortcut: string;
   launchAtStartup: boolean;
+  updateNotifyEnabled?: boolean;
   shelfHeight: number;
   shelfWidthPercent: number;
   sideDrawerWidth: number;

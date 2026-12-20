@@ -23,6 +23,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   plainTextShortcut: 'Shift+Enter',
   quickLookShortcut: 'Space',
   launchAtStartup: false,
+  updateNotifyEnabled: true,
   shelfHeight: 340,
   shelfWidthPercent: 100,
   sideDrawerWidth: 396,

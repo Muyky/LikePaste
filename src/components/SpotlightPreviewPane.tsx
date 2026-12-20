@@ -25,11 +25,11 @@ import {
 import { openImageStudio, openPinImageWindow, resolveImageSrc, startNativeFileDrag } from '../lib/api';
 import { ImageStage } from './ImageStage';
 import { LazyMarkdownEditor } from './LazyMarkdownEditor';
+import { FilesPreviewCard } from './RichContentPreviews';
 import {
   formatRelativeTime,
   getContrastText,
   getItemDisplayTitle,
-  parseFiles,
   TYPE_META,
 } from '../lib/itemUtils';
 const LazyMarkdownView = React.lazy(() =>
@@ -582,11 +582,8 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
             />
           </div>
         ) : isFiles ? (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-medium text-slate-500">
-                共 {parseFiles(item).length} 个文件/文件夹
-              </span>
+          <div className="space-y-2.5">
+            <div className="flex justify-end">
               <button
                 type="button"
                 onClick={onRevealFile}
@@ -596,17 +593,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
                 在资源管理器中定位
               </button>
             </div>
-            <div className="space-y-1.5">
-              {parseFiles(item).map((fp, idx) => (
-                <div
-                  key={idx}
-                  className="flex items-center gap-2 rounded-lg bg-slate-900/[0.04] px-2.5 py-1.5 font-mono text-[11.5px] text-slate-700 select-text dark:bg-white/[0.06] dark:text-slate-200"
-                >
-                  <FolderOpen className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-                  <span className="break-all">{fp}</span>
-                </div>
-              ))}
-            </div>
+            <FilesPreviewCard rawText={item.textContent} />
           </div>
         ) : mdMode && markdownPreviewEnabled && wysiwygMarkdownEnabled ? (
           <div className="min-h-full rounded-xl bg-slate-900/[0.03] p-3 dark:bg-black/25">

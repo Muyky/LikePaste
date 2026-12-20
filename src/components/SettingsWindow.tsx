@@ -1567,6 +1567,46 @@ export const SettingsWindow: React.FC = () => {
               </button>
             </div>
 
+            {/* Update Notification */}
+            <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+              <div className="flex items-center gap-3">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-500/12 text-sky-500">
+                  <Bell className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="font-semibold text-slate-800 dark:text-slate-100">
+                    新版本更新提醒
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    每日最多静默检查一次 GitHub Releases，发现新版本时在主面板顶部轻提示（不自动下载）
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={draft.updateNotifyEnabled !== false}
+                onClick={() => {
+                  const next = !(draft.updateNotifyEnabled !== false);
+                  void persist(
+                    { ...draft, updateNotifyEnabled: next },
+                    next ? '已开启新版本更新提醒' : '已关闭新版本更新提醒'
+                  );
+                }}
+                className={[
+                  'relative h-6 w-11 shrink-0 rounded-full transition-colors',
+                  draft.updateNotifyEnabled !== false ? 'bg-blue-500' : 'bg-slate-300 dark:bg-zinc-700',
+                ].join(' ')}
+              >
+                <span
+                  className={[
+                    'block h-5 w-5 rounded-full bg-white shadow transition-transform',
+                    draft.updateNotifyEnabled !== false ? 'translate-x-5.5' : 'translate-x-0.5',
+                  ].join(' ')}
+                />
+              </button>
+            </div>
+
             {/* Keep Open (Pin Window) */}
             <div className="flex items-center justify-between rounded-2xl border border-slate-900/8 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
               <div className="flex items-center gap-3">

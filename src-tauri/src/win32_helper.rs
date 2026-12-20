@@ -52,6 +52,25 @@ pub fn app_accent_color(process_exe: &str) -> String {
     }
 }
 
+pub fn build_dropfiles_bytes(paths: &[String]) -> Vec<u8> {
+    // Win32 DROPFILES header: pFiles (u32=20), pt.x (i32=0), pt.y (i32=0), fNC (i32=0), fWide (i32=1)
+    let mut buf = Vec::with_capacity(20 + paths.iter().map(|p| p.len() * 2 + 2).sum::<usize>() + 2);
+    buf.extend_from_slice(&20u32.to_le_bytes());
+    buf.extend_from_slice(&0i32.to_le_bytes());
+    buf.extend_from_slice(&0i32.to_le_bytes());
+    buf.extend_from_slice(&0i32.to_le_bytes());
+    buf.extend_from_slice(&1i32.to_le_bytes());
+    for raw in paths {
+        let clean = raw.strip_prefix(r"\\?\").unwrap_or(raw);
+        for unit in clean.encode_utf16() {
+            buf.extend_from_slice(&unit.to_le_bytes());
+        }
+        buf.extend_from_slice(&0u16.to_le_bytes());
+    }
+    buf.extend_from_slice(&0u16.to_le_bytes());
+    buf
+}
+
 #[cfg(windows)]
 pub mod platform {
     use super::*;
@@ -875,6 +894,157 @@ pub mod platform {
             };
 
             ILFree(Some(pidl));
+            if ole_ok {
+                OleUninitialize();
+            }
+            drag_res
+        }
+    }
+
+    /// Writes one or more local file paths to the Windows clipboard as CF_HDROP
+    /// so Ctrl+V / paste inserts actual files into Explorer, WeChat, Word, etc.
+    pub fn write_clipboard_files(paths: &[std::path::PathBuf]) -> Result<(), String> {
+        let clean_paths: Vec<String> = paths
+            .iter()
+            .filter(|p| p.exists())
+            .map(|p| {
+                let abs = std::fs::canonicalize(p).unwrap_or_else(|_| p.clone());
+                let raw = abs.to_string_lossy();
+                raw.strip_prefix(r"\\?\").unwrap_or(&raw).to_string()
+            })
+            .collect();
+        if clean_paths.is_empty() {
+            return Err("没有可用的本地文件".to_string());
+        }
+        let drop_bytes = super::build_dropfiles_bytes(&clean_paths);
+        let effect_bytes = 1u32.to_le_bytes(); // DROPEFFECT_COPY
+
+        unsafe {
+            let hdrop_global = alloc_hglobal_bytes(&drop_bytes)?;
+            let effect_global = match alloc_hglobal_bytes(&effect_bytes) {
+                Ok(h) => h,
+                Err(e) => {
+                    let _ = GlobalFree(hdrop_global);
+                    return Err(e);
+                }
+            };
+            let _guard = match open_clipboard_guard() {
+                Ok(g) => g,
+                Err(e) => {
+                    let _ = GlobalFree(hdrop_global);
+                    let _ = GlobalFree(effect_global);
+                    return Err(e);
+                }
+            };
+            let _ = EmptyClipboard();
+            if SetClipboardData(CF_HDROP_ID, HANDLE(hdrop_global.0)).is_err() {
+                let _ = GlobalFree(hdrop_global);
+                let _ = GlobalFree(effect_global);
+                return Err("SetClipboardData(CF_HDROP) failed".to_string());
+            }
+            let fmt_name: Vec<u16> = "Preferred DropEffect\0".encode_utf16().collect();
+            let fmt_effect = RegisterClipboardFormatW(windows::core::PCWSTR(fmt_name.as_ptr()));
+            if fmt_effect != 0 {
+                if SetClipboardData(fmt_effect, HANDLE(effect_global.0)).is_err() {
+                    let _ = GlobalFree(effect_global);
+                }
+            } else {
+                let _ = GlobalFree(effect_global);
+            }
+            Ok(())
+        }
+    }
+
+    /// Starts a native Windows OLE/Shell multi-file drag-and-drop (CF_HDROP).
+    pub fn start_native_files_drag(file_paths: &[std::path::PathBuf]) -> Result<(), String> {
+        use windows::core::PCWSTR;
+        use windows::Win32::System::Com::IDataObject;
+        use windows::Win32::System::Ole::{OleInitialize, OleUninitialize, DROPEFFECT_COPY};
+        use windows::Win32::UI::Shell::Common::ITEMIDLIST;
+        use windows::Win32::UI::Shell::{
+            ILFindLastID, ILFree, IShellFolder, SHBindToParent, SHDoDragDrop, SHParseDisplayName,
+        };
+
+        let existing: Vec<std::path::PathBuf> = file_paths
+            .iter()
+            .filter(|p| p.exists())
+            .map(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()))
+            .collect();
+        if existing.is_empty() {
+            return Err("文件不存在".to_string());
+        }
+        if existing.len() == 1 {
+            return start_native_file_drag(&existing[0]);
+        }
+
+        let target_parent = existing[0].parent().map(|p| p.to_path_buf());
+        let same_dir: Vec<std::path::PathBuf> = existing
+            .iter()
+            .filter(|p| p.parent().map(|par| par.to_path_buf()) == target_parent)
+            .cloned()
+            .collect();
+        if same_dir.len() <= 1 {
+            return start_native_file_drag(&existing[0]);
+        }
+
+        unsafe {
+            let ole_ok = OleInitialize(None).is_ok();
+            let mut pidls: Vec<*mut ITEMIDLIST> = Vec::with_capacity(same_dir.len());
+            for path in &same_dir {
+                let raw = path.to_string_lossy();
+                let clean = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+                let wide: Vec<u16> = clean.encode_utf16().chain(std::iter::once(0)).collect();
+                let mut pidl = std::ptr::null_mut();
+                if SHParseDisplayName(PCWSTR(wide.as_ptr()), None, &mut pidl, 0, None).is_ok()
+                    && !pidl.is_null()
+                {
+                    pidls.push(pidl);
+                }
+            }
+
+            let drag_res = if pidls.is_empty() {
+                Err("无法解析文件路径".to_string())
+            } else {
+                let mut first_child: *mut ITEMIDLIST = std::ptr::null_mut();
+                let folder_res: Result<IShellFolder, _> =
+                    SHBindToParent(pidls[0], Some(&mut first_child));
+                match folder_res {
+                    Ok(folder) => {
+                        let children: Vec<*const ITEMIDLIST> = pidls
+                            .iter()
+                            .enumerate()
+                            .map(|(i, p)| {
+                                if i == 0 && !first_child.is_null() {
+                                    first_child as *const ITEMIDLIST
+                                } else {
+                                    ILFindLastID(*p) as *const ITEMIDLIST
+                                }
+                            })
+                            .collect();
+                        match folder.GetUIObjectOf::<_, IDataObject>(
+                            HWND::default(),
+                            &children,
+                            None,
+                        ) {
+                            Ok(data_obj) => {
+                                let _ = SHDoDragDrop(
+                                    HWND::default(),
+                                    &data_obj,
+                                    None,
+                                    DROPEFFECT_COPY,
+                                );
+                                Ok(())
+                            }
+                            Err(e) => Err(format!("创建多文件拖拽对象失败: {e}")),
+                        }
+                    }
+                    Err(e) => Err(format!("绑定父目录失败: {e}")),
+                }
+            };
+
+            for pidl in pidls {
+                ILFree(Some(pidl));
+            }
             if ole_ok {
                 OleUninitialize();
             }
@@ -1795,6 +1965,8 @@ pub mod platform {
     pub fn show_startup_error_box(_title: &str, _message: &str) {}
     pub fn ask_yes_no_box(_title: &str, _message: &str) -> bool { false }
     pub fn start_native_file_drag(_file_path: &Path) -> Result<(), String> { Ok(()) }
+    pub fn write_clipboard_files(_paths: &[std::path::PathBuf]) -> Result<(), String> { Ok(()) }
+    pub fn start_native_files_drag(_file_paths: &[std::path::PathBuf]) -> Result<(), String> { Ok(()) }
     pub fn get_monitor_work_area_at_point(_x: i32, _y: i32) -> Option<MonitorRect> { None }
     pub fn get_cursor_monitor_work_area() -> Option<MonitorRect> { None }
     pub fn is_clipboard_event_from_external_owner() -> bool { true }
@@ -1814,4 +1986,32 @@ pub mod platform {
     pub fn is_foreground_elevated_above_self() -> bool { false }
     pub fn restore_focus_only() {}
     pub fn restore_focus_and_paste() {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::build_dropfiles_bytes;
+
+    #[test]
+    fn dropfiles_bytes_has_valid_header_and_double_null_utf16() {
+        let paths = vec![
+            r"\\?\C:\Temp\alpha.txt".to_string(),
+            r"C:\Temp\中文.png".to_string(),
+        ];
+        let bytes = build_dropfiles_bytes(&paths);
+        assert!(bytes.len() >= 20 + 2);
+        let p_files = u32::from_le_bytes(bytes[0..4].try_into().unwrap());
+        let f_wide = u32::from_le_bytes(bytes[16..20].try_into().unwrap());
+        assert_eq!(p_files, 20);
+        assert_eq!(f_wide, 1);
+
+        let payload_u16: Vec<u16> = bytes[20..]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        let expected: Vec<u16> = "C:\\Temp\\alpha.txt\0C:\\Temp\\中文.png\0\0"
+            .encode_utf16()
+            .collect();
+        assert_eq!(payload_u16, expected);
+    }
 }
