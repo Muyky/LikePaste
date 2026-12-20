@@ -181,7 +181,7 @@ export const SmartActionWindow: React.FC<{ embedded?: boolean }> = ({ embedded =
   const safeIdx = Math.min(activeIndex, queue.length - 1);
 
   return (
-    <div className="flex h-screen w-screen items-center justify-center bg-transparent p-1">
+    <div className="flex h-screen w-screen items-center justify-center bg-transparent px-1.5 py-1">
       <div
         onMouseEnter={() => {
           setHovered(true);
@@ -203,128 +203,120 @@ export const SmartActionWindow: React.FC<{ embedded?: boolean }> = ({ embedded =
           );
         }}
         className={[
-          'relative flex h-full w-full flex-col justify-between overflow-hidden rounded-2xl border border-slate-900/12 bg-white/95 px-3 py-2 text-slate-800 shadow-2xl backdrop-blur-2xl transition-all duration-180 dark:border-white/14 dark:bg-zinc-900/95 dark:text-slate-100',
+          'relative flex h-[42px] max-w-full items-center gap-2 rounded-full border border-slate-900/10 bg-white/88 pl-2.5 pr-1.5 text-slate-800 shadow-xl backdrop-blur-2xl transition-all duration-180 dark:border-white/14 dark:bg-zinc-900/88 dark:text-slate-100',
           phase === 'out'
-            ? 'translate-y-1.5 scale-[0.97] opacity-0'
+            ? 'translate-y-1 scale-[0.97] opacity-0'
             : 'translate-y-0 scale-100 opacity-100',
         ].join(' ')}
       >
-        {/* Top Row: Badge + Title + Multi-Link Carousel Pager + Close */}
-        <div className="flex items-center justify-between gap-1.5">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <span
-              style={{ backgroundColor: payload.accent }}
-              className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-xs"
-            >
-              <Sparkles className="h-2.5 w-2.5" />
-              {payload.badge}
-            </span>
-            <span className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
-              {payload.title}
-            </span>
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {queue.length > 1 && (
-              <div className="flex items-center rounded-full bg-slate-900/6 px-1 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setActiveIndex((idx) => (idx - 1 + queue.length) % queue.length)
-                  }
-                  className="rounded-full p-0.5 hover:bg-slate-900/10 dark:hover:bg-white/15"
-                >
-                  <ChevronLeft className="h-3 w-3" />
-                </button>
-                <span className="px-1 tabular-nums">
-                  {safeIdx + 1}/{queue.length}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setActiveIndex((idx) => (idx + 1) % queue.length)}
-                  className="rounded-full p-0.5 hover:bg-slate-900/10 dark:hover:bg-white/15"
-                >
-                  <ChevronRight className="h-3 w-3" />
-                </button>
-              </div>
-            )}
+        {/* Left: Queue pager or soft category icon + truncated title */}
+        {queue.length > 1 ? (
+          <div className="flex h-6 shrink-0 items-center rounded-full bg-slate-900/6 px-1 text-[10px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300">
             <button
               type="button"
-              title="关闭"
-              onClick={() => removeActiveOrHide(payload.uid)}
-              className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-900/8 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+              onClick={() =>
+                setActiveIndex((idx) => (idx - 1 + queue.length) % queue.length)
+              }
+              className="rounded-full p-0.5 hover:bg-slate-900/10 dark:hover:bg-white/15"
             >
-              <svg className="pointer-events-none absolute inset-0 h-6 w-6 -rotate-90" viewBox="0 0 24 24">
-                <circle
-                  cx="12"
-                  cy="12"
-                  r="9"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeOpacity="0.16"
-                  strokeWidth="1.8"
-                />
-                <circle
-                  cx="12"
-                  cy="12"
-                  r="9"
-                  fill="none"
-                  stroke={payload.accent}
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeDasharray={56.55}
-                  strokeDashoffset={hovered || !barDraining ? 0 : 56.55}
-                  style={{
-                    transition:
-                      hovered || !barDraining
-                        ? 'none'
-                        : `stroke-dashoffset ${payload.durationMs || 4000}ms linear`,
-                  }}
-                />
-              </svg>
-              <X className="relative h-3 w-3" />
+              <ChevronLeft className="h-3 w-3" />
+            </button>
+            <span className="px-0.5 tabular-nums">
+              {safeIdx + 1}/{queue.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => setActiveIndex((idx) => (idx + 1) % queue.length)}
+              className="rounded-full p-0.5 hover:bg-slate-900/10 dark:hover:bg-white/15"
+            >
+              <ChevronRight className="h-3 w-3" />
             </button>
           </div>
-        </div>
-
-        {/* Bottom Row: Subtitle + Clickable Action Buttons */}
-        <div className="flex items-center justify-between gap-2">
-          <span className="min-w-0 flex-1 truncate text-[10.5px] text-slate-400 dark:text-slate-400">
-            {doneText ? (
-              <span className="inline-flex items-center gap-1 font-semibold text-emerald-500">
-                <Check className="h-3 w-3" />
-                {doneText}
-              </span>
-            ) : hovered ? (
-              '悬停已暂停关闭 · 点击执行'
-            ) : (
-              payload.subtitle
-            )}
+        ) : (
+          <span
+            style={{ backgroundColor: `${payload.accent}26`, color: payload.accent }}
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
+          >
+            <Sparkles className="h-3 w-3" />
           </span>
+        )}
 
-          {!doneText && (
-            <div className="flex shrink-0 items-center gap-1.5">
-              {payload.actions.map((btn) => {
-                const BtnIcon = getBtnIcon(btn.kind);
-                return (
-                  <button
-                    key={btn.id}
-                    type="button"
-                    onClick={() => void handleAction(btn)}
-                    className={[
-                      'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition-all',
-                      btn.primary
-                        ? 'bg-blue-500 text-white shadow-xs hover:bg-blue-600'
-                        : 'bg-slate-900/6 text-slate-700 hover:bg-slate-900/12 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/18',
-                    ].join(' ')}
-                  >
-                    <BtnIcon className="h-3 w-3" />
-                    {btn.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        <span
+          title={payload.subtitle}
+          className="max-w-[165px] min-w-0 truncate text-xs font-medium text-slate-800 dark:text-slate-100"
+        >
+          {payload.title}
+        </span>
+
+        <div className="h-4 w-px shrink-0 bg-slate-900/10 dark:bg-white/12" />
+
+        {/* Middle/Right: Done confirmation or compact pill action buttons */}
+        {doneText ? (
+          <span className="inline-flex shrink-0 items-center gap-1 px-1.5 text-[11.5px] font-semibold text-emerald-500">
+            <Check className="h-3 w-3" />
+            {doneText}
+          </span>
+        ) : (
+          <div className="flex shrink-0 items-center gap-1">
+            {payload.actions.map((btn) => {
+              const BtnIcon = getBtnIcon(btn.kind);
+              return (
+                <button
+                  key={btn.id}
+                  type="button"
+                  onClick={() => void handleAction(btn)}
+                  className={[
+                    'flex h-7 items-center gap-1 rounded-full px-2.5 text-[11.5px] font-medium transition-all',
+                    btn.primary
+                      ? 'bg-blue-500 text-white shadow-xs hover:bg-blue-600'
+                      : 'bg-slate-900/6 text-slate-700 hover:bg-slate-900/12 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/18',
+                  ].join(' ')}
+                >
+                  <BtnIcon className="h-3 w-3" />
+                  {btn.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Far Right: Countdown ring close button */}
+        <button
+          type="button"
+          title="关闭"
+          onClick={() => removeActiveOrHide(payload.uid)}
+          className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-900/8 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+        >
+          <svg className="pointer-events-none absolute inset-0 h-7 w-7 -rotate-90" viewBox="0 0 28 28">
+            <circle
+              cx="14"
+              cy="14"
+              r="11"
+              fill="none"
+              stroke="currentColor"
+              strokeOpacity="0.14"
+              strokeWidth="1.8"
+            />
+            <circle
+              cx="14"
+              cy="14"
+              r="11"
+              fill="none"
+              stroke={payload.accent}
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeDasharray={69.12}
+              strokeDashoffset={hovered || !barDraining ? 0 : 69.12}
+              style={{
+                transition:
+                  hovered || !barDraining
+                    ? 'none'
+                    : `stroke-dashoffset ${payload.durationMs || 4000}ms linear`,
+              }}
+            />
+          </svg>
+          <X className="relative h-3 w-3" />
+        </button>
       </div>
     </div>
   );

@@ -2238,7 +2238,7 @@ export function App() {
         }}
         placeholder={t('app.searchPlaceholder')}
         className={[
-          'h-8 rounded-xl border border-slate-900/8 bg-white/75 pr-7 pl-8 text-xs text-slate-800 placeholder-slate-400 transition-all outline-none focus:border-blue-500/60 focus:bg-white dark:border-white/10 dark:bg-white/[0.07] dark:text-slate-100 dark:placeholder-slate-500 dark:focus:bg-white/[0.12]',
+          'h-8 rounded-xl border border-slate-900/8 bg-white/75 pr-7 pl-8 text-xs text-slate-800 placeholder-slate-400 transition-all outline-none focus:border-blue-500/60 focus:bg-white focus:ring-2 focus:ring-blue-500/15 dark:border-white/10 dark:bg-white/[0.07] dark:text-slate-100 dark:placeholder-slate-500 dark:focus:bg-white/[0.12]',
           fullWidth ? 'w-full' : 'w-40 focus:w-52',
         ].join(' ')}
       />

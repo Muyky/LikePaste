@@ -501,9 +501,10 @@ pub fn detect_smart_action(text: &str, settings: &AppSettings) -> Option<SmartAc
         }
     }
 
-    // 2. Link (pure URL or URL embedded inside text)
+    // 2. Link (pure URL or short snippet containing a URL)
     if category_enabled(settings, "link") {
         if let Some(url) = extract_first_url(trimmed) {
+            if trimmed == url || (trimmed.len() <= 320 && trimmed.lines().count() <= 3) {
             let cleaned = strip_url_tracking_params(&url);
             let has_tracking = cleaned != url;
             let host = url
@@ -546,6 +547,7 @@ pub fn detect_smart_action(text: &str, settings: &AppSettings) -> Option<SmartAc
                 actions,
                 duration_ms,
             });
+            }
         }
         if let Some(email) = extract_email(trimmed) {
             return Some(SmartActionPayload {
@@ -779,6 +781,17 @@ mod tests {
         let url_res = detect_smart_action("https://example.com/docs", &settings);
         assert!(url_res.is_some());
         assert_eq!(url_res.unwrap().category, "url");
+    }
+
+    #[test]
+    fn does_not_trigger_url_action_for_long_multiline_block() {
+        let mut settings = AppSettings::default();
+        settings.smart_action_enabled = true;
+        let long_code = "fn main() {\n    let a = 1;\n    let b = 2;\n    // see https://example.com/docs\n    println!(\"{}\", a + b);\n}";
+        assert_ne!(
+            detect_smart_action(long_code, &settings).map(|p| p.category),
+            Some("url".to_string())
+        );
     }
 
     #[test]

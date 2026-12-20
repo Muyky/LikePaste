@@ -403,15 +403,22 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
       <div
         {...rootDragAndClickProps}
         {...(isNativeDraggable ? nativeImgDragHandlers : {})}
-        style={{ height: `${rowH}px` }}
+        style={{
+          height: `${rowH}px`,
+          boxShadow: multiSelected
+            ? 'var(--card-multi-shadow)'
+            : selected
+              ? 'var(--card-selected-shadow)'
+              : undefined,
+        }}
         className={[
-          'group relative flex w-full select-none items-center gap-2.5 rounded-xl border px-2.5 transition-all duration-120',
+          'group relative flex w-full select-none items-center gap-2.5 rounded-[11px] border px-2.5 transition-all duration-120',
           isNativeDraggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
           isDragging ? 'scale-[0.98] opacity-45' : '',
           multiSelected
-            ? 'border-blue-600 bg-blue-500/18 ring-1 ring-blue-500/50'
+            ? 'border-transparent bg-blue-500/16'
             : selected
-              ? 'border-blue-500/60 bg-blue-500/12 shadow-xs dark:bg-blue-500/16'
+              ? 'border-transparent bg-blue-500/12 dark:bg-blue-500/16'
               : 'border-transparent bg-white/55 hover:border-slate-900/10 hover:bg-white/85 dark:bg-white/[0.04] dark:hover:border-white/12 dark:hover:bg-white/[0.08]',
         ].join(' ')}
       >
@@ -561,15 +568,17 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
         style={{
           height: `${drawerH}px`,
           backgroundColor: 'var(--card-bg)',
-          boxShadow: selected
-            ? '0 0 0 2px #3B82F6, 0 8px 20px -6px rgba(59, 130, 246, 0.32)'
-            : 'var(--card-shadow)',
+          boxShadow: multiSelected
+            ? 'var(--card-multi-shadow)'
+            : selected
+              ? 'var(--card-selected-shadow)'
+              : 'var(--card-shadow)',
         }}
         className={[
-          'group relative flex w-full select-none cursor-grab active:cursor-grabbing flex-col overflow-hidden rounded-xl border transition-all duration-150',
+          'group relative flex w-full select-none cursor-grab active:cursor-grabbing flex-col overflow-hidden rounded-[11px] border transition-all duration-150',
           isDragging ? 'scale-[0.97] opacity-45 ring-2 ring-blue-400/60' : '',
-          selected
-            ? 'border-blue-500'
+          selected || multiSelected
+            ? 'border-transparent'
             : 'border-slate-900/8 hover:border-slate-900/18 dark:border-white/10 dark:hover:border-white/20',
         ].join(' ')}
       >
@@ -830,16 +839,16 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
         width: `${cardWidth}px`,
         backgroundColor: 'var(--card-bg)',
         boxShadow: multiSelected
-          ? '0 0 0 2px #2563EB, 0 12px 28px -6px rgba(37, 99, 235, 0.4)'
+          ? 'var(--card-multi-shadow)'
           : selected
-            ? '0 0 0 2px #3B82F6, 0 14px 32px -8px rgba(59, 130, 246, 0.35)'
+            ? 'var(--card-selected-shadow)'
             : 'var(--card-shadow)',
       }}
       className={[
-        'group relative flex h-full shrink-0 select-none cursor-grab active:cursor-grabbing flex-col overflow-hidden rounded-2xl border transition-all duration-150',
+        'group relative flex h-full shrink-0 select-none cursor-grab active:cursor-grabbing flex-col overflow-hidden rounded-[13px] border transition-all duration-150',
         isDragging ? 'scale-95 opacity-45 ring-2 ring-blue-400/60' : '',
-        selected
-          ? 'border-blue-500 -translate-y-0.5'
+        selected || multiSelected
+          ? 'border-transparent -translate-y-0.5'
           : 'border-slate-900/8 dark:border-white/10 hover:-translate-y-0.5 hover:border-slate-900/15 dark:hover:border-white/20',
       ].join(' ')}
     >

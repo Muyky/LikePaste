@@ -11,6 +11,7 @@ import {
   EyeOff,
   FileText,
   FolderOpen,
+  MoreHorizontal,
   Pencil,
   PictureInPicture2,
   QrCode,
@@ -166,6 +167,7 @@ export const QuickLookWindow: React.FC = () => {
   const [ocrEnabled, setOcrEnabled] = useState<boolean>(true);
   const [pinCardsEnabled, setPinCardsEnabled] = useState<boolean>(true);
   const [headerHovered, setHeaderHovered] = useState<boolean>(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState<boolean>(false);
   const [mdMode, setMdMode] = useState(false);
   const [mdSourceMode, setMdSourceMode] = useState(false);
   const [qlSourceView, setQlSourceView] = useState(false);
@@ -786,8 +788,11 @@ export const QuickLookWindow: React.FC = () => {
       <div
         data-tauri-drag-region
         onMouseEnter={() => setHeaderHovered(true)}
-        onMouseLeave={() => setHeaderHovered(false)}
-        className="flex h-11 shrink-0 cursor-move items-center justify-between gap-2 border-b border-slate-900/8 px-3 dark:border-white/10"
+        onMouseLeave={() => {
+          setHeaderHovered(false);
+          if (!moreMenuOpen) setMoreMenuOpen(false);
+        }}
+        className="relative z-20 flex h-11 shrink-0 cursor-move items-center justify-between gap-2 border-b border-slate-900/8 px-3 dark:border-white/10"
       >
         <div className="pointer-events-none flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
           {item.sourceIcon ? (
@@ -889,8 +894,8 @@ export const QuickLookWindow: React.FC = () => {
 
         <div
           className={[
-            'flex shrink-0 items-center gap-1 transition-opacity duration-150',
-            headerHovered || imageEditMode || findOpen || editingTitle
+            'relative flex shrink-0 items-center gap-1 transition-opacity duration-150',
+            headerHovered || imageEditMode || findOpen || editingTitle || moreMenuOpen
               ? 'pointer-events-auto opacity-100'
               : 'pointer-events-none opacity-0',
           ].join(' ')}
@@ -917,82 +922,52 @@ export const QuickLookWindow: React.FC = () => {
 
           <div className="mx-0.5 h-3.5 w-px bg-slate-900/10 dark:bg-white/12" />
 
-          {qrCodeEnabled && !isImage && item.contentType !== 'files' && (
+          {isEditableText && (
             <button
               type="button"
-              title="生成二维码"
-              onClick={() => setQrOpen(true)}
-              className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-900/6 hover:text-blue-500 dark:text-slate-400 dark:hover:bg-white/10"
-            >
-              <QrCode className="h-3.5 w-3.5" />
-            </button>
-          )}
-          {isEditableText && (
-            <>
-              <button
-                type="button"
-                title="页内查找 (Ctrl+F)"
-                onClick={() => {
-                  setMdMode(false);
-                  setTextEditMode(false);
-                  setFindOpen((v) => !v);
-                  window.setTimeout(() => findInputRef.current?.focus(), 20);
-                }}
-                className={[
-                  'rounded-lg p-1.5 transition-colors',
-                  findOpen
-                    ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
-                    : 'text-slate-500 hover:bg-slate-900/6 dark:text-slate-400 dark:hover:bg-white/10',
-                ].join(' ')}
-              >
-                <Search className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                title={
-                  language === 'en-US'
-                    ? isAnyEditing
-                      ? 'Done (Esc)'
-                      : 'Edit (or double-click text)'
-                    : isAnyEditing
-                      ? '完成编辑并保存 (Esc)'
-                      : '进入实时编辑模式（也可双击正文）'
-                }
-                onClick={() => {
-                  if (isAnyEditing) {
-                    if (isWysiwygEditing) {
-                      setMdMode(false);
-                      setMdSourceMode(false);
-                      if (item && draftText !== item.textContent) {
-                        void flushSave(item, draftText);
-                      }
-                    } else {
-                      exitTextEditMode();
-                    }
-                  } else if (
-                    item.contentType === 'text' &&
-                    markdownPreviewEnabled &&
-                    wysiwygMarkdownEnabled &&
-                    !qlSourceView
-                  ) {
-                    setTextEditMode(false);
-                    setMdMode(true);
+              title={
+                language === 'en-US'
+                  ? isAnyEditing
+                    ? 'Done (Esc)'
+                    : 'Edit (or double-click text)'
+                  : isAnyEditing
+                    ? '完成编辑并保存 (Esc)'
+                    : '进入实时编辑模式（也可双击正文）'
+              }
+              onClick={() => {
+                if (isAnyEditing) {
+                  if (isWysiwygEditing) {
+                    setMdMode(false);
                     setMdSourceMode(false);
+                    if (item && draftText !== item.textContent) {
+                      void flushSave(item, draftText);
+                    }
                   } else {
-                    enterTextEditMode();
+                    exitTextEditMode();
                   }
-                }}
-                className={[
-                  'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
-                  isAnyEditing
-                    ? 'bg-blue-500 text-white shadow-xs'
-                    : 'text-slate-500 hover:bg-slate-900/6 dark:text-slate-400 dark:hover:bg-white/10',
-                ].join(' ')}
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                {noviceMode && translate(language, isAnyEditing ? 'ql.done' : 'ql.edit')}
-              </button>
-            </>
+                } else if (
+                  item.contentType === 'text' &&
+                  markdownPreviewEnabled &&
+                  wysiwygMarkdownEnabled &&
+                  !qlSourceView
+                ) {
+                  setTextEditMode(false);
+                  setMdMode(true);
+                  setMdSourceMode(false);
+                } else {
+                  enterTextEditMode();
+                }
+              }}
+              className={[
+                'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
+                isAnyEditing
+                  ? 'bg-slate-900/10 text-slate-900 dark:bg-white/15 dark:text-white'
+                  : 'text-slate-600 hover:bg-slate-900/6 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white',
+              ].join(' ')}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              {noviceMode && translate(language, isAnyEditing ? 'ql.done' : 'ql.edit')}
+            </button>
           )}
           {markdownPreviewEnabled &&
             (item.contentType === 'text' || (item.contentType === 'code' && wysiwygMarkdownEnabled)) && (
@@ -1058,11 +1033,8 @@ export const QuickLookWindow: React.FC = () => {
                 'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
                 (item.contentType === 'text' && (qlSourceView || (isWysiwygEditing && mdSourceMode))) ||
                 (item.contentType === 'code' && mdMode && mdSourceMode)
-                  ? 'bg-blue-500 text-white shadow-xs'
-                  : (item.contentType === 'text' && isWysiwygEditing) ||
-                      (item.contentType === 'code' && mdMode)
-                    ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
-                    : 'text-slate-500 hover:bg-slate-900/6 dark:text-slate-400 dark:hover:bg-white/10',
+                  ? 'bg-slate-900/10 text-slate-900 dark:bg-white/15 dark:text-white'
+                  : 'text-slate-600 hover:bg-slate-900/6 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white',
               ].join(' ')}
             >
               <Code2 className="h-3.5 w-3.5" />
@@ -1094,6 +1066,64 @@ export const QuickLookWindow: React.FC = () => {
                     : 'MD')}
             </button>
           )}
+          {isImage && imageEditorEnabled && (
+            <button
+              type="button"
+              title={imageEditMode ? '返回图片预览' : '在预览窗内标注、打码或套壳编辑'}
+              onClick={() => {
+                setImageEditMode((v) => {
+                  const next = !v;
+                  if (next) setExtractOpen(false);
+                  void resizeQuickLookForMode(next ? 'edit' : 'preview');
+                  return next;
+                });
+              }}
+              className={[
+                'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
+                imageEditMode
+                  ? 'bg-slate-900/10 text-slate-900 dark:bg-white/15 dark:text-white'
+                  : 'text-slate-600 hover:bg-slate-900/6 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white',
+              ].join(' ')}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              {noviceMode &&
+                (language === 'en-US'
+                  ? imageEditMode
+                    ? 'Done'
+                    : 'Edit'
+                  : imageEditMode
+                    ? '完成'
+                    : '编辑')}
+            </button>
+          )}
+          {isImage && ocrEnabled && (
+            <button
+              type="button"
+              disabled={ocrLoading}
+              title={
+                language === 'en-US'
+                  ? 'Extract text on side panel'
+                  : '在右侧提取文字（还原图片排版 / 智能合并断行）'
+              }
+              onClick={() => void handleTriggerExtractText()}
+              className={[
+                'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50',
+                extractOpen
+                  ? 'bg-slate-900/10 text-slate-900 dark:bg-white/15 dark:text-white'
+                  : 'text-slate-600 hover:bg-slate-900/6 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white',
+              ].join(' ')}
+            >
+              <ScanText className="h-3.5 w-3.5" />
+              {noviceMode &&
+                (language === 'en-US'
+                  ? ocrLoading
+                    ? 'Extracting...'
+                    : 'Extract'
+                  : ocrLoading
+                    ? '提取中'
+                    : '提字')}
+            </button>
+          )}
           {pinCardsEnabled && (
             <button
               type="button"
@@ -1107,97 +1137,11 @@ export const QuickLookWindow: React.FC = () => {
                     : '钉到桌面为持久便签卡片'
               }
               onClick={() => void openPinImageWindow(item.id, false)}
-              className="flex items-center gap-1 rounded-lg bg-blue-500/10 px-2 py-1 text-[11px] font-medium text-blue-600 transition-colors hover:bg-blue-500/20 dark:text-blue-400"
+              className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-900/6 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
             >
               <PictureInPicture2 className="h-3.5 w-3.5" />
               {noviceMode && translate(language, isImage ? 'ql.pinImage' : 'ql.pin')}
             </button>
-          )}
-          {isImage && (
-            <>
-              <button
-                type="button"
-                title="复制图片 (Ctrl+C)"
-                onClick={() => void handleCopyImage()}
-                className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-900/6 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
-              >
-                <Copy className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                title="保存到桌面 (Ctrl+S)"
-                onClick={() => void handleSaveImage()}
-                className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-900/6 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
-              >
-                <Download className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                title="在资源管理器中显示原图"
-                onClick={() => void revealInExplorer(item.textContent)}
-                className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-900/6 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
-              >
-                <FolderOpen className="h-3.5 w-3.5" />
-              </button>
-              {imageEditorEnabled && (
-                <button
-                  type="button"
-                  title={imageEditMode ? '返回图片预览' : '在预览窗内标注、打码或套壳编辑'}
-                  onClick={() => {
-                    setImageEditMode((v) => {
-                      const next = !v;
-                      if (next) setExtractOpen(false);
-                      void resizeQuickLookForMode(next ? 'edit' : 'preview');
-                      return next;
-                    });
-                  }}
-                  className={[
-                    'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors',
-                    imageEditMode
-                      ? 'bg-fuchsia-500 text-white shadow-xs'
-                      : 'bg-fuchsia-500/10 text-fuchsia-600 hover:bg-fuchsia-500/20 dark:text-fuchsia-400',
-                  ].join(' ')}
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                  {noviceMode &&
-                    (language === 'en-US'
-                      ? imageEditMode
-                        ? 'Done'
-                        : 'Edit'
-                      : imageEditMode
-                        ? '完成'
-                        : '编辑')}
-                </button>
-              )}
-              {ocrEnabled && (
-                <button
-                  type="button"
-                  disabled={ocrLoading}
-                  title={
-                    language === 'en-US'
-                      ? 'Extract text on side panel'
-                      : '在右侧提取文字（还原图片排版 / 智能合并断行）'
-                  }
-                  onClick={() => void handleTriggerExtractText()}
-                  className={[
-                    'flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50',
-                    extractOpen
-                      ? 'bg-violet-500 text-white shadow-xs'
-                      : 'bg-violet-500/10 text-violet-600 hover:bg-violet-500/20 dark:text-violet-400',
-                  ].join(' ')}
-                >
-                  <ScanText className="h-3.5 w-3.5" />
-                  {noviceMode &&
-                    (language === 'en-US'
-                      ? ocrLoading
-                        ? 'Extracting...'
-                        : 'Extract'
-                      : ocrLoading
-                        ? '提取中'
-                        : '提字')}
-                </button>
-              )}
-            </>
           )}
           {item.isSensitive && (
             <button
@@ -1210,24 +1154,173 @@ export const QuickLookWindow: React.FC = () => {
             </button>
           )}
 
+          {/* Overflow Menu Trigger */}
+          <button
+            type="button"
+            title="更多操作"
+            onClick={(e) => {
+              e.stopPropagation();
+              setMoreMenuOpen((v) => !v);
+            }}
+            className={[
+              'rounded-lg p-1.5 transition-colors',
+              moreMenuOpen
+                ? 'bg-slate-900/10 text-slate-900 dark:bg-white/15 dark:text-white'
+                : 'text-slate-500 hover:bg-slate-900/6 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white',
+            ].join(' ')}
+          >
+            <MoreHorizontal className="h-3.5 w-3.5" />
+          </button>
+
+          {moreMenuOpen && (
+            <>
+              <div
+                className="fixed inset-0 z-30"
+                onClick={() => setMoreMenuOpen(false)}
+              />
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="absolute top-9 right-[86px] z-40 min-w-[204px] rounded-xl border border-slate-900/10 bg-white/95 p-1.5 shadow-2xl backdrop-blur-2xl dark:border-white/12 dark:bg-zinc-900/95"
+              >
+                {!isImage ? (
+                  <>
+                    {isEditableText && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          setMdMode(false);
+                          setTextEditMode(false);
+                          setFindOpen(true);
+                          window.setTimeout(() => findInputRef.current?.focus(), 20);
+                        }}
+                        className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-900/6 dark:text-slate-200 dark:hover:bg-white/10"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Search className="h-3.5 w-3.5 text-slate-400" />
+                          页内查找
+                        </span>
+                        <span className="font-mono text-[10px] text-slate-400">Ctrl+F</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        void (async () => {
+                          const latest = isEditableText ? await flushSave(item, draftTextRef.current) : item;
+                          await pasteItem(latest, true, true);
+                        })();
+                      }}
+                      className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-900/6 dark:text-slate-200 dark:hover:bg-white/10"
+                    >
+                      <span className="flex items-center gap-2">
+                        <FileText className="h-3.5 w-3.5 text-slate-400" />
+                        纯文本粘贴
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-400">Shift+Enter</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        const textToCopy = isEditableText ? draftText : item.textContent;
+                        void copyTextOnly(textToCopy).then(() => {
+                          flashQuickToast(language === 'en-US' ? 'Copied to clipboard' : '已复制到剪贴板');
+                        });
+                      }}
+                      className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-900/6 dark:text-slate-200 dark:hover:bg-white/10"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Copy className="h-3.5 w-3.5 text-slate-400" />
+                        仅复制纯文本
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-400">Ctrl+C</span>
+                    </button>
+                    {qrCodeEnabled && item.contentType !== 'files' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          setQrOpen(true);
+                        }}
+                        className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-900/6 dark:text-slate-200 dark:hover:bg-white/10"
+                      >
+                        <span className="flex items-center gap-2">
+                          <QrCode className="h-3.5 w-3.5 text-slate-400" />
+                          生成二维码
+                        </span>
+                      </button>
+                    )}
+                    {item.contentType === 'files' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          const firstPath =
+                            item.textContent.split(/\r?\n/).find((l) => l.trim())?.trim() || item.textContent;
+                          void revealInExplorer(firstPath);
+                        }}
+                        className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-900/6 dark:text-slate-200 dark:hover:bg-white/10"
+                      >
+                        <span className="flex items-center gap-2">
+                          <FolderOpen className="h-3.5 w-3.5 text-slate-400" />
+                          在资源管理器中显示
+                        </span>
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        void handleCopyImage();
+                      }}
+                      className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-900/6 dark:text-slate-200 dark:hover:bg-white/10"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Copy className="h-3.5 w-3.5 text-slate-400" />
+                        复制图片
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-400">Ctrl+C</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        void handleSaveImage();
+                      }}
+                      className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-900/6 dark:text-slate-200 dark:hover:bg-white/10"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Download className="h-3.5 w-3.5 text-slate-400" />
+                        保存到桌面
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-400">Ctrl+S</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        void revealInExplorer(item.textContent);
+                      }}
+                      className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-900/6 dark:text-slate-200 dark:hover:bg-white/10"
+                    >
+                      <span className="flex items-center gap-2">
+                        <FolderOpen className="h-3.5 w-3.5 text-slate-400" />
+                        在资源管理器中显示
+                      </span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+
           <div className="mx-0.5 h-3.5 w-px bg-slate-900/10 dark:bg-white/12" />
 
-          {!isImage && (
-            <button
-              type="button"
-              title="纯文本粘贴 (Shift+Enter)"
-              onClick={() =>
-                void (async () => {
-                  const latest = isEditableText ? await flushSave(item, draftTextRef.current) : item;
-                  await pasteItem(latest, true, true);
-                })()
-              }
-              className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-900/6 dark:text-slate-300 dark:hover:bg-white/10"
-            >
-              <FileText className="h-3.5 w-3.5" />
-              {noviceMode && (language === 'en-US' ? 'Plain' : '纯文本')}
-            </button>
-          )}
           <button
             type="button"
             title="立即粘贴 (Enter)"
@@ -1361,7 +1454,7 @@ export const QuickLookWindow: React.FC = () => {
           className={
             isImage
               ? 'flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4'
-              : 'flex-1 overflow-auto p-5'
+              : 'flex-1 overflow-auto px-6 py-5'
           }
         >
         {item.isSensitive && !revealSensitive ? (
