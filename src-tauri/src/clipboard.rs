@@ -74,11 +74,21 @@ fn now_millis() -> u64 {
         .unwrap_or(0)
 }
 
-fn is_recent_duplicate_sig(sig: &str) -> bool {
+fn check_last_payload_sig(sig: &str) -> (bool, bool) {
     if let Ok(last) = LAST_PAYLOAD_SIG.lock() {
-        return last.0 == sig && now_millis().saturating_sub(last.1) < PAYLOAD_DEDUP_WINDOW_MS;
+        let same = !last.0.is_empty() && last.0 == sig;
+        let within_window = same && now_millis().saturating_sub(last.1) < PAYLOAD_DEDUP_WINDOW_MS;
+        return (same, within_window);
     }
-    false
+    (false, false)
+}
+
+fn should_ignore_duplicate_payload(
+    is_same_as_last: bool,
+    within_burst_window: bool,
+    owner_matches_foreground: bool,
+) -> bool {
+    is_same_as_last && (within_burst_window || !owner_matches_foreground)
 }
 
 fn should_allow_recopy_overlay(is_new: bool, external_owner: bool) -> bool {
@@ -523,16 +533,6 @@ fn is_supported_image_ext(ext: &str) -> bool {
     )
 }
 
-fn is_supported_image_file(path: &std::path::Path) -> bool {
-    if !path.is_file() {
-        return false;
-    }
-    path.extension()
-        .and_then(|s| s.to_str())
-        .map(|s| is_supported_image_ext(&s.to_ascii_lowercase()))
-        .unwrap_or(false)
-}
-
 pub fn build_files_metadata(files: &[String]) -> serde_json::Value {
     let mut file_count = 0usize;
     let mut dir_count = 0usize;
@@ -906,6 +906,7 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
     }
 
     let external_owner = platform::is_clipboard_event_from_external_owner();
+    let owner_matches_foreground = platform::is_clipboard_owner_foreground();
 
     let app_info = platform::get_clipboard_source_app_info(db.images_dir());
     let exe_lower = app_info.process_exe.to_lowercase();
@@ -929,7 +930,6 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
     //    so Office copies with companion PNG/DIB previews are NEVER silently dropped or misclassified!
     // 3. Pure Image (PNG -> BMP fallback) when no text is present on the clipboard
     let mut payloads: Vec<NewClipboardPayload> = Vec::new();
-    let mut batch_sig: Option<String> = None;
 
     if let Some(files) = platform::read_clipboard_files() {
         // If user copied a single common image file in Explorer, render it as an Image card!
@@ -973,67 +973,11 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
                     rtf_content: None,
                 });
             }
-        } else if files.len() > 1
-            && files.len() <= 10
-            && files.iter().all(|f| is_supported_image_file(std::path::Path::new(f)))
-        {
-            let sig = format!("images-batch::{}", files.join("\n"));
-            if is_recent_duplicate_sig(&sig) {
-                return;
-            }
-            batch_sig = Some(sig);
-
-            for file in &files {
-                if let Some((cached_path, title, dims)) =
-                    cache_image_file(std::path::Path::new(file), db.images_dir())
-                {
-                    let meta = match dims {
-                        Some((w, h)) => serde_json::json!({ "width": w, "height": h, "originalPath": file }),
-                        None => serde_json::json!({ "originalPath": file }),
-                    };
-                    payloads.push(NewClipboardPayload {
-                        content_type: ContentType::Image,
-                        text_content: cached_path,
-                        preview_title: Some(title),
-                        metadata_json: Some(meta.to_string()),
-                        source_app: app_info.app_name.clone(),
-                        source_color: app_info.accent_color.clone(),
-                        source_icon: app_info.icon_path.clone(),
-                        is_favorite: false,
-                        is_sensitive: false,
-                        expires_at: None,
-                        html_content: None,
-                        rtf_content: None,
-                    });
-                }
-            }
-
-            if payloads.is_empty() {
-                batch_sig = None;
-                let count = files.len();
-                let joined = files.join("\n");
-                let title = format!("{} 个文件", count);
-                let meta = build_files_metadata(&files).to_string();
-                payloads.push(NewClipboardPayload {
-                    content_type: ContentType::Files,
-                    text_content: joined,
-                    preview_title: Some(title),
-                    metadata_json: Some(meta),
-                    source_app: app_info.app_name.clone(),
-                    source_color: app_info.accent_color.clone(),
-                    source_icon: app_info.icon_path.clone(),
-                    is_favorite: false,
-                    is_sensitive: false,
-                    expires_at: None,
-                    html_content: None,
-                    rtf_content: None,
-                });
-            }
         } else {
             let count = files.len();
             let joined = files.join("\n");
             let title = format!("{} 个文件", count);
-            let meta = serde_json::json!({ "files": files, "count": count }).to_string();
+            let meta = build_files_metadata(&files).to_string();
             payloads.push(NewClipboardPayload {
                 content_type: ContentType::Files,
                 text_content: joined,
@@ -1128,15 +1072,15 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
     let is_office_shape_copy =
         is_office_process(&app_info.process_exe) && platform::has_office_object_clipboard_format();
 
-    let mut stored_batch_sig = false;
     let mut qa_batch: Vec<crate::models::ImageQuickAccessPayload> = Vec::new();
     for (idx, mut p) in payloads.into_iter().enumerate() {
         // Ignore redundant delayed-rendering WM_CLIPBOARDUPDATE for identical content
-        // within the short dedup window so switching windows never overwrites source app,
-        // while intentional re-copy after the window refreshes & re-opens overlays.
+        // within the short dedup window OR when the clipboard owner is not the active
+        // foreground app (e.g. switching to desktop / opening another app).
         let sig = if total_payloads == 1 {
             let s = format!("{}::{}", p.content_type.as_str(), p.text_content);
-            if is_recent_duplicate_sig(&s) {
+            let (same_as_last, within_burst) = check_last_payload_sig(&s);
+            if should_ignore_duplicate_payload(same_as_last, within_burst, owner_matches_foreground) {
                 return;
             }
             Some(s)
@@ -1169,11 +1113,6 @@ pub fn handle_clipboard_change(app: &AppHandle, db: &Arc<Database>) {
         if let Ok((mut item, is_new)) = db.upsert_item_with_status(p, settings.max_history) {
             if let Some(s) = sig {
                 record_payload_sig(s);
-            } else if !stored_batch_sig {
-                if let Some(ref bs) = batch_sig {
-                    record_payload_sig(bs.clone());
-                }
-                stored_batch_sig = true;
             }
 
             if !raw_formats.is_empty() {
@@ -1500,5 +1439,25 @@ mod tests {
         assert!(!super::should_show_image_qa_item(false, false, false, 10_000));
         assert!(!super::should_show_image_qa_item(false, true, false, 1_500));
         assert!(super::should_show_image_qa_item(false, true, false, 6_000));
+    }
+
+    #[test]
+    fn phantom_replay_of_same_payload_from_background_or_desktop_is_ignored() {
+        // Identical payload within burst window is always ignored
+        assert!(super::should_ignore_duplicate_payload(true, true, true));
+        assert!(super::should_ignore_duplicate_payload(true, true, false));
+        // Identical payload after burst window when owner != foreground (desktop/other app) is ignored
+        assert!(super::should_ignore_duplicate_payload(true, false, false));
+    }
+
+    #[test]
+    fn intentional_recopy_in_owning_foreground_app_after_burst_is_allowed() {
+        assert!(!super::should_ignore_duplicate_payload(true, false, true));
+    }
+
+    #[test]
+    fn new_payload_from_non_matching_foreground_is_always_allowed() {
+        assert!(!super::should_ignore_duplicate_payload(false, false, false));
+        assert!(!super::should_ignore_duplicate_payload(false, true, false));
     }
 }

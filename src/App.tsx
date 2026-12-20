@@ -415,6 +415,10 @@ export function App() {
     return () => media.removeEventListener('change', onChange);
   }, [settings.theme]);
 
+  useEffect(() => {
+    document.documentElement.dataset.cardSurface = settings.cardSurfaceStyle || 'solid';
+  }, [settings.cardSurfaceStyle]);
+
   const refreshData = useCallback(async () => {
     const seq = ++refreshSeqRef.current;
     try {

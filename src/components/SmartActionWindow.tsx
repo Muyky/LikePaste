@@ -181,7 +181,7 @@ export const SmartActionWindow: React.FC<{ embedded?: boolean }> = ({ embedded =
   const safeIdx = Math.min(activeIndex, queue.length - 1);
 
   return (
-    <div className="flex h-screen w-screen items-center justify-center bg-transparent px-1.5 py-1">
+    <div className="flex h-screen w-screen items-center justify-center bg-transparent px-2 py-1.5">
       <div
         onMouseEnter={() => {
           setHovered(true);
@@ -203,7 +203,7 @@ export const SmartActionWindow: React.FC<{ embedded?: boolean }> = ({ embedded =
           );
         }}
         className={[
-          'relative flex h-[42px] max-w-full items-center gap-2 rounded-full border border-slate-900/10 bg-white/88 pl-2.5 pr-1.5 text-slate-800 shadow-xl backdrop-blur-2xl transition-all duration-180 dark:border-white/14 dark:bg-zinc-900/88 dark:text-slate-100',
+          'relative flex h-[42px] max-w-full items-center gap-2 rounded-full border border-slate-900/10 bg-white/88 pl-2.5 pr-1.5 text-slate-800 shadow-[0_4px_12px_rgba(15,23,42,0.16)] backdrop-blur-2xl transition-all duration-180 dark:border-white/14 dark:bg-zinc-900/88 dark:text-slate-100 dark:shadow-[0_4px_14px_rgba(0,0,0,0.42)]',
           phase === 'out'
             ? 'translate-y-1 scale-[0.97] opacity-0'
             : 'translate-y-0 scale-100 opacity-100',

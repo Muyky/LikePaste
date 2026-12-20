@@ -143,10 +143,16 @@ fn default_list_row_height() -> u32 {
     54
 }
 
+fn default_card_surface_style() -> String {
+    "solid".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
     pub theme: String,
+    #[serde(default = "default_card_surface_style")]
+    pub card_surface_style: String, // "solid" | "glass" | "frost"
     #[serde(default = "default_language")]
     pub language: String, // "system" | "dark" | "light"
     pub card_color_mode: String, // "app" | "type"
@@ -245,6 +251,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             theme: "system".to_string(),
+            card_surface_style: default_card_surface_style(),
             language: default_language(),
             card_color_mode: "app".to_string(),
             layout_mode: "bottom".to_string(),

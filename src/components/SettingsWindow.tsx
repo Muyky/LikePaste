@@ -382,7 +382,7 @@ export const SettingsWindow: React.FC = () => {
                 if (e.key === 'Enter' && settingsSearch.trim()) {
                   const q = settingsSearch.trim().toLowerCase();
                   const kwMap: Record<TabId, string> = {
-                    general: '常规 语言 主题 音效 钉住 纯文本 markdown 源码 富文本 office 快照 general language theme sound markdown rich snapshot',
+                    general: '常规 语言 主题 音效 钉住 纯文本 markdown 源码 富文本 office 快照 毛玻璃 磨砂 质感 general language theme sound markdown rich snapshot glass frost surface',
                     features: '功能 模块 轻量 精简 进阶 ocr 编辑 粘贴栈 草稿本 二维码 相似图 贴图 统计 规则 features modules minimal preset',
                     overlays: '浮窗 提示 智能动作 复制提示 图片 贴图 缩放 胶囊 保存 目录 overlay toast smart action image pin save',
                     layout: '布局 尺寸 底部 顶部 侧边 居中 鼠标 卡片 宽度 高度 锁定 胶囊 layout size shelf drawer popover card width height capsule',
@@ -414,7 +414,7 @@ export const SettingsWindow: React.FC = () => {
               {
                 group: t('settings.group.basic'),
                 items: [
-                  { id: 'general', label: t('settings.tab.general'), Icon: Sliders, kw: '常规 语言 主题 音效 钉住 纯文本 markdown 源码 富文本 office 快照 general language theme sound markdown rich snapshot' },
+                  { id: 'general', label: t('settings.tab.general'), Icon: Sliders, kw: '常规 语言 主题 音效 钉住 纯文本 markdown 源码 富文本 office 快照 毛玻璃 磨砂 质感 general language theme sound markdown rich snapshot glass frost surface' },
                   { id: 'features', label: t('settings.tab.features'), Icon: Blocks, kw: '功能 模块 轻量 精简 进阶 ocr 编辑 粘贴栈 草稿本 二维码 相似图 贴图 统计 规则 features modules minimal preset' },
                   { id: 'layout', label: t('settings.tab.layout'), Icon: Maximize2, kw: '布局 尺寸 底部 顶部 侧边 居中 鼠标 卡片 宽度 高度 锁定 胶囊 layout size shelf drawer popover card width height capsule' },
                   { id: 'overlays', label: t('settings.tab.overlays'), Icon: Bell, kw: '浮窗 提示 智能动作 复制提示 图片 贴图 缩放 胶囊 保存 目录 overlay toast smart action image pin save' },
@@ -549,6 +549,52 @@ export const SettingsWindow: React.FC = () => {
                   >
                     <Icon className="h-4 w-4" />
                     {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Card Surface Style */}
+            <div className="space-y-2">
+              <div className="font-semibold text-slate-600 dark:text-slate-300">卡片质感</div>
+              <div className="grid grid-cols-3 gap-2.5">
+                {(
+                  [
+                    {
+                      id: 'solid',
+                      label: '实色清晰',
+                      desc: '高对比度实色卡片，阅读最清晰',
+                    },
+                    {
+                      id: 'glass',
+                      label: '轻盈毛玻璃',
+                      desc: '柔和半透明与高光边框',
+                    },
+                    {
+                      id: 'frost',
+                      label: '深度磨砂',
+                      desc: '更强背景透视与磨砂层次',
+                    },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() =>
+                      void persist(
+                        { ...draft, cardSurfaceStyle: opt.id },
+                        `已切换为「${opt.label}」`
+                      )
+                    }
+                    className={[
+                      'flex flex-col items-start gap-0.5 rounded-xl border px-3 py-2.5 text-left transition-colors',
+                      (draft.cardSurfaceStyle || 'solid') === opt.id
+                        ? 'border-blue-500 bg-blue-500/10 text-blue-600 dark:text-blue-400'
+                        : 'border-slate-900/10 hover:bg-slate-900/5 dark:border-white/10 dark:hover:bg-white/6',
+                    ].join(' ')}
+                  >
+                    <span className="font-semibold">{opt.label}</span>
+                    <span className="text-[10.5px] opacity-70">{opt.desc}</span>
                   </button>
                 ))}
               </div>

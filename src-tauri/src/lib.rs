@@ -832,7 +832,7 @@ pub fn show_smart_action(app: &AppHandle, payload: SmartActionPayload, position:
             }
             #[cfg(target_os = "windows")]
             if let Ok(hwnd) = win.hwnd() {
-                platform::remove_window_border_artifacts(hwnd.0 as isize, true);
+                platform::remove_window_border_artifacts(hwnd.0 as isize, false);
                 platform::make_window_no_activate_clickable(hwnd.0 as isize);
                 platform::show_window_no_activate(hwnd.0 as isize);
             }
@@ -852,7 +852,7 @@ pub fn show_smart_action(app: &AppHandle, payload: SmartActionPayload, position:
             #[cfg(target_os = "windows")]
             {
                 if let Ok(hwnd) = win.hwnd() {
-                    platform::remove_window_border_artifacts(hwnd.0 as isize, true);
+                    platform::remove_window_border_artifacts(hwnd.0 as isize, false);
                     platform::make_window_no_activate_clickable(hwnd.0 as isize);
                     platform::show_window_no_activate(hwnd.0 as isize);
                 }
@@ -891,7 +891,7 @@ pub fn show_smart_action(app: &AppHandle, payload: SmartActionPayload, position:
                 Ok(win) => {
                     #[cfg(target_os = "windows")]
                     if let Ok(hwnd) = win.hwnd() {
-                        platform::remove_window_border_artifacts(hwnd.0 as isize, true);
+                        platform::remove_window_border_artifacts(hwnd.0 as isize, false);
                         platform::make_window_no_activate_clickable(hwnd.0 as isize);
                     }
                     attach_flush_on_close(&app_c, &win, "smart_action", false);
@@ -1158,6 +1158,38 @@ const SCRATCHPAD_LOGICAL_WIDTH: f64 = 440.0;
 const SCRATCHPAD_LOGICAL_HEIGHT: f64 = 540.0;
 const SPOTLIGHT_LOGICAL_WIDTH: f64 = 780.0;
 const SPOTLIGHT_LOGICAL_HEIGHT: f64 = 500.0;
+
+fn shelf_acrylic_alpha(style: &str) -> u8 {
+    match style {
+        "glass" => 145,
+        "frost" => 105,
+        _ => 185,
+    }
+}
+
+fn apply_quicklook_surface(window: &tauri::WebviewWindow, style: &str) {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(hwnd) = window.hwnd() {
+            platform::remove_window_border_artifacts(hwnd.0 as isize, true);
+        }
+        match style {
+            "glass" => {
+                let _ = window_vibrancy::apply_acrylic(window, Some((18, 20, 26, 165)));
+            }
+            "frost" => {
+                let _ = window_vibrancy::apply_acrylic(window, Some((18, 20, 26, 115)));
+            }
+            _ => {
+                let _ = window_vibrancy::clear_acrylic(window);
+            }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (window, style);
+    }
+}
 
 fn apply_frameless_polish(window: &tauri::WebviewWindow, round_corners: bool, alpha: u8) {
     #[cfg(target_os = "windows")]
@@ -2358,6 +2390,17 @@ fn save_settings(
         }
     }
     if let Some(main) = app.get_webview_window("main") {
+        if prev.card_surface_style != settings.card_surface_style {
+            let round_corners = matches!(
+                settings.layout_mode.as_str(),
+                "center-spotlight" | "cursor-popover"
+            );
+            apply_frameless_polish(
+                &main,
+                round_corners,
+                shelf_acrylic_alpha(&settings.card_surface_style),
+            );
+        }
         if main.is_visible().unwrap_or(false) {
             let layout_changed = prev.layout_mode != settings.layout_mode;
             let size_changed = prev.shelf_height != settings.shelf_height
@@ -2379,6 +2422,11 @@ fn save_settings(
             } else if popover_size_changed && settings.layout_mode == "cursor-popover" {
                 apply_popover_size_in_place(&app, settings.popover_width, settings.popover_height);
             }
+        }
+    }
+    if prev.card_surface_style != settings.card_surface_style {
+        if let Some(ql) = app.get_webview_window("quicklook") {
+            apply_quicklook_surface(&ql, &settings.card_surface_style);
         }
     }
     if prev.language != settings.language {
@@ -2686,7 +2734,7 @@ fn apply_quicklook_bounds(app: &AppHandle, state: &State<AppState>, item: &Clipb
         #[cfg(target_os = "windows")]
         if let Ok(hwnd) = ql.hwnd() {
             platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, w, h);
-            platform::remove_window_border_artifacts(hwnd.0 as isize, false);
+            platform::remove_window_border_artifacts(hwnd.0 as isize, true);
         }
         #[cfg(not(target_os = "windows"))]
         {
@@ -2709,10 +2757,12 @@ fn show_quicklook_for_item(
     if let Ok(mut mslot) = state.quicklook_mode.lock() {
         *mslot = mode_str.clone();
     }
+    let surface_style = state.db.get_settings().card_surface_style;
     if is_window_ready("quicklook") {
         if let Some(ql) = app.get_webview_window("quicklook") {
             bump_window_gen("quicklook");
             set_webview_low_memory(&ql, false);
+            apply_quicklook_surface(&ql, &surface_style);
             apply_quicklook_bounds(app, state, &item, &mode_str);
             let _ = ql.emit("quicklook-item", item.clone());
             let _ = ql.emit("quicklook-mode", mode_str.clone());
@@ -2725,6 +2775,7 @@ fn show_quicklook_for_item(
     }
     if mark_window_creating("quicklook") {
         let app_c = app.clone();
+        let style_c = surface_style.clone();
         tauri::async_runtime::spawn(async move {
             let res = tauri::WebviewWindowBuilder::new(
                 &app_c,
@@ -2744,10 +2795,7 @@ fn show_quicklook_for_item(
             .build();
             match res {
                 Ok(win) => {
-                    #[cfg(target_os = "windows")]
-                    if let Ok(hwnd) = win.hwnd() {
-                        platform::remove_window_border_artifacts(hwnd.0 as isize, false);
-                    }
+                    apply_quicklook_surface(&win, &style_c);
                     attach_flush_on_close(&app_c, &win, "quicklook", true);
                 }
                 Err(_) => clear_window_slot("quicklook"),
@@ -5815,7 +5863,7 @@ fn window_ready(app: AppHandle, label: String) {
             position_smart_action_window(&win, &pos);
             #[cfg(target_os = "windows")]
             if let Ok(hwnd) = win.hwnd() {
-                platform::remove_window_border_artifacts(hwnd.0 as isize, true);
+                platform::remove_window_border_artifacts(hwnd.0 as isize, false);
                 platform::make_window_no_activate_clickable(hwnd.0 as isize);
                 platform::show_window_no_activate(hwnd.0 as isize);
             }
@@ -6157,7 +6205,11 @@ pub fn run() {
                     initial_settings.layout_mode.as_str(),
                     "center-spotlight" | "cursor-popover"
                 );
-                apply_frameless_polish(&window, initial_round, 185);
+                apply_frameless_polish(
+                    &window,
+                    initial_round,
+                    shelf_acrylic_alpha(&initial_settings.card_surface_style),
+                );
 
                 let app_handle = app.handle().clone();
                 window.on_window_event(move |event| {

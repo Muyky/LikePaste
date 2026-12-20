@@ -184,6 +184,13 @@ const ZH_TO_EN_EXACT: Record<string, string> = {
   '跟随系统': 'System',
   '浅色模式': 'Light',
   '暗黑模式': 'Dark',
+  '卡片质感': 'Card Surface',
+  '实色清晰': 'Solid Clear',
+  '高对比度实色卡片，阅读最清晰': 'High-contrast solid cards for crisp reading',
+  '轻盈毛玻璃': 'Light Glass',
+  '柔和半透明与高光边框': 'Soft translucency with subtle edge highlights',
+  '深度磨砂': 'Deep Frost',
+  '更强背景透视与磨砂层次': 'Stronger backdrop blur and layered depth',
   '卡片顶部配色逻辑': 'Card Header Color Mode',
   '按来源应用主色（推荐）': 'By Source App Color (Recommended)',
   '自动提取软件真实图标主色，卡片视觉更具辨识度':

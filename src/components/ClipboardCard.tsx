@@ -412,7 +412,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
               : undefined,
         }}
         className={[
-          'group relative flex w-full select-none items-center gap-2.5 rounded-[11px] border px-2.5 transition-all duration-120',
+          'card-surface-glass group relative flex w-full select-none items-center gap-2.5 rounded-[11px] border px-2.5 transition-all duration-120',
           isNativeDraggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
           isDragging ? 'scale-[0.98] opacity-45' : '',
           multiSelected
@@ -575,7 +575,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
               : 'var(--card-shadow)',
         }}
         className={[
-          'group relative flex w-full select-none cursor-grab active:cursor-grabbing flex-col overflow-hidden rounded-[11px] border transition-all duration-150',
+          'card-surface-glass group relative flex w-full select-none cursor-grab active:cursor-grabbing flex-col overflow-hidden rounded-[11px] border transition-all duration-150',
           isDragging ? 'scale-[0.97] opacity-45 ring-2 ring-blue-400/60' : '',
           selected || multiSelected
             ? 'border-transparent'
@@ -845,7 +845,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
             : 'var(--card-shadow)',
       }}
       className={[
-        'group relative flex h-full shrink-0 select-none cursor-grab active:cursor-grabbing flex-col overflow-hidden rounded-[13px] border transition-all duration-150',
+        'card-surface-glass group relative flex h-full shrink-0 select-none cursor-grab active:cursor-grabbing flex-col overflow-hidden rounded-[13px] border transition-all duration-150',
         isDragging ? 'scale-95 opacity-45 ring-2 ring-blue-400/60' : '',
         selected || multiSelected
           ? 'border-transparent -translate-y-0.5'

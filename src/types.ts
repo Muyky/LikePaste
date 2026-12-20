@@ -1,6 +1,7 @@
 export type ContentType = 'text' | 'code' | 'link' | 'color' | 'image' | 'files';
 
 export type ThemeMode = 'system' | 'dark' | 'light';
+export type CardSurfaceStyle = 'solid' | 'glass' | 'frost';
 export type AppLanguage = 'zh-CN' | 'en-US';
 export type CardColorMode = 'app' | 'type';
 export type CopyToastPosition =
@@ -238,6 +239,7 @@ export interface SmartActionPayload {
 
 export interface AppSettings {
   theme: ThemeMode;
+  cardSurfaceStyle: CardSurfaceStyle;
   language: AppLanguage;
   cardColorMode: CardColorMode;
   layoutMode: LayoutMode;

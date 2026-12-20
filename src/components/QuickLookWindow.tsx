@@ -158,6 +158,7 @@ function formatOcrSmartMerged(layout: OcrLayout | null, fallback: string): strin
 export const QuickLookWindow: React.FC = () => {
   const [item, setItem] = useState<ClipboardItem | null>(null);
   const [theme, setTheme] = useState<ThemeMode>('dark');
+  const [cardSurfaceStyle, setCardSurfaceStyle] = useState<'solid' | 'glass' | 'frost'>('solid');
   const [language, setLanguage] = useState<'zh-CN' | 'en-US'>('zh-CN');
   const [noviceMode, setNoviceMode] = useState<boolean>(true);
   const [markdownPreviewEnabled, setMarkdownPreviewEnabled] = useState<boolean>(true);
@@ -506,8 +507,13 @@ export const QuickLookWindow: React.FC = () => {
   useTheme(theme);
 
   useEffect(() => {
+    document.documentElement.dataset.cardSurface = cardSurfaceStyle;
+  }, [cardSurfaceStyle]);
+
+  useEffect(() => {
     void getSettings().then((s) => {
       setTheme(s.theme);
+      setCardSurfaceStyle(s.cardSurfaceStyle ?? 'solid');
       setLanguage(s.language === 'en-US' ? 'en-US' : 'zh-CN');
       setNoviceMode(s.noviceMode !== false);
       setMarkdownPreviewEnabled(s.markdownPreviewEnabled !== false);
@@ -589,6 +595,7 @@ export const QuickLookWindow: React.FC = () => {
         }),
         listen<AppSettings>('settings-updated', (e) => {
           setTheme(e.payload.theme);
+          setCardSurfaceStyle(e.payload.cardSurfaceStyle ?? 'solid');
           setLanguage(e.payload.language === 'en-US' ? 'en-US' : 'zh-CN');
           setNoviceMode(e.payload.noviceMode !== false);
           setMarkdownPreviewEnabled(e.payload.markdownPreviewEnabled !== false);
@@ -751,27 +758,28 @@ export const QuickLookWindow: React.FC = () => {
 
   if (!item) {
     return (
-      <div className="h-screen w-screen bg-transparent p-2">
-        <div className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white shadow-[0_12px_30px_-8px_rgba(15,23,42,0.22),0_2px_8px_-2px_rgba(15,23,42,0.08)] dark:border-white/14 dark:bg-zinc-900 dark:shadow-[0_16px_36px_-8px_rgba(0,0,0,0.6)]">
-          <div
-            data-tauri-drag-region
-            className="flex h-11 shrink-0 cursor-move items-center justify-between border-b border-slate-900/8 px-4 dark:border-white/10"
+      <div
+        className="card-surface-glass flex h-screen w-screen flex-col overflow-hidden rounded-[8px] border"
+        style={{ backgroundColor: 'var(--ql-bg)', borderColor: 'var(--ql-border)' }}
+      >
+        <div
+          data-tauri-drag-region
+          className="flex h-11 shrink-0 cursor-move items-center justify-between border-b border-slate-900/8 px-4 dark:border-white/10"
+        >
+          <span className="pointer-events-none text-xs font-medium text-slate-500 dark:text-slate-400">
+            预览
+          </span>
+          <button
+            type="button"
+            title="关闭预览 (Esc)"
+            onClick={() => void closeQuickLook()}
+            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-900/6 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
           >
-            <span className="pointer-events-none text-xs font-medium text-slate-500 dark:text-slate-400">
-              预览
-            </span>
-            <button
-              type="button"
-              title="关闭预览 (Esc)"
-              onClick={() => void closeQuickLook()}
-              className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-900/6 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          <div className="flex flex-1 items-center justify-center text-xs text-slate-500 dark:text-slate-400">
-            正在加载预览...
-          </div>
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="flex flex-1 items-center justify-center text-xs text-slate-500 dark:text-slate-400">
+          正在加载预览...
         </div>
       </div>
     );
@@ -782,8 +790,10 @@ export const QuickLookWindow: React.FC = () => {
   const isAnyEditing = textEditMode || isWysiwygEditing;
 
   return (
-    <div className="h-screen w-screen bg-transparent p-2">
-      <div className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-900/12 bg-white shadow-[0_12px_30px_-8px_rgba(15,23,42,0.22),0_2px_8px_-2px_rgba(15,23,42,0.08)] dark:border-white/14 dark:bg-zinc-900 dark:shadow-[0_16px_36px_-8px_rgba(0,0,0,0.6)]">
+    <div
+      className="card-surface-glass flex h-screen w-screen flex-col overflow-hidden rounded-[8px] border"
+      style={{ backgroundColor: 'var(--ql-bg)', borderColor: 'var(--ql-border)' }}
+    >
       {/* Compact Unified Top Bar (actions hidden by default, revealed on header hover) */}
       <div
         data-tauri-drag-region
@@ -1733,7 +1743,6 @@ export const QuickLookWindow: React.FC = () => {
         )}
       </div>
       )}
-      </div>
 
       {qrOpen && (
         <React.Suspense fallback={null}>

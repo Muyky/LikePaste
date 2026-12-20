@@ -1187,6 +1187,42 @@ pub mod platform {
         }
     }
 
+    /// Returns true only when the current clipboard owner belongs to the active foreground
+    /// non-desktop process. Used to suppress delayed-rendering / app-switch phantom replays
+    /// of identical payloads after switching to the desktop or opening another application.
+    pub fn is_clipboard_owner_foreground() -> bool {
+        unsafe {
+            let owner = GetClipboardOwner().unwrap_or_default();
+            if owner.0.is_null() {
+                return false;
+            }
+            let mut owner_pid: u32 = 0;
+            GetWindowThreadProcessId(owner, Some(&mut owner_pid));
+            if owner_pid == 0 || owner_pid == std::process::id() {
+                return false;
+            }
+            let fg = GetForegroundWindow();
+            if fg.0.is_null() {
+                return false;
+            }
+            let mut cls_buf = [0u16; 64];
+            let len = GetClassNameW(fg, &mut cls_buf);
+            if len > 0 {
+                let cls = String::from_utf16_lossy(&cls_buf[..len as usize]);
+                if cls == "Progman"
+                    || cls == "WorkerW"
+                    || cls == "Shell_TrayWnd"
+                    || cls == "Shell_SecondaryTrayWnd"
+                {
+                    return false;
+                }
+            }
+            let mut fg_pid: u32 = 0;
+            GetWindowThreadProcessId(fg, Some(&mut fg_pid));
+            fg_pid != 0 && fg_pid == owner_pid
+        }
+    }
+
     pub fn is_clipboard_private() -> bool {
         unsafe {
             let exclude_name: Vec<u16> = "ExcludeClipboardContentFromMonitorProcessing\0"
@@ -2036,6 +2072,7 @@ pub mod platform {
     pub fn get_monitor_work_area_at_point(_x: i32, _y: i32) -> Option<MonitorRect> { None }
     pub fn get_cursor_monitor_work_area() -> Option<MonitorRect> { None }
     pub fn is_clipboard_event_from_external_owner() -> bool { true }
+    pub fn is_clipboard_owner_foreground() -> bool { true }
     pub fn is_clipboard_private() -> bool { false }
     pub fn has_office_object_clipboard_format() -> bool { false }
     pub fn read_clipboard_files() -> Option<Vec<String>> { None }
