@@ -1485,3 +1485,12 @@ export async function executePopupMenuAction(
     return invoke('execute_popup_menu_action', { menuKind, targetId, action });
   }
 }
+
+export async function setWindowAlwaysOnTop(
+  label: 'stack' | 'scratchpad',
+  alwaysOnTop: boolean
+): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('set_window_always_on_top', { label, alwaysOnTop });
+  }
+}

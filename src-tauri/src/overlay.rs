@@ -9,6 +9,7 @@ pub enum OverlayMode {
 }
 
 impl OverlayMode {
+    #[allow(dead_code)]
     pub fn as_str(self) -> &'static str {
         match self {
             OverlayMode::Idle => "idle",

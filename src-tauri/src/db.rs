@@ -2410,6 +2410,7 @@ impl Database {
 
     // --- v1.8.0: Full Backup Export / Import ---
 
+    #[allow(dead_code)]
     pub fn export_backup_json(&self) -> Result<(String, usize, usize, usize), String> {
         #[derive(serde::Serialize)]
         #[serde(rename_all = "camelCase")]
@@ -3722,6 +3723,7 @@ impl Database {
     }
 }
 
+#[allow(dead_code)]
 fn b64_encode(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(((input.len() + 2) / 3) * 4);

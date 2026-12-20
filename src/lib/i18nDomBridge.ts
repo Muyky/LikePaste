@@ -184,6 +184,8 @@ const ZH_TO_EN_EXACT: Record<string, string> = {
   '跟随系统': 'System',
   '浅色模式': 'Light',
   '暗黑模式': 'Dark',
+  '窗口置顶': 'Pin Window on Top',
+  '取消窗口置顶': 'Unpin Window from Top',
   '卡片质感': 'Card Surface',
   '实色清晰': 'Solid Clear',
   '高对比度实色卡片，阅读最清晰': 'High-contrast solid cards for crisp reading',

@@ -5,6 +5,8 @@ import {
   GripVertical,
   Layers,
   ListChecks,
+  Pin,
+  PinOff,
   Radio,
   Trash2,
   X,
@@ -16,6 +18,7 @@ import {
   getStackState,
   notifyWindowReady,
   resolveImageSrc,
+  setWindowAlwaysOnTop,
   stackClear,
   stackPasteAt,
   stackPasteMerged,
@@ -40,6 +43,7 @@ export const PasteStackWindow: React.FC = () => {
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [overIdx, setOverIdx] = useState<number | null>(null);
   const [externalDragOver, setExternalDragOver] = useState(false);
+  const [alwaysOnTop, setAlwaysOnTop] = useState(true);
 
   useEffect(() => {
     const apply = (mode: ThemeMode) => {
@@ -191,6 +195,24 @@ export const PasteStackWindow: React.FC = () => {
           >
             <Radio className={`h-3.5 w-3.5 ${stack.autoCollect ? 'animate-pulse' : ''}`} />
             {stack.autoCollect ? '自动收集中' : '自动收集'}
+          </button>
+
+          <button
+            type="button"
+            title={alwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
+            onClick={() => {
+              const next = !alwaysOnTop;
+              setAlwaysOnTop(next);
+              void setWindowAlwaysOnTop('stack', next);
+            }}
+            className={[
+              'rounded-lg p-1.5 transition-colors',
+              alwaysOnTop
+                ? 'bg-blue-500/12 text-blue-600 hover:bg-blue-500/20 dark:text-blue-400'
+                : 'text-slate-400 hover:bg-slate-900/6 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white',
+            ].join(' ')}
+          >
+            {alwaysOnTop ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
           </button>
 
           <button

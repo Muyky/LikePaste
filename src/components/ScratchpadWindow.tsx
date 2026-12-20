@@ -6,6 +6,8 @@ import {
   Download,
   Eye,
   NotebookPen,
+  Pin,
+  PinOff,
   Radio,
   Trash2,
   X,
@@ -18,6 +20,7 @@ import {
   notifyWindowReady,
   saveScratchpadContent,
   setScratchpadAutoCollect,
+  setWindowAlwaysOnTop,
   subscribeScratchpadUpdated,
   subscribeSettingsUpdated,
 } from '../lib/api';
@@ -32,6 +35,7 @@ export const ScratchpadWindow: React.FC = () => {
   const [previewMode, setPreviewMode] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const [copiedMsg, setCopiedMsg] = useState(false);
+  const [alwaysOnTop, setAlwaysOnTop] = useState(true);
   const saveTimerRef = useRef<number | null>(null);
   const contentRef = useRef(content);
   contentRef.current = content;
@@ -183,6 +187,24 @@ export const ScratchpadWindow: React.FC = () => {
           >
             <Radio className={`h-3.5 w-3.5 ${autoCollect ? 'animate-pulse' : ''}`} />
             {autoCollect ? '自动摘录中' : '自动摘录'}
+          </button>
+
+          <button
+            type="button"
+            title={alwaysOnTop ? '取消窗口置顶' : '窗口置顶'}
+            onClick={() => {
+              const next = !alwaysOnTop;
+              setAlwaysOnTop(next);
+              void setWindowAlwaysOnTop('scratchpad', next);
+            }}
+            className={[
+              'rounded-lg p-1.5 transition-colors',
+              alwaysOnTop
+                ? 'bg-blue-500/12 text-blue-600 hover:bg-blue-500/20 dark:text-blue-400'
+                : 'text-slate-400 hover:bg-slate-900/6 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white',
+            ].join(' ')}
+          >
+            {alwaysOnTop ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
           </button>
 
           <button

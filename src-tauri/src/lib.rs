@@ -1601,7 +1601,7 @@ fn show_settings_window(app: &AppHandle) {
             .resizable(true)
             .decorations(false)
             .transparent(true)
-            .always_on_top(true)
+            .always_on_top(false)
             .skip_taskbar(false)
             .visible(false)
             .shadow(false)
@@ -3135,6 +3135,17 @@ fn paste_image_item(
                 platform::restore_focus_and_paste();
             });
         }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn set_window_always_on_top(app: AppHandle, label: String, always_on_top: bool) -> Result<(), String> {
+    if label != "stack" && label != "scratchpad" {
+        return Err("unsupported window label".to_string());
+    }
+    if let Some(win) = app.get_webview_window(&label) {
+        win.set_always_on_top(always_on_top).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -4837,7 +4848,7 @@ async fn open_new_card_window(
         .resizable(true)
         .decorations(false)
         .transparent(true)
-        .always_on_top(true)
+        .always_on_top(false)
         .skip_taskbar(false)
         .visible(false)
         .shadow(false)
@@ -6485,6 +6496,7 @@ pub fn run() {
             paste_mathml_for_word,
             paste_image_item,
             close_stack_window,
+            set_window_always_on_top,
             toggle_stack_window,
             get_stack_state,
             stack_toggle_item,
