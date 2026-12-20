@@ -906,7 +906,7 @@ fn position_smart_action_window(win: &tauri::WebviewWindow, position: &str) {
     if let Some(work) = platform::get_cursor_monitor_work_area() {
         let w = (SMART_ACTION_LOGICAL_WIDTH * work.scale_factor).round() as i32;
         let h = (SMART_ACTION_LOGICAL_HEIGHT * work.scale_factor).round() as i32;
-        let margin = (20.0 * work.scale_factor).round() as i32;
+        let margin = (10.0 * work.scale_factor).round() as i32;
 
         let (x, y) = match position {
             "top-left" => (work.x + margin, work.y + margin),
@@ -1152,6 +1152,8 @@ struct AppState {
 
 const SETTINGS_LOGICAL_WIDTH: f64 = 780.0;
 const SETTINGS_LOGICAL_HEIGHT: f64 = 600.0;
+const ONBOARDING_LOGICAL_WIDTH: f64 = 660.0;
+const ONBOARDING_LOGICAL_HEIGHT: f64 = 520.0;
 const STACK_LOGICAL_WIDTH: f64 = 380.0;
 const STACK_LOGICAL_HEIGHT: f64 = 520.0;
 const SCRATCHPAD_LOGICAL_WIDTH: f64 = 440.0;
@@ -1642,6 +1644,82 @@ fn show_settings_window(app: &AppHandle) {
                     attach_flush_on_close(&app_c, &win, "settings", true);
                 }
                 Err(_) => clear_window_slot("settings"),
+            }
+        });
+    }
+}
+
+fn position_onboarding_window(win: &tauri::WebviewWindow) {
+    if let Some(work) = platform::get_cursor_monitor_work_area() {
+        let w = ((ONBOARDING_LOGICAL_WIDTH * work.scale_factor).round() as i32)
+            .min(work.width - 32)
+            .max((520.0 * work.scale_factor) as i32);
+        let h = ((ONBOARDING_LOGICAL_HEIGHT * work.scale_factor).round() as i32)
+            .min(work.height - 48)
+            .max((420.0 * work.scale_factor) as i32);
+        let x = work.x + (work.width - w) / 2;
+        let y = work.y + (work.height - h) / 2;
+        let _ = win.set_position(PhysicalPosition::new(x, y));
+        let _ = win.set_size(PhysicalSize::new(w as u32, h as u32));
+    }
+}
+
+fn show_onboarding_window(app: &AppHandle) {
+    let surface_style = app
+        .try_state::<AppState>()
+        .map(|st| st.db.get_settings().card_surface_style)
+        .unwrap_or_else(|| "solid".to_string());
+    match get_window_status("onboarding") {
+        Some(WindowStatus::Ready) => {
+            if let Some(win) = app.get_webview_window("onboarding") {
+                apply_quicklook_surface(&win, &surface_style);
+                position_onboarding_window(&win);
+                bring_normal_window_to_front(app, &win);
+                position_onboarding_window(&win);
+                return;
+            }
+        }
+        Some(WindowStatus::Creating) => return,
+        Some(WindowStatus::Destroying) => {
+            let app_c = app.clone();
+            tauri::async_runtime::spawn(async move {
+                for _ in 0..20 {
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                    if get_window_status("onboarding").is_none() {
+                        show_onboarding_window(&app_c);
+                        return;
+                    }
+                }
+            });
+            return;
+        }
+        None => {}
+    }
+    if mark_window_creating("onboarding") {
+        let app_c = app.clone();
+        let style_c = surface_style;
+        tauri::async_runtime::spawn(async move {
+            let res = tauri::WebviewWindowBuilder::new(
+                &app_c,
+                "onboarding",
+                tauri::WebviewUrl::App("index.html?view=onboarding".into()),
+            )
+            .title("LikePaste · 欢迎引导")
+            .inner_size(ONBOARDING_LOGICAL_WIDTH, ONBOARDING_LOGICAL_HEIGHT)
+            .resizable(false)
+            .decorations(false)
+            .transparent(true)
+            .always_on_top(false)
+            .skip_taskbar(false)
+            .visible(false)
+            .shadow(false)
+            .build();
+            match res {
+                Ok(win) => {
+                    apply_quicklook_surface(&win, &style_c);
+                    attach_flush_on_close(&app_c, &win, "onboarding", false);
+                }
+                Err(_) => clear_window_slot("onboarding"),
             }
         });
     }
@@ -2458,6 +2536,9 @@ fn save_settings(
         if let Some(st_win) = app.get_webview_window("settings") {
             apply_quicklook_surface(&st_win, &settings.card_surface_style);
         }
+        if let Some(ob_win) = app.get_webview_window("onboarding") {
+            apply_quicklook_surface(&ob_win, &settings.card_surface_style);
+        }
     }
     if prev.language != settings.language {
         apply_language_to_native_ui(&app, &settings.language);
@@ -2637,6 +2718,16 @@ fn open_settings(app: AppHandle) {
 #[tauri::command]
 fn close_settings(app: AppHandle) {
     destroy_window_now(&app, "settings");
+}
+
+#[tauri::command]
+fn open_onboarding_window(app: AppHandle) {
+    show_onboarding_window(&app);
+}
+
+#[tauri::command]
+fn close_onboarding_window(app: AppHandle) {
+    destroy_window_now(&app, "onboarding");
 }
 
 fn compute_quicklook_bounds(
@@ -5878,6 +5969,10 @@ fn window_ready(app: AppHandle, label: String) {
             position_newcard_window(&win);
             bring_normal_window_to_front(&app, &win);
         }
+        "onboarding" => {
+            position_onboarding_window(&win);
+            bring_normal_window_to_front(&app, &win);
+        }
         "quicklook" => {
             if let Some(state) = app.try_state::<AppState>() {
                 let item_opt = state.quicklook_item.lock().ok().and_then(|g| g.clone());
@@ -6471,8 +6566,8 @@ pub fn run() {
             if !initial_settings.onboarding_completed {
                 let app_onboarding = app.handle().clone();
                 std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(550));
-                    show_shelf_on_active_monitor(&app_onboarding);
+                    std::thread::sleep(std::time::Duration::from_millis(600));
+                    show_onboarding_window(&app_onboarding);
                 });
             }
 
@@ -6511,6 +6606,8 @@ pub fn run() {
             resize_popover_size,
             open_settings,
             close_settings,
+            open_onboarding_window,
+            close_onboarding_window,
             open_quicklook,
             open_quicklook_by_id,
             get_quicklook_item,

@@ -151,7 +151,6 @@ const LazyQrCodeModal = React.lazy(() =>
 import { QuickLookModal } from './components/QuickLookModal';
 import { SettingsModal } from './components/SettingsModal';
 import { ShortcutCheatsheetModal } from './components/ShortcutCheatsheetModal';
-import { OnboardingModal } from './components/OnboardingModal';
 import { matchesShortcut } from './components/ShortcutInput';
 import { SpotlightPreviewPane } from './components/SpotlightPreviewPane';
 import type {
@@ -232,7 +231,6 @@ export function App() {
   const settingsLoadedRef = useRef(false);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [cheatsheetOpen, setCheatsheetOpen] = useState(false);
-  const [onboardingDismissed, setOnboardingDismissed] = useState(false);
 
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -758,9 +756,6 @@ export function App() {
       settingsRef.current = next;
       setGlobalLanguage(next.language);
       setSettings(next);
-      if (next.onboardingCompleted === false) {
-        setOnboardingDismissed(false);
-      }
     }).then((fn) => {
       if (cancelled) fn();
       else unSettings = fn;
@@ -1791,18 +1786,6 @@ export function App() {
     await saveSettings(next);
   }, []);
 
-  const onboardingOpen =
-    settingsLoaded && panelVisible && settings.onboardingCompleted === false && !onboardingDismissed;
-
-  const handleCompleteOnboarding = useCallback(
-    (patch: Partial<AppSettings>) => {
-      setOnboardingDismissed(true);
-      const next = { ...settingsRef.current, ...patch, onboardingCompleted: true };
-      void handleSaveSettings(next);
-    },
-    [handleSaveSettings]
-  );
-
   const pendingLayoutRef = useRef<LayoutMode | null>(null);
   const layoutCommitTimerRef = useRef<number | null>(null);
 
@@ -1873,14 +1856,6 @@ export function App() {
   // Global keyboard-first navigation (macOS Paste style)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (onboardingOpen) {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          handleCompleteOnboarding({ onboardingCompleted: true });
-        }
-        return;
-      }
-
       if (cheatsheetOpen) {
         if (
           e.key === 'Escape' ||
@@ -2107,8 +2082,7 @@ export function App() {
         !addingBoard &&
         !editingBoard &&
         !quickLookItem &&
-        !cheatsheetOpen &&
-        !onboardingOpen
+        !cheatsheetOpen
       ) {
         e.preventDefault();
         void handleUndoDelete();
@@ -2152,8 +2126,6 @@ export function App() {
     settings.quickLookShortcut,
     isHorizontal,
     cheatsheetOpen,
-    onboardingOpen,
-    handleCompleteOnboarding,
     selectedIds.length,
     handleCycleLayoutMode,
     handleToggleStack,
@@ -4097,20 +4069,6 @@ export function App() {
         open={cheatsheetOpen}
         settings={settings}
         onClose={() => setCheatsheetOpen(false)}
-      />
-
-      {/* First-Launch 3-Step Onboarding */}
-      <OnboardingModal
-        open={onboardingOpen}
-        settings={settings}
-        onPreviewLayout={(mode) => void handleSelectLayoutMode(mode)}
-        onPreviewSurface={(style) => {
-          const next = { ...settingsRef.current, cardSurfaceStyle: style };
-          settingsRef.current = next;
-          setSettings(next);
-          void saveSettings(next);
-        }}
-        onComplete={handleCompleteOnboarding}
       />
     </div>
   );

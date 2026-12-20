@@ -41,6 +41,9 @@ const PopupMenuWindow = lazy(() =>
 const OverlayHostWindow = lazy(() =>
   import('./components/OverlayHostWindow').then((m) => ({ default: m.OverlayHostWindow }))
 );
+const OnboardingWindow = lazy(() =>
+  import('./components/OnboardingWindow').then((m) => ({ default: m.OnboardingWindow }))
+);
 
 const params = new URLSearchParams(window.location.search);
 const view = params.get('view');
@@ -57,6 +60,7 @@ function RootView() {
   if (view === 'toast') return <CopyToastView />;
   if (view === 'popup-menu') return <PopupMenuWindow />;
   if (view === 'overlay') return <OverlayHostWindow />;
+  if (view === 'onboarding') return <OnboardingWindow />;
   return <App />;
 }
 

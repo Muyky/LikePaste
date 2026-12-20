@@ -258,7 +258,7 @@ impl Default for AppSettings {
             keep_open: false,
             copy_toast_enabled: true,
             copy_toast_position: "top-center".to_string(),
-            smart_action_enabled: false,
+            smart_action_enabled: true,
             smart_action_position: "bottom-right".to_string(),
             smart_action_duration_ms: 4000,
             smart_action_categories: vec![
@@ -292,7 +292,7 @@ impl Default for AppSettings {
             retention_days: 0,
             plain_text_default: false,
             rich_snapshot_enabled: false,
-            image_quick_access_enabled: false,
+            image_quick_access_enabled: true,
             image_quick_access_position: "bottom-right".to_string(),
             image_quick_access_duration_ms: 5000,
             image_quick_access_sync_timer: false,

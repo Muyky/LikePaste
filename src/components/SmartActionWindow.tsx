@@ -34,6 +34,7 @@ export const SmartActionWindow: React.FC<{ embedded?: boolean }> = ({ embedded =
   const [hovered, setHovered] = useState(false);
   const [barDraining, setBarDraining] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>('dark');
+  const [position, setPosition] = useState<string>('bottom-right');
 
   const timerRef = useRef<number | null>(null);
   const hideTimerRef = useRef<number | null>(null);
@@ -97,11 +98,17 @@ export const SmartActionWindow: React.FC<{ embedded?: boolean }> = ({ embedded =
   }, [theme]);
 
   useEffect(() => {
-    void getSettings().then((s) => setTheme(s.theme));
+    void getSettings().then((s) => {
+      setTheme(s.theme);
+      setPosition(s.smartActionPosition || 'bottom-right');
+    });
     let unSettings: (() => void) | undefined;
     let unSmart: (() => void) | undefined;
 
-    void subscribeSettingsUpdated((s) => setTheme(s.theme)).then((fn) => {
+    void subscribeSettingsUpdated((s) => {
+      setTheme(s.theme);
+      setPosition(s.smartActionPosition || 'bottom-right');
+    }).then((fn) => {
       unSettings = fn;
     });
 
@@ -180,8 +187,15 @@ export const SmartActionWindow: React.FC<{ embedded?: boolean }> = ({ embedded =
 
   const safeIdx = Math.min(activeIndex, queue.length - 1);
 
+  const alignClass =
+    position === 'bottom-right' || position === 'top-right'
+      ? 'justify-end'
+      : position === 'bottom-left' || position === 'top-left'
+        ? 'justify-start'
+        : 'justify-center';
+
   return (
-    <div className="flex h-screen w-screen items-center justify-center bg-transparent px-2 py-1.5">
+    <div className={`flex h-screen w-screen items-center bg-transparent px-1.5 py-1 ${alignClass}`}>
       <div
         onMouseEnter={() => {
           setHovered(true);

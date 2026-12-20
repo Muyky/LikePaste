@@ -1494,3 +1494,15 @@ export async function setWindowAlwaysOnTop(
     return invoke('set_window_always_on_top', { label, alwaysOnTop });
   }
 }
+
+export async function openOnboardingWindow(): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('open_onboarding_window');
+  }
+}
+
+export async function closeOnboardingWindow(): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('close_onboarding_window');
+  }
+}

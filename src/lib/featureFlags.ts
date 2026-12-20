@@ -71,8 +71,8 @@ export const MINIMAL_FEATURE_PRESET: FeatureFlagSettingsPatch = {
   autoOcrEnabled: false,
   markdownPreviewEnabled: true,
   wysiwygMarkdownEnabled: false,
-  smartActionEnabled: false,
-  imageQuickAccessEnabled: false,
+  smartActionEnabled: true,
+  imageQuickAccessEnabled: true,
 };
 
 export const FULL_FEATURE_PRESET: FeatureFlagSettingsPatch = {

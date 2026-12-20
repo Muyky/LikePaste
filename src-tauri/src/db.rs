@@ -4058,8 +4058,8 @@ mod tests {
     #[test]
     fn new_install_defaults_are_lightweight() {
         let d = AppSettings::default();
-        assert!(!d.smart_action_enabled);
-        assert!(!d.image_quick_access_enabled);
+        assert!(d.smart_action_enabled);
+        assert!(d.image_quick_access_enabled);
         assert!(!d.auto_ocr_enabled);
         assert!(d.ocr_enabled);
         assert!(d.markdown_preview_enabled);

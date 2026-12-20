@@ -23,8 +23,8 @@ describe('featureFlags', () => {
       autoOcr: false,
       markdownPreview: true,
       wysiwygMarkdown: false,
-      smartAction: false,
-      imageQuickAccess: false,
+      smartAction: true,
+      imageQuickAccess: true,
     });
   });
 

@@ -12,8 +12,8 @@ import {
   FileText,
   FolderOpen,
   Keyboard,
+  LayoutGrid,
   Lock,
-  Maximize2,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -33,6 +33,7 @@ import {
   exportBackupToDesktop,
   getLogFilePath,
   getSettings,
+  openOnboardingWindow,
   getSettingsFilePath,
   getStorageInfo,
   importBackupFromJson,
@@ -423,7 +424,7 @@ export const SettingsWindow: React.FC = () => {
                 items: [
                   { id: 'general', label: t('settings.tab.general'), Icon: Sliders, kw: '常规 语言 主题 质感 毛玻璃 磨砂 配色 markdown 源码 纯文本 office 快照 提示音 开机 节能 ecoqos general language theme surface glass frost color markdown plain office snapshot sound startup eco' },
                   { id: 'features', label: t('settings.tab.features'), Icon: Blocks, kw: '功能 模块 轻量 精简 进阶 ocr 编辑 粘贴栈 草稿本 二维码 相似图 贴图 统计 规则 features modules minimal preset' },
-                  { id: 'layout', label: t('settings.tab.layout'), Icon: Maximize2, kw: '布局 尺寸 底部 顶部 侧边 居中 鼠标 钉住 keep open 卡片 宽度 高度 锁定 胶囊 layout size shelf drawer popover keepopen pin card width height capsule' },
+                  { id: 'layout', label: t('settings.tab.layout'), Icon: LayoutGrid, kw: '布局 形态 尺寸 底部 顶部 侧边 居中 鼠标 钉住 keep open 卡片 宽度 高度 锁定 胶囊 layout size shelf drawer popover keepopen pin card width height capsule' },
                   { id: 'overlays', label: t('settings.tab.overlays'), Icon: Bell, kw: '浮窗 提示 智能动作 复制提示 图片 贴图 缩放 胶囊 保存 目录 统一复用 overlay toast smart action image pin save unified' },
                   { id: 'shortcuts', label: t('settings.tab.shortcuts'), Icon: Keyboard, kw: '快捷键 热键 呼出 粘贴 预览 队列 shortcut hotkey' },
                 ],
@@ -3341,14 +3342,9 @@ export const SettingsWindow: React.FC = () => {
                   : '已开启新手提示模式'
               )
             }
-            onReplayOnboarding={() =>
-              void persist(
-                { ...draft, onboardingCompleted: false },
-                draft.language?.startsWith('en')
-                  ? 'Welcome guide reset — open the main panel to view it'
-                  : '已重置首次引导，呼出主面板即可查看'
-              )
-            }
+            onReplayOnboarding={() => {
+              void openOnboardingWindow();
+            }}
           />
         )}
         </main>
