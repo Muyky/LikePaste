@@ -204,6 +204,7 @@ const ZH_TO_EN_EXACT: Record<string, string> = {
   '鼠标就近窗口高度': 'Popover Height',
   '紧凑列表卡片高度': 'Compact Row Height',
   '100% 本地离线 · 即时自动保存': '100% Offline · Auto-Saved',
+  '已打开欢迎引导窗口。': 'Welcome guide window opened.',
   'I. 形态与外观样式': 'I. Layout & Appearance',
   'II. 核心功能与空格预览演示': 'II. Core Features & QuickLook Demo',
   'III. 快捷提示胶囊 / 浮窗设置': 'III. Quick Capsule & Overlays',

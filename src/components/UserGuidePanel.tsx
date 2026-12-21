@@ -395,9 +395,7 @@ export const UserGuidePanel: React.FC<UserGuidePanelProps> = ({
         </div>
         {replayedHint && (
           <div className="mt-1.5 text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400">
-            {isEn
-              ? `Reset! Press ${settings?.shortcut || 'Alt+V'} to open the main panel and view the 3-step welcome guide.`
-              : `已重置引导！按 ${settings?.shortcut || 'Alt+V'} 呼出主面板即可查看 3 步引导。`}
+            {isEn ? 'Welcome guide window opened.' : '已打开欢迎引导窗口。'}
           </div>
         )}
         <p className="mt-1 text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300">

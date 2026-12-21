@@ -640,6 +640,11 @@ export const QuickLookWindow: React.FC = () => {
       unSettings = fSettings;
       await initialDataPromise;
       if (cancelled) return;
+      // Wait 2 animation frames so React + WebView2 paint the themed surface before DWM reveal
+      await new Promise<void>((resolve) =>
+        window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()))
+      );
+      if (cancelled) return;
       await notifyWindowReady('quicklook');
     })();
 
