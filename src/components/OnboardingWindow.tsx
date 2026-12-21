@@ -38,6 +38,7 @@ export const OnboardingWindow: React.FC = () => {
   const [preset, setPreset] = useState<'minimal' | 'full'>('minimal');
   const [copiedMd, setCopiedMd] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [demoSeed, setDemoSeed] = useState(() => Math.floor(1000 + Math.random() * 9000));
 
   useTheme(draft.theme);
 
@@ -362,14 +363,22 @@ export const OnboardingWindow: React.FC = () => {
                     ? '# LikePaste Quick Demo\n- Press Alt+V to open your clipboard\n- Select this card and press Space to preview Markdown'
                     : '# LikePaste 快速体验\n- 按 Alt+V 呼出剪贴板面板\n- 选中本卡片按 Space 预览 Markdown 渲染'}
                 </div>
-                <div className="mt-1.5 text-[10.5px] text-slate-500 dark:text-slate-400">
-                  {copiedMd
-                    ? isEn
-                      ? `Great! Now press ${summonKey}, select this card, and press Space.`
-                      : `太棒了！现在按 ${summonKey} 呼出面板，选中该卡片按 Space 查看效果。`
-                    : isEn
-                      ? `Select the box above and press Ctrl+C, then press ${summonKey} and Space.`
-                      : `选中上方示例按 Ctrl+C 复制，再按 ${summonKey} 呼出面板并按 Space 预览。`}
+                <div className="mt-2 space-y-1 text-[10.5px] leading-relaxed text-slate-600 dark:text-slate-300">
+                  <div>
+                    {isEn
+                      ? `1. Press Ctrl+C above, then press ${summonKey} and Space to preview Markdown.`
+                      : `1. 选中上方按 Ctrl+C 复制，按 ${summonKey} 呼出面板并按 Space 预览 Markdown。`}
+                  </div>
+                  <div>
+                    {isEn
+                      ? '2. Hold Ctrl and drag a card out (or right-click → Pin) to turn it into a Desktop Note, Capsule, or 18px Edge Strip.'
+                      : '2. 按住 Ctrl 拖出卡片（或右键「钉到桌面」），可转为桌面便签、悬浮胶囊或 18px 贴边微条。'}
+                  </div>
+                  <div>
+                    {isEn
+                      ? '3. In desktop pinned modes, holding Ctrl while dragging also drags it out as a real file.'
+                      : '3. 在桌面贴图/胶囊形态下按住 Ctrl 拖动，可直接作为文件拖入其他软件。'}
+                  </div>
                 </div>
               </div>
             </div>
@@ -455,21 +464,38 @@ export const OnboardingWindow: React.FC = () => {
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
                   {isEn
-                    ? 'Try selecting & copying this link to see the Smart Action capsule:'
-                    : '选中下方链接按 Ctrl+C，体验角落弹出的动态动作胶囊：'}
+                    ? `Press ${summonKey} to hide the main panel first, then copy this link:`
+                    : `先按 ${summonKey} 隐藏主面板，再复制下方链接体验角落胶囊：`}
                 </span>
-                {copiedUrl && (
-                  <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                    <Check className="h-2.5 w-2.5" />
-                    {isEn ? 'Copied!' : '已触发'}
-                  </span>
-                )}
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {copiedUrl && (
+                    <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      <Check className="h-2.5 w-2.5" />
+                      {isEn ? 'Copied!' : '已触发'}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDemoSeed(Math.floor(1000 + Math.random() * 9000));
+                      setCopiedUrl(false);
+                    }}
+                    className="rounded-md border border-indigo-500/25 bg-white/80 px-1.5 py-0.5 text-[10px] font-medium text-indigo-600 hover:bg-indigo-500 hover:text-white dark:border-indigo-400/25 dark:bg-zinc-900/70 dark:text-indigo-300"
+                  >
+                    {isEn ? 'New Link' : '换一条'}
+                  </button>
+                </div>
               </div>
               <div
                 onCopy={() => setCopiedUrl(true)}
                 className="mt-1.5 cursor-text select-text truncate rounded-lg border border-indigo-500/20 bg-white/80 px-2.5 py-1.5 font-mono text-[11px] text-slate-700 dark:border-white/10 dark:bg-zinc-900/70 dark:text-slate-200"
               >
-                https://github.com/Muyky/LikePaste?utm_source=onboarding
+                {`https://github.com/Muyky/LikePaste?utm_source=demo_${demoSeed}`}
+              </div>
+              <div className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                {isEn
+                  ? 'Tip: Repeatedly copying the exact same link skips the popup — click "New Link" or delete the old entry to replay.'
+                  : '提示：多次复制同一链接可能不重复触发，点「换一条」或删除原有记录即可再次体验。'}
               </div>
             </div>
           </div>

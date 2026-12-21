@@ -213,6 +213,13 @@ const ZH_TO_EN_EXACT: Record<string, string> = {
     '# LikePaste Quick Demo\n- Press Alt+V to open your clipboard\n- Select this card and press Space to preview Markdown',
   '呼出 / 隐藏主面板': 'to open or hide LikePaste',
   '已触发': 'Copied!',
+  '2. 按住 Ctrl 拖出卡片（或右键「钉到桌面」），可转为桌面便签、悬浮胶囊或 18px 贴边微条。':
+    '2. Hold Ctrl and drag a card out (or right-click → Pin) to turn it into a Desktop Note, Capsule, or 18px Edge Strip.',
+  '3. 在桌面贴图/胶囊形态下按住 Ctrl 拖动，可直接作为文件拖入其他软件。':
+    '3. In desktop pinned modes, holding Ctrl while dragging also drags it out as a real file.',
+  '换一条': 'New Link',
+  '提示：多次复制同一链接可能不重复触发，点「换一条」或删除原有记录即可再次体验。':
+    'Tip: Repeatedly copying the exact same link skips the popup — click "New Link" or delete the old entry to replay.',
   'I. 形态与外观样式': 'I. Layout & Appearance',
   'II. 核心功能与空格预览演示': 'II. Core Features & QuickLook Demo',
   'III. 快捷提示胶囊 / 浮窗设置': 'III. Quick Capsule & Overlays',
@@ -1196,6 +1203,8 @@ const ZH_TO_EN_PATTERNS: Array<[RegExp, PatternReplacement]> = [
   [/^登录后在托盘后台静默驻留，随时按\s*(.+)\s*呼出。$/, 'Stay ready in the tray so $1 works immediately.'],
   [/^太棒了！现在按\s*(.+)\s*呼出面板，选中该卡片按 Space 查看效果。$/, 'Great! Now press $1, select this card, and press Space.'],
   [/^选中上方示例按 Ctrl\+C 复制，再按\s*(.+)\s*呼出面板并按 Space 预览。$/, 'Select the box above and press Ctrl+C, then press $1 and Space.'],
+  [/^1\. 选中上方按 Ctrl\+C 复制，按\s*(.+)\s*呼出面板并按 Space 预览 Markdown。$/, '1. Press Ctrl+C above, then press $1 and Space to preview Markdown.'],
+  [/^先按\s*(.+)\s*隐藏主面板，再复制下方链接体验角落胶囊：$/, 'Press $1 to hide the main panel first, then copy this link:'],
   [/^已提取\s*(\d+)\s*条链接$/, 'Extracted $1 URLs'],
   [/^已提取\s*(\d+)\s*个邮箱$/, 'Extracted $1 emails'],
   [/^已批量删除\s*(\d+)\s*条记录（Ctrl\+Z 可撤回）$/, 'Deleted $1 items (Ctrl+Z to undo)'],
