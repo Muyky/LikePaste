@@ -18,7 +18,7 @@ import {
   subscribeSettingsUpdated,
   takePendingImageQa,
 } from '../lib/api';
-import type { ImageQuickAccessPayload, ThemeMode } from '../types';
+import type { CardSurfaceStyle, ImageQuickAccessPayload, ThemeMode } from '../types';
 import { useTheme } from '../hooks/useTheme';
 import {
   applyPinAllOutcome,
@@ -40,6 +40,7 @@ interface QuickAccessCardProps {
   cardScale: number;
   language: 'zh-CN' | 'en-US';
   busy?: boolean;
+  surfaceStyle?: CardSurfaceStyle;
   pinCardsEnabled: boolean;
   imageEditorEnabled: boolean;
   stackPaused: boolean;
@@ -61,6 +62,7 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
   cardScale,
   language,
   busy = false,
+  surfaceStyle = 'solid',
   pinCardsEnabled,
   imageEditorEnabled,
   stackPaused,
@@ -207,7 +209,9 @@ const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
         transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
       }}
       className={[
-        'group relative flex shrink-0 flex-col overflow-hidden rounded-2xl bg-zinc-900/60 shadow-[0_14px_34px_rgba(0,0,0,0.46),0_2px_8px_rgba(0,0,0,0.28)] ring-1 ring-inset ring-white/18 backdrop-blur-xl transition-all duration-250',
+        surfaceStyle === 'solid'
+          ? 'group relative flex shrink-0 flex-col overflow-hidden rounded-2xl bg-zinc-900/60 shadow-[0_14px_34px_rgba(0,0,0,0.46),0_2px_8px_rgba(0,0,0,0.28)] ring-1 ring-inset ring-white/18 backdrop-blur-xl transition-all duration-250'
+          : 'group relative flex shrink-0 flex-col overflow-hidden rounded-[8px] bg-zinc-900/56 shadow-[0_14px_34px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.26)] ring-1 ring-inset ring-white/40 backdrop-blur-xl transition-all duration-250 dark:ring-white/22',
         card.closing
           ? 'translate-x-5 scale-95 opacity-0'
           : 'translate-x-0 scale-100 opacity-100',
@@ -376,6 +380,7 @@ export const ImageQuickAccessWindow: React.FC<{ embedded?: boolean }> = ({
   const [syncResetNonce, setSyncResetNonce] = useState(0);
   const [blurResetNonce, setBlurResetNonce] = useState(0);
   const [theme, setTheme] = useState<ThemeMode>('dark');
+  const [cardSurfaceStyle, setCardSurfaceStyle] = useState<CardSurfaceStyle>('solid');
   const [language, setLanguage] = useState<'zh-CN' | 'en-US'>('zh-CN');
   const [pinCardsEnabled, setPinCardsEnabled] = useState(true);
   const [imageEditorEnabled, setImageEditorEnabled] = useState(false);
@@ -463,6 +468,7 @@ export const ImageQuickAccessWindow: React.FC<{ embedded?: boolean }> = ({
           getSettings().catch(() => null),
           subscribeSettingsUpdated((s) => {
             setTheme(s.theme);
+            setCardSurfaceStyle(s.cardSurfaceStyle || 'solid');
             setLanguage(s.language === 'en-US' ? 'en-US' : 'zh-CN');
             setSyncTimer(s.imageQuickAccessSyncTimer === true);
             setPinCardsEnabled(s.pinCardsEnabled !== false);
@@ -497,6 +503,7 @@ export const ImageQuickAccessWindow: React.FC<{ embedded?: boolean }> = ({
 
         if (settingsRes) {
           setTheme(settingsRes.theme);
+          setCardSurfaceStyle(settingsRes.cardSurfaceStyle || 'solid');
           setLanguage(settingsRes.language === 'en-US' ? 'en-US' : 'zh-CN');
           setSyncTimer(settingsRes.imageQuickAccessSyncTimer === true);
           setPinCardsEnabled(settingsRes.pinCardsEnabled !== false);
@@ -702,7 +709,11 @@ export const ImageQuickAccessWindow: React.FC<{ embedded?: boolean }> = ({
     >
       <div className="flex min-h-full w-full flex-col items-end justify-end gap-3">
         {(activeCards.length >= 2 || bannerError) && (
-          <div className="sticky top-0 z-20 flex max-w-full shrink-0 items-center gap-2 rounded-full border border-white/24 bg-zinc-950/46 px-2.5 py-1 text-[11px] font-medium text-white shadow-[0_8px_24px_-4px_rgba(0,0,0,0.36),inset_0_1px_0_rgba(255,255,255,0.24)] backdrop-blur-2xl backdrop-saturate-150">
+          <div
+            className={`sticky top-0 z-20 flex max-w-full shrink-0 items-center gap-2 border border-white/24 bg-zinc-950/46 px-2.5 py-1 text-[11px] font-medium text-white shadow-[0_8px_24px_-4px_rgba(0,0,0,0.36),inset_0_1px_0_rgba(255,255,255,0.24)] backdrop-blur-2xl backdrop-saturate-150 ${
+              cardSurfaceStyle === 'solid' ? 'rounded-full' : 'rounded-[8px]'
+            }`}
+          >
             {bannerError ? (
               <span className="truncate text-rose-300" title={bannerError}>
                 {bannerError}
@@ -738,6 +749,7 @@ export const ImageQuickAccessWindow: React.FC<{ embedded?: boolean }> = ({
             cardScale={stackScale}
             language={language}
             busy={pinningAll || pinningUids.has(card.uid)}
+            surfaceStyle={cardSurfaceStyle}
             pinCardsEnabled={pinCardsEnabled}
             imageEditorEnabled={imageEditorEnabled}
             stackPaused={syncTimer ? stackHovered : false}

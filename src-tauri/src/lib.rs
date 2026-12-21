@@ -705,8 +705,7 @@ pub fn show_image_quick_access_batch(
             #[cfg(target_os = "windows")]
             if let Ok(hwnd) = win.hwnd() {
                 let is_dark = resolve_is_dark_theme(&app.state::<AppState>().db.get_settings().theme);
-                platform::clear_window_pill_region(hwnd.0 as isize);
-                platform::clear_persistent_acrylic(hwnd.0 as isize, is_dark);
+                    platform::clear_persistent_acrylic(hwnd.0 as isize, is_dark);
                 platform::remove_window_border_artifacts(hwnd.0 as isize, false);
                 platform::make_window_no_activate_clickable(hwnd.0 as isize);
                 platform::show_window_no_activate(hwnd.0 as isize);
@@ -1021,7 +1020,6 @@ pub fn show_copy_toast(app: &AppHandle, item: ClipboardItem, position: &str) {
         #[cfg(target_os = "windows")]
         if let Ok(hwnd) = toast.hwnd() {
             let is_dark = resolve_is_dark_theme(&app.state::<AppState>().db.get_settings().theme);
-            platform::clear_window_pill_region(hwnd.0 as isize);
             platform::clear_persistent_acrylic(hwnd.0 as isize, is_dark);
             platform::remove_window_border_artifacts(hwnd.0 as isize, false);
         }
@@ -1107,7 +1105,6 @@ pub fn show_system_notice_toast(app: &AppHandle, message: &str) {
         #[cfg(target_os = "windows")]
         if let Ok(hwnd) = toast.hwnd() {
             let is_dark = resolve_is_dark_theme(&app.state::<AppState>().db.get_settings().theme);
-            platform::clear_window_pill_region(hwnd.0 as isize);
             platform::clear_persistent_acrylic(hwnd.0 as isize, is_dark);
             platform::remove_window_border_artifacts(hwnd.0 as isize, false);
         }
@@ -1279,28 +1276,13 @@ fn apply_pin_card_surface(
         if let Ok(hwnd) = window.hwnd() {
             let enable_blur = ((!is_image && form == "card") || form == "capsule")
                 && matches!(style, "glass" | "frost");
-            if enable_blur && form == "capsule" {
-                platform::remove_window_border_artifacts(hwnd.0 as isize, false);
+            platform::remove_window_border_artifacts(hwnd.0 as isize, enable_blur);
+            if enable_blur {
                 if let Some(tint) = pin_acrylic_tint(is_dark, style) {
                     platform::apply_persistent_acrylic(hwnd.0 as isize, tint, is_dark);
                 }
-                if let Ok(sz) = window.outer_size() {
-                    platform::apply_window_pill_region(
-                        hwnd.0 as isize,
-                        sz.width as i32,
-                        sz.height as i32,
-                    );
-                }
             } else {
-                platform::clear_window_pill_region(hwnd.0 as isize);
-                platform::remove_window_border_artifacts(hwnd.0 as isize, enable_blur);
-                if enable_blur {
-                    if let Some(tint) = pin_acrylic_tint(is_dark, style) {
-                        platform::apply_persistent_acrylic(hwnd.0 as isize, tint, is_dark);
-                    }
-                } else {
-                    platform::clear_persistent_acrylic(hwnd.0 as isize, is_dark);
-                }
+                platform::clear_persistent_acrylic(hwnd.0 as isize, is_dark);
             }
         }
     }
@@ -1377,21 +1359,14 @@ fn sync_smart_action_surface(
 
     if matches!(style, "glass" | "frost") {
         let clamped_w = logical_w.clamp(220.0, SMART_ACTION_LOGICAL_WIDTH);
-        let clamped_h = logical_h.clamp(38.0, 52.0);
+        let clamped_h = logical_h.clamp(36.0, 48.0);
         position_smart_action_window_with_size(&win, &position, clamped_w, clamped_h);
         #[cfg(target_os = "windows")]
         if let Ok(hwnd) = win.hwnd() {
-            platform::remove_window_border_artifacts(hwnd.0 as isize, false);
+            platform::remove_window_border_artifacts(hwnd.0 as isize, true);
             if let Some(tint) = pin_acrylic_tint(is_dark, style) {
                 platform::apply_persistent_acrylic(hwnd.0 as isize, tint, is_dark);
             }
-            let sf = platform::get_cursor_monitor_work_area()
-                .map(|w| w.scale_factor)
-                .unwrap_or(1.0)
-                .max(1.0);
-            let phys_w = (clamped_w * sf).round() as i32;
-            let phys_h = (clamped_h * sf).round() as i32;
-            platform::apply_window_pill_region(hwnd.0 as isize, phys_w, phys_h);
         }
     } else {
         position_smart_action_window_with_size(
@@ -1402,7 +1377,6 @@ fn sync_smart_action_surface(
         );
         #[cfg(target_os = "windows")]
         if let Ok(hwnd) = win.hwnd() {
-            platform::clear_window_pill_region(hwnd.0 as isize);
             platform::remove_window_border_artifacts(hwnd.0 as isize, false);
             platform::clear_persistent_acrylic(hwnd.0 as isize, is_dark);
         }
@@ -4765,7 +4739,6 @@ fn update_pinned_card(
 ) -> Result<Option<models::PinnedCard>, String> {
     let next_topmost = patch.always_on_top;
     let form_changed = patch.form.is_some();
-    let capsule_size_changed = patch.capsule_w.is_some() || patch.capsule_h.is_some();
     let title_changed = patch.title.is_some();
     let updated = state.db.update_pinned_card(card_id, patch)?;
     let label = format!("pin_card_{card_id}");
@@ -4774,7 +4747,7 @@ fn update_pinned_card(
             let _ = win.set_always_on_top(topmost);
         }
     }
-    if form_changed || capsule_size_changed {
+    if form_changed {
         if let Some(ref card) = updated {
             if let Some(win) = app.get_webview_window(&label) {
                 let pin_s = state.db.get_settings();
@@ -4873,8 +4846,7 @@ fn open_custom_popup_menu(
                 set_webview_low_memory(&win, false);
                 if let Ok(hwnd) = win.hwnd() {
                     let is_dark = resolve_is_dark_theme(&app.state::<AppState>().db.get_settings().theme);
-                    platform::clear_window_pill_region(hwnd.0 as isize);
-                    platform::clear_persistent_acrylic(hwnd.0 as isize, is_dark);
+                            platform::clear_persistent_acrylic(hwnd.0 as isize, is_dark);
                     platform::remove_window_border_artifacts(hwnd.0 as isize, false);
                     platform::make_window_focusable_popup(hwnd.0 as isize);
                     platform::set_window_bounds_atomic(hwnd.0 as isize, x, y, phys_w, phys_h);
@@ -5549,7 +5521,6 @@ fn set_capsule_preview_mode(
         #[cfg(target_os = "windows")]
         if let Ok(hwnd) = win.hwnd() {
             let is_dark = resolve_is_dark_theme(&state.db.get_settings().theme);
-            platform::clear_window_pill_region(hwnd.0 as isize);
             platform::clear_persistent_acrylic(hwnd.0 as isize, is_dark);
             platform::remove_window_border_artifacts(hwnd.0 as isize, false);
             platform::set_window_bounds_fast(hwnd.0 as isize, target_x, target_y, total_w, total_h);
@@ -6090,8 +6061,7 @@ fn hide_smart_action(app: AppHandle, state: State<'_, AppState>) {
             .unwrap_or(false);
         if in_sa {
             if let Ok(hwnd) = ov.hwnd() {
-                platform::clear_window_pill_region(hwnd.0 as isize);
-                platform::clear_persistent_acrylic(hwnd.0 as isize, is_dark);
+                    platform::clear_persistent_acrylic(hwnd.0 as isize, is_dark);
                 platform::remove_window_border_artifacts(hwnd.0 as isize, false);
             }
         }
@@ -6101,8 +6071,7 @@ fn hide_smart_action(app: AppHandle, state: State<'_, AppState>) {
         #[cfg(target_os = "windows")]
         {
             if let Ok(hwnd) = win.hwnd() {
-                platform::clear_window_pill_region(hwnd.0 as isize);
-                platform::clear_persistent_acrylic(hwnd.0 as isize, is_dark);
+                    platform::clear_persistent_acrylic(hwnd.0 as isize, is_dark);
                 platform::remove_window_border_artifacts(hwnd.0 as isize, false);
                 platform::hide_window_direct(hwnd.0 as isize);
             }

@@ -158,8 +158,8 @@ export const PinImageWindow: React.FC = () => {
   const [stripPeeking, setStripPeeking] = useState(false);
   const stripLeaveTimerRef = useRef<number | null>(null);
   const [noteFontSize, setNoteFontSize] = useState<number>(13);
-  const [capsuleSize, setCapsuleSize] = useState<{ w: number; h: number }>({ w: 220, h: 38 });
-  const capsuleSizeRef = useRef<{ w: number; h: number }>({ w: 220, h: 38 });
+  const [capsuleSize, setCapsuleSize] = useState<{ w: number; h: number }>({ w: 220, h: 36 });
+  const capsuleSizeRef = useRef<{ w: number; h: number }>({ w: 220, h: 36 });
   capsuleSizeRef.current = capsuleSize;
   const [capsuleHovered, setCapsuleHovered] = useState(false);
   const [ctrlHeld, setCtrlHeld] = useState(false);
@@ -338,7 +338,7 @@ export const PinImageWindow: React.FC = () => {
           setOpacity(persisted.opacity || 1);
           setAlwaysOnTop(persisted.alwaysOnTop);
           setStickyColor(persisted.color || 'default');
-          const nextCap = { w: persisted.capsuleW || defaultCapW, h: persisted.capsuleH || 38 };
+          const nextCap = { w: persisted.capsuleW || defaultCapW, h: persisted.capsuleH || 36 };
           capsuleSizeRef.current = nextCap;
           setCapsuleSize(nextCap);
           if (persisted.form === 'strip') {
@@ -356,7 +356,7 @@ export const PinImageWindow: React.FC = () => {
           if (persisted.itemId) targetItemId = persisted.itemId;
         }
       } else {
-        const nextCap = { w: defaultCapW, h: 38 };
+        const nextCap = { w: defaultCapW, h: 36 };
         capsuleSizeRef.current = nextCap;
         setCapsuleSize(nextCap);
       }
@@ -1198,10 +1198,10 @@ export const PinImageWindow: React.FC = () => {
         onContextMenu={handleContextMenu}
         title="按住 Ctrl 预览并拖拽到其他应用 · 滚轮调大小 · 双击展开"
         className={[
-          'flex items-center justify-between gap-2 rounded-full border px-3 text-[11.5px] font-medium select-none',
+          'flex items-center justify-between gap-2 border text-[11.5px] font-medium select-none',
           capsuleAcrylicActive
-            ? 'border-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),inset_0_-1px_0_rgba(15,23,42,0.08)] dark:border-white/24 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-1px_0_rgba(0,0,0,0.35)]'
-            : '',
+            ? 'rounded-[8px] border-white/60 px-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),inset_0_-1px_0_rgba(15,23,42,0.08)] dark:border-white/22 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.26),inset_0_-1px_0_rgba(0,0,0,0.32)]'
+            : 'rounded-full px-3',
           ctrlPreviewPos ? 'shrink-0' : 'h-screen w-screen',
           ctrlHeld ? 'cursor-grab ring-2 ring-blue-500/70' : 'cursor-move',
           activeSurfaceCls,

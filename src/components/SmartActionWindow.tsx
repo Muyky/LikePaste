@@ -199,7 +199,7 @@ export const SmartActionWindow: React.FC<{ embedded?: boolean }> = ({ embedded =
     const el = pillContentRef.current;
     if (!el) return;
     const measuredW = Math.min(440, Math.max(220, Math.ceil(el.scrollWidth) + 20));
-    const measuredH = 44;
+    const measuredH = 40;
     const key = `${cardSurfaceStyle}:${theme}:${position}:${measuredW}x${measuredH}`;
     if (lastSyncKeyRef.current !== key) {
       lastSyncKeyRef.current = key;
@@ -258,8 +258,8 @@ export const SmartActionWindow: React.FC<{ embedded?: boolean }> = ({ embedded =
           'relative flex items-center gap-2 border pl-2.5 pr-1.5 transition-all duration-180',
           acrylicActive
             ? cardSurfaceStyle === 'frost'
-              ? 'h-screen w-screen justify-between rounded-full border-white/65 bg-white/52 text-slate-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),inset_0_-1px_0_rgba(15,23,42,0.08)] backdrop-blur-3xl backdrop-saturate-150 dark:border-white/24 dark:bg-zinc-900/48 dark:text-slate-100 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-1px_0_rgba(0,0,0,0.35)]'
-              : 'h-screen w-screen justify-between rounded-full border-white/65 bg-white/52 text-slate-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),inset_0_-1px_0_rgba(15,23,42,0.08)] backdrop-blur-2xl backdrop-saturate-125 dark:border-white/24 dark:bg-zinc-900/46 dark:text-slate-100 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-1px_0_rgba(0,0,0,0.35)]'
+              ? 'h-screen w-screen justify-between rounded-[8px] border-white/60 bg-white/52 text-slate-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),inset_0_-1px_0_rgba(15,23,42,0.08)] backdrop-blur-3xl backdrop-saturate-150 dark:border-white/22 dark:bg-zinc-900/48 dark:text-slate-100 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.26),inset_0_-1px_0_rgba(0,0,0,0.32)]'
+              : 'h-screen w-screen justify-between rounded-[8px] border-white/60 bg-white/52 text-slate-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),inset_0_-1px_0_rgba(15,23,42,0.08)] backdrop-blur-2xl backdrop-saturate-125 dark:border-white/22 dark:bg-zinc-900/46 dark:text-slate-100 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.26),inset_0_-1px_0_rgba(0,0,0,0.32)]'
             : 'h-[42px] max-w-full rounded-full border-slate-900/10 bg-white/88 text-slate-800 shadow-[0_4px_12px_rgba(15,23,42,0.16)] backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/88 dark:text-slate-100 dark:shadow-[0_4px_14px_rgba(0,0,0,0.42)]',
           phase === 'out'
             ? 'translate-y-1 scale-[0.97] opacity-0'

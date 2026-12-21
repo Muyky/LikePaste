@@ -1,8 +1,8 @@
 (function () {
   var dict = {
     zh: {
-      'rr-tag': 'v2.4.3 正式发布',
-      'rr-text': '全圆角药丸毛玻璃胶囊、自适应右键菜单、自定义显示与代码字体及多分辨率字号适配',
+      'rr-tag': 'v2.4.5 正式发布',
+      'rr-text': '原生 DWM 8px 毛玻璃胶囊与统一浮窗、自定义显示与代码字体、多分辨率字号适配与自适应菜单',
       'rr-cta': '查看更新日志 →',
       'nav-layouts': '卡片界面',
       'nav-spatial': '空间转换',
@@ -11,7 +11,7 @@
       'nav-sc': '快捷键',
       'nav-dl': '下载',
       'nav-star': 'GitHub',
-      'nav-dl-btn': '下载 v2.4.3',
+      'nav-dl-btn': '下载 v2.4.5',
       'badge-1': '卡片界面 × 多空间形态',
       'badge-2': 'Windows 10 / 11',
       'badge-3': '不到 6 MB · 100% 本地离线',
@@ -21,7 +21,7 @@
       'sub-slogan': '每一条剪贴，都是可自由变形的桌面卡片。',
       'lead': '平时以高辨识卡片流静默收纳；需要对照时一键钉到桌面、折叠为悬浮胶囊，或贴边收起为悬停即看的微条——在面板卡片与桌面空间形态之间无缝流转。',
       'hook': '<b>卡片流 · 桌面便签 · 悬浮胶囊 · 贴边微条</b> · 全部实时联动持久化。',
-      'cta-dl': '下载 v2.4.3 安装包',
+      'cta-dl': '下载 v2.4.5 安装包',
       'cta-gh': '浏览 GitHub 仓库',
       'works': 'Rust + Tauri v2 极致轻量（安装包不到 6 MB）· 100% 本地 SQLite 离线存储，零上传零遥测，覆盖升级不丢配置',
 
@@ -74,10 +74,10 @@
       'st-c2-t': '色值',
       'st-c2-d': '宝石蓝主色',
       'st-c3-t': '链接',
-      'st-c3-d': 'v2.4.3 发布页',
+      'st-c3-d': 'v2.4.5 发布页',
       'st-c4-t': '笔记',
       'st-c4-h': '待办清单',
-      'st-c4-d': '[x] 完善 v2.4.3 文档',
+      'st-c4-d': '[x] 完善 v2.4.5 文档',
 
       'k-2': '核心亮点 02 · 多空间形态与 1 ⇄ 2 转换',
       'h2-2': '一卡四态：面板卡片 ⇄ 桌面便签 ⇄ 胶囊 ⇄ 贴边微条',
@@ -107,7 +107,7 @@
       'pin-topmost': '置顶',
       'pin-i1': '[x] 单元测试通过 (15/15)',
       'pin-i2': '[x] 安装包构建完成',
-      'pin-i3': '[ ] 发布 LikePaste v2.4.3',
+      'pin-i3': '[ ] 发布 LikePaste v2.4.5',
 
       'k-pin': '核心亮点 03 · 截图贴图',
       'h2-pin': '截图即现快捷浮窗，随手钉在工作区旁',
@@ -189,7 +189,7 @@
       'sc-r14': '贴边收起为悬停微条',
       'sc-r15': '100% / 800% 缩放看图',
 
-      'k-dl': '获取 LikePaste v2.4.3',
+      'k-dl': '获取 LikePaste v2.4.5',
       'h2-dl': '一分钟上手，开箱即用',
       'p-dl': '基于 Rust 原生内核，安装包不到 6 MB，低内存占用、秒开响应；首次启动附独立 6 步双语交互式引导，支持安装包与绿色单文件。',
       'dl1-tag': '推荐 · 不到 6 MB 安装版',
@@ -200,8 +200,8 @@
       'dl2-t': '单文件绿色版 (.exe)',
       'dl2-p': '免安装便携版，依赖系统内置 WebView2，与安装版共用 %APPDATA%\\com.likepaste.app 数据目录。',
       'dl2-btn': '前往 Releases 下载',
-      'rel-h': 'v2.4.3 核心更新内容',
-      'rel-1': '桌面悬浮胶囊与快捷动作胶囊升级为 Win32 全圆角药丸毛玻璃，附 1px 柔和内高光描边，展开预览或切换实色自动恢复。',
+      'rel-h': 'v2.4.5 核心更新内容',
+      'rel-1': '移除 Win32 SetWindowRgn 裁剪消除方框与拖动闪白窗，桌面胶囊、快捷动作胶囊与快捷图片浮窗统一为 Windows 11 原生 8px DWM 顺滑圆角与持久毛玻璃。',
       'rel-2': '新增全局「显示字体」与可选「代码等宽字体」下拉（推荐预设 + Windows 本机已安装字体），支持实时双行预览。',
       'rel-3': '新增「显示字号」4 档快捷与 11–18px 微调，正文/预览/便签完整缩放，UI 温和联动并针对多分辨率屏幕自动收敛。',
       'rel-4': '修复关闭部分可选模块后右键菜单出现空列的问题，改为自适应等分铺满。',
@@ -230,8 +230,8 @@
       'foot-lic': 'MIT 开源协议'
     },
     en: {
-      'rr-tag': 'v2.4.3 OUT NOW',
-      'rr-text': 'Full-pill Acrylic capsules, adaptive context menus, custom display & code fonts, and multi-resolution font sizing',
+      'rr-tag': 'v2.4.5 OUT NOW',
+      'rr-text': 'Native DWM 8px glass capsules & floating image overlay, custom display & code fonts, multi-resolution sizing & adaptive menus',
       'rr-cta': 'See changelog →',
       'nav-layouts': 'Card UI',
       'nav-spatial': 'Spatial Forms',
@@ -240,7 +240,7 @@
       'nav-sc': 'Shortcuts',
       'nav-dl': 'Download',
       'nav-star': 'GitHub',
-      'nav-dl-btn': 'Get v2.4.3',
+      'nav-dl-btn': 'Get v2.4.5',
       'badge-1': 'Card UI × Spatial Forms',
       'badge-2': 'Windows 10 / 11',
       'badge-3': 'Ultra-Light (< 6 MB) · 100% Local',
@@ -250,7 +250,7 @@
       'sub-slogan': 'Every clip is a card—free to morph across your desktop space.',
       'lead': 'Browse history in a high-contrast card stream, then pin any card straight onto your desktop as a sticky note, collapse it into a floating capsule, or tuck it into an auto-peeking edge strip.',
       'hook': '<b>Card Shelf · Desktop Note · Floating Capsule · Edge Strip</b> · Fluidly convertible.',
-      'cta-dl': 'Download v2.4.3',
+      'cta-dl': 'Download v2.4.5',
       'cta-gh': 'View on GitHub',
       'works': 'Ultra-light Rust + Tauri v2 (< 6 MB installer) · 100% local SQLite, zero telemetry & lossless upgrades',
 
@@ -303,10 +303,10 @@
       'st-c2-t': 'Color',
       'st-c2-d': 'Sapphire Primary',
       'st-c3-t': 'Link',
-      'st-c3-d': 'v2.4.3 Releases',
+      'st-c3-d': 'v2.4.5 Releases',
       'st-c4-t': 'Markdown',
       'st-c4-h': 'Checklist',
-      'st-c4-d': '[x] Ship v2.4.3 Docs',
+      'st-c4-d': '[x] Ship v2.4.5 Docs',
 
       'k-2': 'Core Highlight 02 · Spatial Forms & 1 ⇄ 2 Conversion',
       'h2-2': 'One Card, Four States: Shelf ⇄ Sticky Note ⇄ Capsule ⇄ Edge Strip',
@@ -336,7 +336,7 @@
       'pin-topmost': 'Topmost',
       'pin-i1': '[x] cargo test --lib (15/15)',
       'pin-i2': '[x] pnpm.cmd tauri build',
-      'pin-i3': '[ ] Publish LikePaste v2.4.3',
+      'pin-i3': '[ ] Publish LikePaste v2.4.5',
 
       'k-pin': 'Core Highlight 03 · Screenshot Pin',
       'h2-pin': 'Snap, Preview, and Pin Right Beside Your Work',
@@ -418,7 +418,7 @@
       'sc-r14': 'Dock Auto-Peek Edge Strip',
       'sc-r15': '100% / 800% Zoom',
 
-      'k-dl': 'Get LikePaste v2.4.3',
+      'k-dl': 'Get LikePaste v2.4.5',
       'h2-dl': 'Ready in under a minute',
       'p-dl': 'Native Rust core with a < 6 MB installer, tiny RAM footprint, and instant launch. Includes a standalone 6-step bilingual guide as NSIS setup or portable .exe.',
       'dl1-tag': 'Recommended · < 6 MB Installer',
@@ -429,8 +429,8 @@
       'dl2-t': 'Portable Executable',
       'dl2-p': 'Portable binary with zero install—uses Windows built-in WebView2 and shares %APPDATA%\\com.likepaste.app.',
       'dl2-btn': 'Open GitHub Releases',
-      'rel-h': 'What’s New in v2.4.3',
-      'rel-1': 'Upgraded Desktop Pinned Capsules & Smart Action Capsules to full-pill Win32 Acrylic blur with soft 1px inner specular highlights.',
+      'rel-h': 'What’s New in v2.4.5',
+      'rel-1': 'Removed Win32 SetWindowRgn clipping and unified Desktop Pinned Capsules, Smart Action Capsules & Image Quick-Access to smooth Windows 11 native 8px DWM corners with persistent Acrylic blur.',
       'rel-2': 'Added global Display Font & optional Code Monospace Font pickers (presets + Windows installed fonts) with live dual-line preview.',
       'rel-3': 'Added Display Font Size (4 quick presets + 11–18px slider) with multi-resolution clamps for compact and hi-res displays.',
       'rel-4': 'Fixed Context Menu empty grid gaps when optional modules are disabled using adaptive auto-fill columns.',
@@ -503,14 +503,14 @@
     },
     {
       id: 2, app: 'Snipping', tagZh: '1920×1080', tagEn: '1920×1080', kind: 'ocr',
-      title: 'Release_Notes_v2.4.3.png',
+      title: 'Release_Notes_v2.4.5.png',
       subZh: '离线 OCR 已建索引', subEn: 'Offline OCR Indexed',
-      ocrZh: 'OCR: LikePaste v2.4.3 发布', ocrEn: 'OCR: LikePaste v2.4.3 Release'
+      ocrZh: 'OCR: LikePaste v2.4.5 发布', ocrEn: 'OCR: LikePaste v2.4.5 Release'
     },
     {
       id: 3, app: 'TipTap', tagZh: 'Markdown', tagEn: 'Markdown', kind: 'md',
       title: 'Weekly Sync & LaTeX',
-      subZh: 'E = mc^2 · [x] 发布 v2.4.3', subEn: 'E = mc^2 · [x] Ship v2.4.3',
+      subZh: 'E = mc^2 · [x] 发布 v2.4.5', subEn: 'E = mc^2 · [x] Ship v2.4.5',
       ocrZh: '', ocrEn: ''
     }
   ];
@@ -1134,12 +1134,12 @@
       resEn: '✓ https://github.com/Muyky/LikePaste'
     },
     json: {
-      raw: '{"app":"LikePaste","version":"2.4.3","offline":true}',
+      raw: '{"app":"LikePaste","version":"2.4.5","offline":true}',
       badgeZh: '开发调试 · JSON', badgeEn: 'Dev · Minified JSON',
       titleZh: '检测到单行压缩 JSON', titleEn: 'Minified JSON Detected',
       actZh: '格式化美化', actEn: 'Format JSON',
-      resZh: '{\n  "app": "LikePaste",\n  "version": "2.4.3",\n  "offline": true\n}',
-      resEn: '{\n  "app": "LikePaste",\n  "version": "2.4.3",\n  "offline": true\n}'
+      resZh: '{\n  "app": "LikePaste",\n  "version": "2.4.5",\n  "offline": true\n}',
+      resEn: '{\n  "app": "LikePaste",\n  "version": "2.4.5",\n  "offline": true\n}'
     }
   };
   var activeSmartKey = 'doi';
@@ -1335,7 +1335,7 @@
   var stackItems = [
     { keyEn: 'Name', keyZh: '姓名', val: 'Muyky' },
     { keyEn: 'Email', keyZh: '邮箱', val: 'dev@likepaste.app' },
-    { keyEn: 'Version', keyZh: '版本', val: 'v2.4.3' }
+    { keyEn: 'Version', keyZh: '版本', val: 'v2.4.5' }
   ];
   var stackCursor = 0;
 

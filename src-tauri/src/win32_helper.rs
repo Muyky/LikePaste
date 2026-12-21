@@ -421,31 +421,6 @@ pub mod platform {
         }
     }
 
-    /// Clips a window to a full-pill rounded rectangle matching its physical pixel bounds.
-    pub fn apply_window_pill_region(hwnd_raw: isize, width: i32, height: i32) {
-        if width <= 0 || height <= 0 {
-            return;
-        }
-        unsafe {
-            use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
-            let hrgn = CreateRoundRectRgn(0, 0, width + 1, height + 1, height, height);
-            if !hrgn.is_invalid() {
-                let res = SetWindowRgn(HWND(hwnd_raw as *mut _), hrgn, true);
-                if res == 0 {
-                    let _ = DeleteObject(hrgn);
-                }
-            }
-        }
-    }
-
-    /// Clears any custom window region, restoring the default rectangular/DWM frame.
-    pub fn clear_window_pill_region(hwnd_raw: isize) {
-        unsafe {
-            use windows::Win32::Graphics::Gdi::{SetWindowRgn, HRGN};
-            let _ = SetWindowRgn(HWND(hwnd_raw as *mut _), HRGN::default(), true);
-        }
-    }
-
     pub fn list_system_fonts() -> Vec<String> {
         use std::collections::HashSet;
         use windows::Win32::Graphics::Gdi::{
@@ -2278,8 +2253,6 @@ pub mod platform {
     pub fn apply_persistent_acrylic(_hwnd_raw: isize, _tint: (u8, u8, u8, u8), _is_dark: bool) {}
     pub fn clear_persistent_acrylic(_hwnd_raw: isize, _is_dark: bool) {}
     pub fn is_windows_dark_theme() -> bool { false }
-    pub fn apply_window_pill_region(_hwnd_raw: isize, _width: i32, _height: i32) {}
-    pub fn clear_window_pill_region(_hwnd_raw: isize) {}
     pub fn list_system_fonts() -> Vec<String> { Vec::new() }
     pub fn is_launch_at_startup_enabled() -> bool { false }
     pub fn set_launch_at_startup(_enabled: bool) -> Result<(), String> { Ok(()) }

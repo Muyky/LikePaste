@@ -2,6 +2,14 @@
 
 All notable changes to **LikePaste** will be documented in this file.
 
+## [2.4.5] - 2026-12-21
+
+### Fixed
+- **Capsule Square Border & Drag White Flash**: Removed Win32 `SetWindowRgn` clipping on Desktop Pinned Capsules and Smart Action Capsules (which forced Windows 11 DWM off hardware composition, causing outer square borders and white background flashes while dragging under `glass`/`frost`).
+
+### Improved
+- **Unified Native DWM `8px` Glass Capsules & Floating Image Overlay**: Standardized Desktop Pinned Capsules (`36px` height), Smart Action Capsules (`40px` height), and Image Quick-Access floating cards & multi-card batch bar to Windows 11 native `DWMWCP_ROUND` (`8px`) smooth corners with persistent Acrylic blur and soft 1px inner specular highlights in `glass`/`frost` modes (`solid` keeps `rounded-full` / `rounded-2xl`).
+
 ## [2.4.3] - 2026-12-21
 
 ### Added
