@@ -36,19 +36,34 @@ export const ScratchpadWindow: React.FC = () => {
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const [copiedMsg, setCopiedMsg] = useState(false);
   const [alwaysOnTop, setAlwaysOnTop] = useState(true);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const contentRef = useRef(content);
   contentRef.current = content;
   const dirtyRef = useRef(false);
+  const inFlightSaveRef = useRef(false);
 
-  const flushPendingSave = async () => {
+  const flushPendingSave = async (): Promise<boolean> => {
     if (saveTimerRef.current) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
-    if (dirtyRef.current) {
-      dirtyRef.current = false;
-      await saveScratchpadContent(contentRef.current).catch(() => {});
+    if (!dirtyRef.current) return true;
+    const snapshot = contentRef.current;
+    inFlightSaveRef.current = true;
+    try {
+      await saveScratchpadContent(snapshot);
+      if (contentRef.current === snapshot) {
+        dirtyRef.current = false;
+      }
+      setSaveError(null);
+      return true;
+    } catch {
+      dirtyRef.current = true;
+      setSaveError('保存失败，请重试后再关闭');
+      return false;
+    } finally {
+      inFlightSaveRef.current = false;
     }
   };
 
@@ -73,9 +88,10 @@ export const ScratchpadWindow: React.FC = () => {
     let unFlush: (() => void) | undefined;
 
     void subscribeScratchpadUpdated((st) => {
-      dirtyRef.current = false;
-      setContent(st.content);
       setAutoCollect(st.autoCollect);
+      if (!dirtyRef.current && !inFlightSaveRef.current) {
+        setContent(st.content);
+      }
     }).then((fn) => {
       unPad = fn;
     });
@@ -87,8 +103,8 @@ export const ScratchpadWindow: React.FC = () => {
     void import('@tauri-apps/api/event')
       .then(({ listen }) =>
         listen('flush-and-destroy', () => {
-          void flushPendingSave().finally(() => {
-            void confirmWindowDestroy('scratchpad');
+          void flushPendingSave().then((ok) => {
+            if (ok) void confirmWindowDestroy('scratchpad');
           });
         })
       )
@@ -101,15 +117,16 @@ export const ScratchpadWindow: React.FC = () => {
 
     const onFocus = () => {
       void getScratchpadState().then((st) => {
-        dirtyRef.current = false;
-        setContent(st.content);
         setAutoCollect(st.autoCollect);
+        if (!dirtyRef.current && !inFlightSaveRef.current) {
+          setContent(st.content);
+        }
       });
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        void flushPendingSave().finally(() => {
-          void closeScratchpadWindow();
+        void flushPendingSave().then((ok) => {
+          if (ok) void closeScratchpadWindow();
         });
       }
     };
@@ -129,10 +146,25 @@ export const ScratchpadWindow: React.FC = () => {
   const handleChangeContent = (next: string) => {
     setContent(next);
     dirtyRef.current = true;
+    setSaveError(null);
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     saveTimerRef.current = window.setTimeout(() => {
-      dirtyRef.current = false;
-      void saveScratchpadContent(next);
+      saveTimerRef.current = null;
+      inFlightSaveRef.current = true;
+      void saveScratchpadContent(next)
+        .then(() => {
+          if (contentRef.current === next) {
+            dirtyRef.current = false;
+          }
+          setSaveError(null);
+        })
+        .catch(() => {
+          dirtyRef.current = true;
+          setSaveError('保存失败，请重试后再关闭');
+        })
+        .finally(() => {
+          inFlightSaveRef.current = false;
+        });
     }, 300);
   };
 
@@ -211,8 +243,8 @@ export const ScratchpadWindow: React.FC = () => {
             type="button"
             title="隐藏收集箱 (Esc)"
             onClick={() =>
-              void flushPendingSave().finally(() => {
-                void closeScratchpadWindow();
+              void flushPendingSave().then((ok) => {
+                if (ok) void closeScratchpadWindow();
               })
             }
             className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-900/6 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
@@ -306,7 +338,9 @@ export const ScratchpadWindow: React.FC = () => {
 
       {/* Footer Actions */}
       <footer className="flex h-12 shrink-0 items-center justify-between gap-2 border-t border-slate-900/8 px-3.5 dark:border-white/10">
-        <span className="text-[10.5px] text-slate-400">自动保存 · 重启不丢失</span>
+        <span className={`text-[10.5px] ${saveError ? 'font-medium text-red-500' : 'text-slate-400'}`}>
+          {saveError || '自动保存 · 重启不丢失'}
+        </span>
         <div className="flex items-center gap-2">
           <button
             type="button"

@@ -9,18 +9,6 @@ pub enum OverlayMode {
 }
 
 impl OverlayMode {
-    #[allow(dead_code)]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            OverlayMode::Idle => "idle",
-            OverlayMode::Toast => "toast",
-            OverlayMode::SmartAction => "smart-action",
-            OverlayMode::ImageQuickAccess => "image-quick-access",
-            OverlayMode::DragGhost => "drag-ghost",
-            OverlayMode::PopupMenu => "popup-menu",
-        }
-    }
-
     pub fn priority(self) -> u8 {
         match self {
             OverlayMode::Idle => 0,

@@ -96,7 +96,7 @@ export type WheelSizingResult =
 
 /**
  * Computes the next sizing state for Ctrl+Wheel (primary card dimension per layout)
- * and Ctrl+Shift+Wheel (panel / list column width, never blocked by cardWidthLocked).
+ * and Ctrl+Shift+Wheel (panel / list column width). Both respect cardWidthLocked.
  */
 export function computeWheelSizingUpdate(
   base: AppSettings,
@@ -104,6 +104,10 @@ export function computeWheelSizingUpdate(
   dir: 1 | -1,
   shiftKey: boolean
 ): WheelSizingResult {
+  if (base.cardWidthLocked) {
+    return { kind: 'locked' };
+  }
+
   if (shiftKey) {
     if (layoutMode === 'side-left' || layoutMode === 'side-right') {
       const cur = clampSideDrawerWidth(base.sideDrawerWidth);
@@ -141,10 +145,6 @@ export function computeWheelSizingUpdate(
       };
     }
     return null;
-  }
-
-  if (base.cardWidthLocked) {
-    return { kind: 'locked' };
   }
 
   if (layoutMode === 'side-left' || layoutMode === 'side-right') {

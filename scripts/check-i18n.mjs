@@ -155,7 +155,6 @@ const ALLOWLIST_UI = new Set([
 
 const SKIP_FULL_LITERAL_FILES = new Set([
   'src/lib/i18n.ts',
-  'src/components/OnboardingModal.tsx',
   'src/components/ShortcutCheatsheetModal.tsx',
 ]);
 

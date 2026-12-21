@@ -25,6 +25,7 @@ import {
 import { openImageStudio, openPinImageWindow, resolveImageSrc, startNativeFileDrag } from '../lib/api';
 import { ImageStage } from './ImageStage';
 import { LazyMarkdownEditor } from './LazyMarkdownEditor';
+import { hasComplexMarkdown } from '../lib/markdownGuard';
 import { FilesPreviewCard } from './RichContentPreviews';
 import {
   formatRelativeTime,
@@ -306,7 +307,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
               onClick={() => {
                 if (!mdMode) {
                   setMdMode(true);
-                  setMdSourceMode(false);
+                  setMdSourceMode(hasComplexMarkdown(draftText));
                 } else if (!mdSourceMode) {
                   setMdSourceMode(true);
                 } else {
@@ -610,7 +611,10 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
         ) : item.contentType === 'text' && markdownPreviewEnabled && !mdMode ? (
           <div
             data-user-content="1"
-            onDoubleClick={() => setMdMode(true)}
+            onDoubleClick={() => {
+              setMdMode(true);
+              setMdSourceMode(hasComplexMarkdown(draftText));
+            }}
             title="双击进入 Markdown 编辑"
             className="min-h-full cursor-text p-1 text-slate-700 dark:text-slate-200"
           >

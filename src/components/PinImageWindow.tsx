@@ -47,6 +47,7 @@ import {
 } from '../lib/api';
 import { translate } from '../lib/i18n';
 import { TYPE_META } from '../lib/itemUtils';
+import { hasComplexMarkdown } from '../lib/markdownGuard';
 import { useTheme } from '../hooks/useTheme';
 import type { AppLanguage, ClipboardItem, PinnedCard, ThemeMode } from '../types';
 import { LiveTextImage } from './LiveTextImage';
@@ -57,43 +58,43 @@ const STICKY_THEMES = [
     id: 'default',
     dot: '#64748B',
     solid: 'bg-white/97 text-slate-800 border-slate-900/10 dark:bg-zinc-900/96 dark:text-slate-100 dark:border-white/12',
-    glass: 'bg-white/76 text-slate-800 border-white/72 dark:bg-zinc-900/74 dark:text-slate-100 dark:border-white/18',
-    frost: 'bg-white/54 text-slate-900 border-white/80 dark:bg-zinc-900/52 dark:text-slate-100 dark:border-white/22',
+    glass: 'bg-white/52 text-slate-900 border-white/55 dark:bg-zinc-900/46 dark:text-slate-100 dark:border-white/16',
+    frost: 'bg-white/52 text-slate-900 border-white/62 dark:bg-zinc-900/48 dark:text-slate-100 dark:border-white/20',
   },
   {
     id: 'yellow',
     dot: '#F59E0B',
     solid: 'bg-amber-50/97 text-amber-950 border-amber-400/32 dark:bg-amber-950/94 dark:text-amber-50 dark:border-amber-400/28',
-    glass: 'bg-amber-50/78 text-amber-950 border-amber-300/48 dark:bg-amber-950/74 dark:text-amber-50 dark:border-amber-400/30',
-    frost: 'bg-amber-50/58 text-amber-950 border-amber-200/62 dark:bg-amber-950/54 dark:text-amber-50 dark:border-amber-400/32',
+    glass: 'bg-amber-50/54 text-amber-950 border-amber-300/42 dark:bg-amber-950/46 dark:text-amber-50 dark:border-amber-400/28',
+    frost: 'bg-amber-50/54 text-amber-950 border-amber-200/54 dark:bg-amber-950/48 dark:text-amber-50 dark:border-amber-400/30',
   },
   {
     id: 'blue',
     dot: '#3B82F6',
     solid: 'bg-sky-50/97 text-sky-950 border-sky-400/32 dark:bg-slate-900/95 dark:text-sky-50 dark:border-sky-400/28',
-    glass: 'bg-sky-50/78 text-sky-950 border-sky-300/48 dark:bg-slate-900/74 dark:text-sky-50 dark:border-sky-400/30',
-    frost: 'bg-sky-50/58 text-sky-950 border-sky-200/62 dark:bg-slate-900/54 dark:text-sky-50 dark:border-sky-400/32',
+    glass: 'bg-sky-50/54 text-sky-950 border-sky-300/42 dark:bg-slate-900/46 dark:text-sky-50 dark:border-sky-400/28',
+    frost: 'bg-sky-50/54 text-sky-950 border-sky-200/54 dark:bg-slate-900/48 dark:text-sky-50 dark:border-sky-400/30',
   },
   {
     id: 'green',
     dot: '#10B981',
     solid: 'bg-emerald-50/97 text-emerald-950 border-emerald-400/32 dark:bg-emerald-950/94 dark:text-emerald-50 dark:border-emerald-400/28',
-    glass: 'bg-emerald-50/78 text-emerald-950 border-emerald-300/48 dark:bg-emerald-950/74 dark:text-emerald-50 dark:border-emerald-400/30',
-    frost: 'bg-emerald-50/58 text-emerald-950 border-emerald-200/62 dark:bg-emerald-950/54 dark:text-emerald-50 dark:border-emerald-400/32',
+    glass: 'bg-emerald-50/54 text-emerald-950 border-emerald-300/42 dark:bg-emerald-950/46 dark:text-emerald-50 dark:border-emerald-400/28',
+    frost: 'bg-emerald-50/54 text-emerald-950 border-emerald-200/54 dark:bg-emerald-950/48 dark:text-emerald-50 dark:border-emerald-400/30',
   },
   {
     id: 'pink',
     dot: '#EC4899',
     solid: 'bg-rose-50/97 text-rose-950 border-rose-400/32 dark:bg-rose-950/94 dark:text-rose-50 dark:border-rose-400/28',
-    glass: 'bg-rose-50/78 text-rose-950 border-rose-300/48 dark:bg-rose-950/74 dark:text-rose-50 dark:border-rose-400/30',
-    frost: 'bg-rose-50/58 text-rose-950 border-rose-200/62 dark:bg-rose-950/54 dark:text-rose-50 dark:border-rose-400/32',
+    glass: 'bg-rose-50/54 text-rose-950 border-rose-300/42 dark:bg-rose-950/46 dark:text-rose-50 dark:border-rose-400/28',
+    frost: 'bg-rose-50/54 text-rose-950 border-rose-200/54 dark:bg-rose-950/48 dark:text-rose-50 dark:border-rose-400/30',
   },
   {
     id: 'purple',
     dot: '#8B5CF6',
     solid: 'bg-violet-50/97 text-violet-950 border-violet-400/32 dark:bg-violet-950/94 dark:text-violet-50 dark:border-violet-400/28',
-    glass: 'bg-violet-50/78 text-violet-950 border-violet-300/48 dark:bg-violet-950/74 dark:text-violet-50 dark:border-violet-400/30',
-    frost: 'bg-violet-50/58 text-violet-950 border-violet-200/62 dark:bg-violet-950/54 dark:text-violet-50 dark:border-violet-400/32',
+    glass: 'bg-violet-50/54 text-violet-950 border-violet-300/42 dark:bg-violet-950/46 dark:text-violet-50 dark:border-violet-400/28',
+    frost: 'bg-violet-50/54 text-violet-950 border-violet-200/54 dark:bg-violet-950/48 dark:text-violet-50 dark:border-violet-400/30',
   },
 ] as const;
 
@@ -1641,7 +1642,7 @@ export const PinImageWindow: React.FC = () => {
       onDragEnd={handleExternalDragEnd}
       onWheel={handleWheel}
       onContextMenu={handleContextMenu}
-      className={`relative flex h-screen w-screen flex-col overflow-hidden rounded-2xl border ${ctrlHeld && hovered ? 'ring-2 ring-blue-500/75' : ''} ${activeSurfaceCls}`}
+      className={`relative flex h-screen w-screen flex-col overflow-hidden border ${cardSurfaceStyle === 'solid' ? 'rounded-2xl' : 'rounded-[8px]'} ${ctrlHeld && hovered ? 'ring-2 ring-blue-500/75' : ''} ${activeSurfaceCls}`}
     >
       {/* Borderless Minimal Draggable Header */}
       <header
@@ -1827,6 +1828,11 @@ export const PinImageWindow: React.FC = () => {
                   language.startsWith('en') ? 'Markdown WYSIWYG' : 'Markdown 所见即所得'
                 }
                 onClick={() => {
+                  if (!mdRender && hasComplexMarkdown(noteDraft)) {
+                    setEditingNote(true);
+                    flashHint(language.startsWith('en') ? 'Source mode protects tables/math' : '检测到表格或公式，已自动使用源码模式以保护格式');
+                    return;
+                  }
                   if (editingNote) setEditingNote(false);
                   setMdRender((v) => !v);
                 }}
@@ -1943,7 +1949,12 @@ export const PinImageWindow: React.FC = () => {
             onDoubleClick={() => {
               if (!isEditable) return;
               if (item.contentType === 'text' && markdownPreviewEnabled) {
-                setMdRender(true);
+                if (hasComplexMarkdown(noteDraft)) {
+                  setEditingNote(true);
+                  flashHint(language.startsWith('en') ? 'Source mode protects tables/math' : '检测到表格或公式，已自动使用源码模式以保护格式');
+                } else {
+                  setMdRender(true);
+                }
               } else {
                 setEditingNote(true);
               }

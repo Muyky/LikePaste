@@ -55,6 +55,7 @@ const LazyMarkdownView = React.lazy(() =>
   import('./MarkdownView').then((m) => ({ default: m.MarkdownView }))
 );
 import { translate } from '../lib/i18n';
+import { hasComplexMarkdown } from '../lib/markdownGuard';
 import { useTheme } from '../hooks/useTheme';
 const LazyQrCodeModal = React.lazy(() =>
   import('./QrCodeModal').then((m) => ({ default: m.QrCodeModal }))
@@ -649,6 +650,17 @@ export const QuickLookWindow: React.FC = () => {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (qrOpen) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          setQrOpen(false);
+        }
+        return;
+      }
+      if (imageEditMode) {
+        return;
+      }
       const activeEl = document.activeElement as HTMLElement | null;
       const inEditable =
         activeEl?.tagName === 'TEXTAREA' ||
@@ -752,7 +764,7 @@ export const QuickLookWindow: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [item, draftText, isEditableText, flushSave, handleCopyImage, handleSaveImage, findOpen, exitTextEditMode]);
+  }, [item, draftText, isEditableText, flushSave, handleCopyImage, handleSaveImage, findOpen, exitTextEditMode, imageEditMode, qrOpen, mdMode]);
 
   if (!item) {
     return (
@@ -905,7 +917,7 @@ export const QuickLookWindow: React.FC = () => {
             'relative flex shrink-0 items-center gap-1 transition-opacity duration-150',
             headerHovered || imageEditMode || findOpen || editingTitle || moreMenuOpen
               ? 'pointer-events-auto opacity-100'
-              : 'pointer-events-none opacity-0',
+              : 'pointer-events-none opacity-0 focus-within:pointer-events-auto focus-within:opacity-100',
           ].join(' ')}
         >
           {/* Prev / Next Navigation Pill */}
@@ -961,7 +973,11 @@ export const QuickLookWindow: React.FC = () => {
                 ) {
                   setTextEditMode(false);
                   setMdMode(true);
-                  setMdSourceMode(false);
+                  const forceSrc = hasComplexMarkdown(draftText);
+                  setMdSourceMode(forceSrc);
+                  if (forceSrc) {
+                    flashQuickToast(language === 'en-US' ? 'Source mode protects tables/math' : '检测到表格或公式，已自动使用源码模式以保护格式');
+                  }
                 } else {
                   enterTextEditMode();
                 }
@@ -1017,6 +1033,10 @@ export const QuickLookWindow: React.FC = () => {
               onClick={() => {
                 if (item.contentType === 'text') {
                   if (isWysiwygEditing) {
+                    if (mdSourceMode && hasComplexMarkdown(draftText)) {
+                      flashQuickToast(language === 'en-US' ? 'Source mode protects tables/math' : '检测到表格或公式，已自动使用源码模式以保护格式');
+                      return;
+                    }
                     setMdSourceMode((v) => !v);
                   } else if (textEditMode) {
                     exitTextEditMode();
@@ -1571,7 +1591,11 @@ export const QuickLookWindow: React.FC = () => {
               if (wysiwygMarkdownEnabled) {
                 setTextEditMode(false);
                 setMdMode(true);
-                setMdSourceMode(false);
+                const forceSrc = hasComplexMarkdown(draftText);
+                setMdSourceMode(forceSrc);
+                if (forceSrc) {
+                  flashQuickToast(language === 'en-US' ? 'Source mode protects tables/math' : '检测到表格或公式，已自动使用源码模式以保护格式');
+                }
               } else {
                 enterTextEditMode();
               }

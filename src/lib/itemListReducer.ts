@@ -5,6 +5,7 @@ export interface ListFilterContext {
   activeType: string;
   activePinboardId: number | null;
   isSimilarMode: boolean;
+  hasExtraImageFilter?: boolean;
   pageSize: number;
 }
 
@@ -13,7 +14,7 @@ export function applyItemCreated(
   created: ClipboardItem,
   ctx: ListFilterContext
 ): { items: ClipboardItem[]; inserted: boolean } {
-  if (ctx.isSimilarMode || ctx.query.trim().length > 0) {
+  if (ctx.isSimilarMode || ctx.query.trim().length > 0 || ctx.hasExtraImageFilter) {
     return { items, inserted: false };
   }
   if (ctx.activeType !== 'all') {

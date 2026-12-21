@@ -1008,6 +1008,36 @@ const ZH_TO_EN_EXACT: Record<string, string> = {
   '预览级 Live Text & 离线双语 OCR': 'QuickLook Live Text & Offline Bilingual OCR',
   '空格预览图片时，可滚轮锚点缩放（最高 800%）、双击切换 100% 实际像素，并在图片任意空白处起手划选词级文字。':
     'Press Space to zoom images up to 800%, double-click for 100% actual size, and drag anywhere to select words.',
+  '界面尺寸已锁定，可在「设置 → 形态与尺寸」解锁':
+    'UI sizes are locked — unlock in Settings → Layouts & Size',
+  '选择你的界面语言 / Choose Your Language': 'Choose Your Language',
+  '后续随时可在「设置 → 常规」中切换 · You can change this anytime in Settings':
+    'You can change this anytime in Settings → General',
+  '中文': 'Chinese',
+  '全部界面、引导与快捷键提示使用简体中文':
+    'Use Simplified Chinese for all panels, guides, and shortcuts',
+  'Language / 语言': 'Language',
+  '选择语言 / Language': 'Language',
+  '点击解锁全部界面尺寸': 'Click to unlock all panel & card sizes',
+  '点击统一锁定所有面板与卡片尺寸': 'Click to lock all panel & card sizes',
+  '已锁定：禁止拖拽边缘、滚轮及滑块改尺寸（仍自动适配多分辨率屏幕）':
+    'Locked: edge drag, wheel resize, and sliders are disabled (multi-DPI auto-fit stays active)',
+  '也可直接拖拽面板边缘或 Ctrl+滚轮调整':
+    'You can also drag panel edges or use Ctrl+Wheel',
+  '已锁定全部界面尺寸': 'All UI sizes locked',
+  '已解锁界面尺寸': 'UI sizes unlocked',
+  '已锁定全部尺寸': 'All Sizes Locked',
+  '锁定全部尺寸': 'Lock All Sizes',
+  '检测到表格或公式，已自动使用源码模式以保护格式':
+    'Table or math detected — opened in source mode to protect formatting',
+  '保存失败，请重试后再关闭': 'Save failed — please retry before closing',
+  '已锁定：禁止拖拽主面板边缘、滚轮及上方滑块改尺寸（仍自动适配多分辨率屏幕）':
+    'Locked: main panel edge drag, wheel resize, and sliders above are disabled (multi-DPI auto-fit stays active)',
+  '已锁定面板尺寸': 'Panel Sizes Locked',
+  '锁定面板尺寸': 'Lock Panel Sizes',
+  '已解锁面板尺寸': 'Panel sizes unlocked',
+  '点击解锁主面板与卡片尺寸': 'Click to unlock main panel & card sizes',
+  '点击锁定主面板与卡片尺寸': 'Click to lock main panel & card sizes',
   '内置 Windows 离线 OCR 支持中英双语智能复验；右侧「文字提取」抽屉可自由拖宽，切换「还原图片排版」或「智能合并断行」。':
     'Built-in Windows offline OCR supports bilingual CN/EN verification; resize the Text Extract drawer to switch Keep Layout or Smart Merge.',
   '后台自动为非敏感截图建立文字索引，搜索框直接搜到图内文字。':

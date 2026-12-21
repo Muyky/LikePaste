@@ -471,6 +471,7 @@ export function App() {
     activeType,
     activePinboardId,
     isSimilarMode: Boolean(similarSourceItem),
+    hasExtraImageFilter: Boolean(imageColor || imageAspect),
     pageSize: PAGE_SIZE,
   });
   filterCtxRef.current = {
@@ -478,8 +479,13 @@ export function App() {
     activeType,
     activePinboardId,
     isSimilarMode: Boolean(similarSourceItem),
+    hasExtraImageFilter: Boolean(imageColor || imageAspect),
     pageSize: PAGE_SIZE,
   };
+
+  useEffect(() => {
+    setSimilarSourceItem(null);
+  }, [activePinboardId, activeType]);
 
   const debouncedRefreshTimerRef = useRef<number | null>(null);
   const scheduleDebouncedRefresh = useCallback(() => {
@@ -934,6 +940,10 @@ export function App() {
   const handleStartShelfHeightResize = useCallback(
     (direction: 'up' | 'down', e: React.MouseEvent) => {
       e.preventDefault();
+      if (settings.cardWidthLocked) {
+        showToast('界面尺寸已锁定，可在「设置 → 形态与尺寸」解锁');
+        return;
+      }
       const startScreenY = e.screenY;
       const startHeight = settings.shelfHeight || 340;
       let latestHeight = startHeight;
@@ -962,12 +972,16 @@ export function App() {
       window.addEventListener('mousemove', onMouseMove);
       window.addEventListener('mouseup', onMouseUp);
     },
-    [settings.shelfHeight, showToast]
+    [settings.shelfHeight, settings.cardWidthLocked, showToast]
   );
 
   const handleStartSideWidthResize = useCallback(
     (direction: 'left' | 'right', e: React.MouseEvent) => {
       e.preventDefault();
+      if (settings.cardWidthLocked) {
+        showToast('界面尺寸已锁定，可在「设置 → 形态与尺寸」解锁');
+        return;
+      }
       const startScreenX = e.screenX;
       const startWidth = settings.sideDrawerWidth || 396;
       let latestWidth = startWidth;
@@ -996,13 +1010,17 @@ export function App() {
       window.addEventListener('mousemove', onMouseMove);
       window.addEventListener('mouseup', onMouseUp);
     },
-    [settings.sideDrawerWidth, showToast]
+    [settings.sideDrawerWidth, settings.cardWidthLocked, showToast]
   );
 
   const handleStartPopoverResize = useCallback(
     (e: React.MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      if (settings.cardWidthLocked) {
+        showToast('界面尺寸已锁定，可在「设置 → 形态与尺寸」解锁');
+        return;
+      }
       const startScreenX = e.screenX;
       const startScreenY = e.screenY;
       const startW = settings.popoverWidth || 340;
@@ -1034,7 +1052,7 @@ export function App() {
       window.addEventListener('mousemove', onMouseMove);
       window.addEventListener('mouseup', onMouseUp);
     },
-    [settings.popoverWidth, settings.popoverHeight, showToast]
+    [settings.popoverWidth, settings.popoverHeight, settings.cardWidthLocked, showToast]
   );
 
   // Compute virtualized horizontal window (bottom / top)
@@ -1942,6 +1960,19 @@ export function App() {
         return;
       }
 
+      if (pendingDeleteConfirm) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          cancelPendingDelete();
+          return;
+        }
+        if (!inInput && (e.key === 'Enter' || e.key === 'Delete')) {
+          e.preventDefault();
+          void confirmPendingDelete();
+          return;
+        }
+      }
+
       if (e.key === 'Escape') {
         e.preventDefault();
         if (selectedIds.length > 0) {
@@ -1958,22 +1989,26 @@ export function App() {
       if (isHorizontal) {
         if (!inInput && e.key === 'ArrowRight') {
           e.preventDefault();
+          if (selectedIds.length > 0 && !e.shiftKey) setSelectedIds([]);
           setSelectedIndex((prev) => Math.min(prev + 1, Math.max(0, items.length - 1)));
           return;
         }
         if (!inInput && e.key === 'ArrowLeft') {
           e.preventDefault();
+          if (selectedIds.length > 0 && !e.shiftKey) setSelectedIds([]);
           setSelectedIndex((prev) => Math.max(prev - 1, 0));
           return;
         }
       } else {
         if (e.key === 'ArrowDown' || (!inInput && e.key === 'ArrowRight')) {
           e.preventDefault();
+          if (selectedIds.length > 0 && !e.shiftKey) setSelectedIds([]);
           setSelectedIndex((prev) => Math.min(prev + 1, Math.max(0, items.length - 1)));
           return;
         }
         if (e.key === 'ArrowUp' || (!inInput && e.key === 'ArrowLeft')) {
           e.preventDefault();
+          if (selectedIds.length > 0 && !e.shiftKey) setSelectedIds([]);
           setSelectedIndex((prev) => Math.max(prev - 1, 0));
           return;
         }
@@ -2058,19 +2093,6 @@ export function App() {
         return;
       }
 
-      if (pendingDeleteConfirm) {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          cancelPendingDelete();
-          return;
-        }
-        if (!inInput && (e.key === 'Enter' || e.key === 'Delete')) {
-          e.preventDefault();
-          void confirmPendingDelete();
-          return;
-        }
-      }
-
       if (
         !inInput &&
         !pendingDeleteConfirm &&
@@ -2093,6 +2115,12 @@ export function App() {
         if (selectedIds.length > 1) {
           e.preventDefault();
           armPendingDelete(selectedIds, 'batch');
+          return;
+        }
+        if (selectedIds.length === 1) {
+          e.preventDefault();
+          void handleDelete(selectedIds[0]);
+          setSelectedIds([]);
           return;
         }
         if (items[selectedIndex]) {
@@ -2142,6 +2170,16 @@ export function App() {
   ]);
 
   const cardWidthSaveTimerRef = useRef<number | null>(null);
+  const pendingSizePatchRef = useRef<Partial<AppSettings>>({});
+
+  useEffect(() => {
+    return () => {
+      if (cardWidthSaveTimerRef.current) {
+        window.clearTimeout(cardWidthSaveTimerRef.current);
+        cardWidthSaveTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const handleCtrlWheelWidthAdjust = (e: React.WheelEvent<HTMLDivElement>): boolean => {
     if (!(e.ctrlKey || e.metaKey)) return false;
@@ -2151,11 +2189,17 @@ export function App() {
     const res = computeWheelSizingUpdate(base, layoutMode, dir, e.shiftKey);
     if (!res) return true;
     if (res.kind === 'locked') {
-      showToast('卡片尺寸已锁定（可在设置中解锁）');
+      showToast('界面尺寸已锁定，可在「设置 → 形态与尺寸」解锁');
       return true;
     }
 
     const { nextSettings, label, value, resizeTarget } = res;
+    if (nextSettings.cardWidth !== base.cardWidth) pendingSizePatchRef.current.cardWidth = nextSettings.cardWidth;
+    if (nextSettings.drawerCardHeight !== base.drawerCardHeight) pendingSizePatchRef.current.drawerCardHeight = nextSettings.drawerCardHeight;
+    if (nextSettings.listRowHeight !== base.listRowHeight) pendingSizePatchRef.current.listRowHeight = nextSettings.listRowHeight;
+    if (nextSettings.sideDrawerWidth !== base.sideDrawerWidth) pendingSizePatchRef.current.sideDrawerWidth = nextSettings.sideDrawerWidth;
+    if (nextSettings.popoverWidth !== base.popoverWidth) pendingSizePatchRef.current.popoverWidth = nextSettings.popoverWidth;
+    if (nextSettings.popoverHeight !== base.popoverHeight) pendingSizePatchRef.current.popoverHeight = nextSettings.popoverHeight;
     settingsRef.current = nextSettings;
     setSettings(nextSettings);
     if (resizeTarget === 'sideDrawer') {
@@ -2166,8 +2210,13 @@ export function App() {
     showToast(`${label} ${value}px`);
     if (cardWidthSaveTimerRef.current) window.clearTimeout(cardWidthSaveTimerRef.current);
     cardWidthSaveTimerRef.current = window.setTimeout(() => {
-      if (settingsLoadedRef.current && nextSettings) {
-        void saveSettings(nextSettings).catch(() => {});
+      cardWidthSaveTimerRef.current = null;
+      const patch = pendingSizePatchRef.current;
+      pendingSizePatchRef.current = {};
+      if (settingsLoadedRef.current && Object.keys(patch).length > 0) {
+        const merged = { ...settingsRef.current, ...patch };
+        settingsRef.current = merged;
+        void saveSettings(merged).catch(() => {});
       }
     }, 320);
     return true;
@@ -2985,7 +3034,7 @@ export function App() {
       ].join(' ')}
     >
       {/* Edge Drag Handles for live resizing */}
-      {layoutMode === 'bottom' && (
+      {!settings.cardWidthLocked && layoutMode === 'bottom' && (
         <div
           title="拖拽边缘可自由调整面板高度"
           onMouseDown={(e) => handleStartShelfHeightResize('up', e)}
@@ -2994,7 +3043,7 @@ export function App() {
           <span className="h-1 w-10 rounded-full bg-slate-400/0 transition-colors group-hover/resize:bg-blue-500/70" />
         </div>
       )}
-      {layoutMode === 'top' && (
+      {!settings.cardWidthLocked && layoutMode === 'top' && (
         <div
           title="拖拽边缘可自由调整面板高度"
           onMouseDown={(e) => handleStartShelfHeightResize('down', e)}
@@ -3003,7 +3052,7 @@ export function App() {
           <span className="h-1 w-10 rounded-full bg-slate-400/0 transition-colors group-hover/resize:bg-blue-500/70" />
         </div>
       )}
-      {layoutMode === 'side-right' && (
+      {!settings.cardWidthLocked && layoutMode === 'side-right' && (
         <div
           title="拖拽左边缘可调整抽屉宽度"
           onMouseDown={(e) => handleStartSideWidthResize('left', e)}
@@ -3012,7 +3061,7 @@ export function App() {
           <span className="h-10 w-1 rounded-full bg-slate-400/0 transition-colors group-hover/resize:bg-blue-500/70" />
         </div>
       )}
-      {layoutMode === 'side-left' && (
+      {!settings.cardWidthLocked && layoutMode === 'side-left' && (
         <div
           title="拖拽右边缘可调整抽屉宽度"
           onMouseDown={(e) => handleStartSideWidthResize('right', e)}
@@ -3405,34 +3454,38 @@ export function App() {
             <footer className="relative flex h-[24px] shrink-0 items-center justify-between border-t border-slate-900/8 px-2.5 pr-5 text-[10px] text-slate-400 dark:border-white/10 dark:text-slate-500">
               <span>↑ ↓ 选择 · Enter 粘贴 · Ctrl+L 切换</span>
               <span>{items.length} 条</span>
+              {!settings.cardWidthLocked && (
+                <div
+                  onMouseDown={handleStartPopoverResize}
+                  title="按住拖动调整就近浮窗尺寸"
+                  className="group absolute right-0 bottom-0 flex h-5 w-5 cursor-nwse-resize items-end justify-end p-1"
+                >
+                  <svg
+                    className="h-2.5 w-2.5 text-slate-400/70 transition-colors group-hover:text-blue-500 dark:text-slate-500 dark:group-hover:text-blue-400"
+                    viewBox="0 0 10 10"
+                    fill="none"
+                  >
+                    <path d="M9 1L1 9M9 5L5 9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+                  </svg>
+                </div>
+              )}
+            </footer>
+          ) : (
+            !settings.cardWidthLocked && (
               <div
                 onMouseDown={handleStartPopoverResize}
                 title="按住拖动调整就近浮窗尺寸"
-                className="group absolute right-0 bottom-0 flex h-5 w-5 cursor-nwse-resize items-end justify-end p-1"
+                className="group absolute right-0 bottom-0 z-30 flex h-5 w-5 cursor-nwse-resize items-end justify-end p-1"
               >
                 <svg
-                  className="h-2.5 w-2.5 text-slate-400/70 transition-colors group-hover:text-blue-500 dark:text-slate-500 dark:group-hover:text-blue-400"
+                  className="h-2.5 w-2.5 text-slate-400/60 transition-colors group-hover:text-blue-500 dark:text-slate-500 dark:group-hover:text-blue-400"
                   viewBox="0 0 10 10"
                   fill="none"
                 >
                   <path d="M9 1L1 9M9 5L5 9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
                 </svg>
               </div>
-            </footer>
-          ) : (
-            <div
-              onMouseDown={handleStartPopoverResize}
-              title="按住拖动调整就近浮窗尺寸"
-              className="group absolute right-0 bottom-0 z-30 flex h-5 w-5 cursor-nwse-resize items-end justify-end p-1"
-            >
-              <svg
-                className="h-2.5 w-2.5 text-slate-400/60 transition-colors group-hover:text-blue-500 dark:text-slate-500 dark:group-hover:text-blue-400"
-                viewBox="0 0 10 10"
-                fill="none"
-              >
-                <path d="M9 1L1 9M9 5L5 9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-              </svg>
-            </div>
+            )
           )}
         </>
       )}

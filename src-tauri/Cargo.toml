@@ -1,6 +1,6 @@
 [package]
 name = "likepaste"
-version = "2.4.1"
+version = "2.4.2"
 description = "LikePaste - Local-first, modern Windows clipboard manager & desktop sticky cards workspace"
 authors = ["LikePaste"]
 edition = "2021"
@@ -21,7 +21,6 @@ rusqlite = { version = "0.34", features = ["bundled"] }
 sha2 = "0.10"
 hex = "0.4"
 chrono = { version = "0.4", features = ["serde"] }
-window-vibrancy = "0.6"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 image = { version = "0.25", default-features = false, features = ["png", "bmp", "jpeg", "gif", "webp", "ico", "tiff"] }
 

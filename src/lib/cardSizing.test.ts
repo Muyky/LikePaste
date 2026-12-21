@@ -51,7 +51,7 @@ describe('cardSizing', () => {
     expect(popover && popover.kind === 'updated' && popover.nextSettings.listRowHeight).toBe(58);
   });
 
-  it('locks primary card size but never blocks Ctrl+Shift+Wheel panel width adjustment', () => {
+  it('locks both Ctrl+Wheel and Ctrl+Shift+Wheel across all layouts when cardWidthLocked is true', () => {
     const lockedSettings = { ...DEFAULT_APP_SETTINGS, cardWidthLocked: true };
 
     expect(computeWheelSizingUpdate(lockedSettings, 'bottom', 1, false)).toEqual({ kind: 'locked' });
@@ -61,28 +61,54 @@ describe('cardSizing', () => {
     expect(computeWheelSizingUpdate(lockedSettings, 'cursor-popover', 1, false)).toEqual({
       kind: 'locked',
     });
+    expect(computeWheelSizingUpdate(lockedSettings, 'center-spotlight', 1, false)).toEqual({
+      kind: 'locked',
+    });
 
-    const drawerWidth = computeWheelSizingUpdate(lockedSettings, 'side-left', 1, true);
-    expect(drawerWidth && drawerWidth.kind === 'updated' && drawerWidth.nextSettings.sideDrawerWidth).toBe(
-      412
-    );
-    expect(drawerWidth && drawerWidth.kind === 'updated' && drawerWidth.resizeTarget).toBe(
-      'sideDrawer'
-    );
+    expect(computeWheelSizingUpdate(lockedSettings, 'side-left', 1, true)).toEqual({
+      kind: 'locked',
+    });
+    expect(computeWheelSizingUpdate(lockedSettings, 'cursor-popover', -1, true)).toEqual({
+      kind: 'locked',
+    });
+    expect(computeWheelSizingUpdate(lockedSettings, 'center-spotlight', 1, true)).toEqual({
+      kind: 'locked',
+    });
+    expect(computeWheelSizingUpdate(lockedSettings, 'bottom', 1, true)).toEqual({
+      kind: 'locked',
+    });
 
-    const popoverWidth = computeWheelSizingUpdate(lockedSettings, 'cursor-popover', -1, true);
-    expect(popoverWidth && popoverWidth.kind === 'updated' && popoverWidth.nextSettings.popoverWidth).toBe(
-      324
-    );
-    expect(popoverWidth && popoverWidth.kind === 'updated' && popoverWidth.resizeTarget).toBe(
-      'popover'
-    );
+    const unlockedDrawer = computeWheelSizingUpdate(DEFAULT_APP_SETTINGS, 'side-left', 1, true);
+    expect(
+      unlockedDrawer && unlockedDrawer.kind === 'updated' && unlockedDrawer.nextSettings.sideDrawerWidth
+    ).toBe(412);
+    expect(
+      unlockedDrawer && unlockedDrawer.kind === 'updated' && unlockedDrawer.resizeTarget
+    ).toBe('sideDrawer');
 
-    const spotlightCol = computeWheelSizingUpdate(lockedSettings, 'center-spotlight', 1, true);
-    expect(spotlightCol && spotlightCol.kind === 'updated' && spotlightCol.nextSettings.cardWidth).toBe(
-      264
+    const unlockedPopover = computeWheelSizingUpdate(
+      DEFAULT_APP_SETTINGS,
+      'cursor-popover',
+      -1,
+      true
     );
+    expect(
+      unlockedPopover && unlockedPopover.kind === 'updated' && unlockedPopover.nextSettings.popoverWidth
+    ).toBe(324);
+    expect(
+      unlockedPopover && unlockedPopover.kind === 'updated' && unlockedPopover.resizeTarget
+    ).toBe('popover');
 
-    expect(computeWheelSizingUpdate(lockedSettings, 'bottom', 1, true)).toBeNull();
+    const unlockedSpotlight = computeWheelSizingUpdate(
+      DEFAULT_APP_SETTINGS,
+      'center-spotlight',
+      1,
+      true
+    );
+    expect(
+      unlockedSpotlight && unlockedSpotlight.kind === 'updated' && unlockedSpotlight.nextSettings.cardWidth
+    ).toBe(264);
+
+    expect(computeWheelSizingUpdate(DEFAULT_APP_SETTINGS, 'bottom', 1, true)).toBeNull();
   });
 });

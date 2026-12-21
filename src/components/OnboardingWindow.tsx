@@ -28,9 +28,10 @@ import { DEFAULT_APP_SETTINGS } from '../lib/defaultSettings';
 import { FULL_FEATURE_PRESET, MINIMAL_FEATURE_PRESET } from '../lib/featureFlags';
 import { useTheme } from '../hooks/useTheme';
 import { LayoutMiniPreview } from './LayoutSwitcherMenu';
+import appIcon from '../assets/app-icon.png';
 import type { AppSettings, CardSurfaceStyle, LayoutMode, ThemeMode } from '../types';
 
-const TOTAL_STEPS = 5;
+const TOTAL_STEPS = 6;
 
 export const OnboardingWindow: React.FC = () => {
   const [draft, setDraft] = useState<AppSettings>(() => ({ ...DEFAULT_APP_SETTINGS }));
@@ -99,6 +100,8 @@ export const OnboardingWindow: React.FC = () => {
     void saveSettings(next);
   };
 
+  const [saveError, setSaveError] = useState<string | null>(null);
+
   const handleFinish = async (markComplete = true) => {
     const next: AppSettings = {
       ...draft,
@@ -106,14 +109,20 @@ export const OnboardingWindow: React.FC = () => {
     };
     try {
       await saveSettings(next);
-    } finally {
-      await closeOnboardingWindow();
-      void revealMainShelf();
+      setSaveError(null);
+    } catch {
+      if (markComplete) {
+        setSaveError(isEn ? 'Failed to save settings — please retry' : '保存设置失败，请重试');
+        return;
+      }
     }
+    await closeOnboardingWindow();
+    void revealMainShelf();
   };
 
   const stepTitles = isEn
     ? [
+        'Language / 语言',
         'I. Layout & Appearance',
         'II. Core Features & QuickLook Demo',
         'III. Quick Capsule & Overlays',
@@ -121,6 +130,7 @@ export const OnboardingWindow: React.FC = () => {
         'V. Updates & Startup',
       ]
     : [
+        '选择语言 / Language',
         'I. 形态与外观样式',
         'II. 核心功能与空格预览演示',
         'III. 快捷提示胶囊 / 浮窗设置',
@@ -160,9 +170,11 @@ export const OnboardingWindow: React.FC = () => {
         className="flex h-[54px] shrink-0 cursor-move items-center justify-between border-b border-slate-900/8 px-5 dark:border-white/8"
       >
         <div className="pointer-events-none flex items-center gap-2.5">
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-blue-500 to-indigo-500 text-xs font-extrabold text-white shadow-xs">
-            L
-          </div>
+          <img
+            src={appIcon}
+            alt="LikePaste"
+            className="h-7 w-7 shrink-0 rounded-lg object-contain shadow-xs"
+          />
           <div>
             <div className="flex items-center gap-2 text-[13.5px] font-bold tracking-tight">
               <span>{isEn ? 'Welcome to LikePaste' : '欢迎使用 LikePaste'}</span>
@@ -176,6 +188,31 @@ export const OnboardingWindow: React.FC = () => {
           </div>
         </div>
         <div className="flex items-center gap-1.5">
+          <div className="mr-1 inline-flex rounded-lg bg-slate-900/[0.055] p-0.5 dark:bg-white/[0.08]">
+            {(
+              [
+                { id: 'zh-CN', label: '中文' },
+                { id: 'en-US', label: 'EN' },
+              ] as const
+            ).map((lang) => {
+              const active = (lang.id === 'en-US') === Boolean(isEn);
+              return (
+                <button
+                  key={lang.id}
+                  type="button"
+                  onClick={() => patchAndSave({ language: lang.id })}
+                  className={[
+                    'rounded-md px-2 py-0.5 text-[10.5px] font-medium transition-all',
+                    active
+                      ? 'bg-white font-semibold text-slate-900 shadow-xs dark:bg-white/16 dark:text-white'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white',
+                  ].join(' ')}
+                >
+                  {lang.label}
+                </button>
+              );
+            })}
+          </div>
           <button
             type="button"
             onClick={() => void handleFinish(true)}
@@ -196,6 +233,76 @@ export const OnboardingWindow: React.FC = () => {
       {/* Body */}
       <main className="flex-1 overflow-y-auto px-6 py-5 text-xs">
         {step === 0 && (
+          <div className="flex h-full flex-col items-center justify-center gap-6 py-4">
+            <div className="text-center">
+              <h2 className="text-[18px] font-bold tracking-tight text-slate-900 dark:text-white">
+                选择你的界面语言 / Choose Your Language
+              </h2>
+              <p className="mt-1.5 text-[11.5px] text-slate-500 dark:text-slate-400">
+                后续随时可在「设置 → 常规」中切换 · You can change this anytime in Settings
+              </p>
+            </div>
+            <div className="grid w-full max-w-[460px] grid-cols-2 gap-3.5">
+              {(
+                [
+                  {
+                    id: 'zh-CN' as const,
+                    badge: '中文',
+                    title: '简体中文',
+                    desc: '全部界面、引导与快捷键提示使用简体中文',
+                  },
+                  {
+                    id: 'en-US' as const,
+                    badge: 'EN',
+                    title: 'English',
+                    desc: 'Use English for all panels, guides, and shortcuts',
+                  },
+                ]
+              ).map((opt) => {
+                const active = (opt.id === 'en-US') === Boolean(isEn);
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => patchAndSave({ language: opt.id })}
+                    className={[
+                      'relative flex flex-col items-start gap-2 rounded-2xl border p-4 text-left transition-all',
+                      active
+                        ? 'border-blue-500 bg-blue-500/10 shadow-xs dark:border-blue-400 dark:bg-blue-500/15'
+                        : 'border-slate-900/10 bg-white/70 hover:border-slate-900/20 dark:border-white/10 dark:bg-white/[0.03] dark:hover:border-white/20',
+                    ].join(' ')}
+                  >
+                    <div className="flex w-full items-center justify-between">
+                      <span
+                        className={[
+                          'rounded-md px-2 py-0.5 text-[11px] font-bold',
+                          active
+                            ? 'bg-blue-500 text-white'
+                            : 'bg-slate-900/6 text-slate-600 dark:bg-white/10 dark:text-slate-300',
+                        ].join(' ')}
+                      >
+                        {opt.badge}
+                      </span>
+                      {active && (
+                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-blue-500 text-white">
+                          <Check className="h-3 w-3" />
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[15px] font-bold text-slate-900 dark:text-white">
+                      {opt.title}
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                      {opt.desc}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {step === 1 && (
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-3 rounded-xl border border-blue-500/25 bg-blue-500/[0.06] px-4 py-2.5 dark:border-blue-400/25 dark:bg-blue-500/[0.10]">
               <div className="min-w-0">
@@ -292,7 +399,7 @@ export const OnboardingWindow: React.FC = () => {
           </div>
         )}
 
-        {step === 1 && (
+        {step === 2 && (
           <div className="space-y-4">
             <div className="grid grid-cols-3 gap-2.5">
               {[
@@ -385,7 +492,7 @@ export const OnboardingWindow: React.FC = () => {
           </div>
         )}
 
-        {step === 2 && (
+        {step === 3 && (
           <div className="space-y-3">
             <p className="text-[11.5px] text-slate-500 dark:text-slate-400">
               {isEn
@@ -501,7 +608,7 @@ export const OnboardingWindow: React.FC = () => {
           </div>
         )}
 
-        {step === 3 && (
+        {step === 4 && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-2.5">
               <button
@@ -609,7 +716,7 @@ export const OnboardingWindow: React.FC = () => {
           </div>
         )}
 
-        {step === 4 && (
+        {step === 5 && (
           <div className="space-y-4">
             <div className="divide-y divide-slate-900/6 overflow-hidden rounded-xl border border-slate-900/8 bg-white/70 dark:divide-white/8 dark:border-white/10 dark:bg-white/[0.03]">
               <div className="flex items-center justify-between gap-4 px-4 py-3.5">
@@ -714,6 +821,9 @@ export const OnboardingWindow: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
+          {saveError && (
+            <span className="text-[11px] font-medium text-red-500">{saveError}</span>
+          )}
           {step > 0 && (
             <button
               type="button"

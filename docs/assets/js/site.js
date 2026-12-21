@@ -1,8 +1,8 @@
 (function () {
   var dict = {
     zh: {
-      'rr-tag': 'v2.4.1 正式发布',
-      'rr-text': '居中双栏/鼠标就近圆角对齐、OCR 字数英文切换修复、Markdown 空格预览与毛玻璃悬浮工具栏',
+      'rr-tag': 'v2.4.2 正式发布',
+      'rr-text': '浅/深色持久毛玻璃、Markdown 表格/公式保护、全量 ZIP 备份 v2、6 步双语引导与数据安全加固',
       'rr-cta': '查看更新日志 →',
       'nav-layouts': '卡片界面',
       'nav-spatial': '空间转换',
@@ -11,17 +11,17 @@
       'nav-sc': '快捷键',
       'nav-dl': '下载',
       'nav-star': 'GitHub',
-      'nav-dl-btn': '下载 v2.4.1',
+      'nav-dl-btn': '下载 v2.4.2',
       'badge-1': '卡片界面 × 多空间形态',
       'badge-2': 'Windows 10 / 11',
-      'badge-3': '极致轻量 · 100% 本地离线',
+      'badge-3': '不到 6 MB · 100% 本地离线',
       'h1a': 'Paste the way ',
       'h1b': 'you like',
       'h1c': '.',
       'sub-slogan': '每一条剪贴，都是可自由变形的桌面卡片。',
       'lead': '平时以高辨识卡片流静默收纳；需要对照时一键钉到桌面、折叠为悬浮胶囊，或贴边收起为悬停即看的微条——在面板卡片与桌面空间形态之间无缝流转。',
       'hook': '<b>卡片流 · 桌面便签 · 悬浮胶囊 · 贴边微条</b> · 全部实时联动持久化。',
-      'cta-dl': '下载 v2.4.1 安装包',
+      'cta-dl': '下载 v2.4.2 安装包',
       'cta-gh': '浏览 GitHub 仓库',
       'works': 'Rust + Tauri v2 极致轻量（安装包不到 6 MB）· 100% 本地 SQLite 离线存储，零上传零遥测，覆盖升级不丢配置',
 
@@ -74,10 +74,10 @@
       'st-c2-t': '色值',
       'st-c2-d': '宝石蓝主色',
       'st-c3-t': '链接',
-      'st-c3-d': 'v2.4.1 发布页',
+      'st-c3-d': 'v2.4.2 发布页',
       'st-c4-t': '笔记',
       'st-c4-h': '待办清单',
-      'st-c4-d': '[x] 完善 v2.4.1 文档',
+      'st-c4-d': '[x] 完善 v2.4.2 文档',
 
       'k-2': '核心亮点 02 · 多空间形态与 1 ⇄ 2 转换',
       'h2-2': '一卡四态：面板卡片 ⇄ 桌面便签 ⇄ 胶囊 ⇄ 贴边微条',
@@ -107,7 +107,7 @@
       'pin-topmost': '置顶',
       'pin-i1': '[x] 单元测试通过 (15/15)',
       'pin-i2': '[x] 安装包构建完成',
-      'pin-i3': '[ ] 发布 LikePaste v2.4.1',
+      'pin-i3': '[ ] 发布 LikePaste v2.4.2',
 
       'k-pin': '核心亮点 03 · 截图贴图',
       'h2-pin': '截图即现快捷浮窗，随手钉在工作区旁',
@@ -189,10 +189,10 @@
       'sc-r14': '贴边收起为悬停微条',
       'sc-r15': '100% / 800% 缩放看图',
 
-      'k-dl': '获取 LikePaste v2.4.1',
+      'k-dl': '获取 LikePaste v2.4.2',
       'h2-dl': '一分钟上手，开箱即用',
-      'p-dl': '基于 Rust 原生内核，低内存占用、秒开响应；首次启动附独立 5 步交互式引导，支持安装包与绿色单文件。',
-      'dl1-tag': '推荐 · 安装版',
+      'p-dl': '基于 Rust 原生内核，安装包不到 6 MB，低内存占用、秒开响应；首次启动附独立 6 步双语交互式引导，支持安装包与绿色单文件。',
+      'dl1-tag': '推荐 · 不到 6 MB 安装版',
       'dl1-t': 'Windows 安装包 (x64)',
       'dl1-p': '标准 NSIS 安装包，支持原地覆盖升级，完整保留全部历史与 settings.json。',
       'dl1-btn': '下载 Setup 安装包',
@@ -200,18 +200,18 @@
       'dl2-t': '单文件绿色版 (.exe)',
       'dl2-p': '免安装便携版，依赖系统内置 WebView2，与安装版共用 %APPDATA%\\com.likepaste.app 数据目录。',
       'dl2-btn': '前往 Releases 下载',
-      'rel-h': 'v2.4.1 核心更新内容',
-      'rel-1': 'Markdown 预览与懒加载 TipTap 所见即所得合并为单一默认开启开关，进入编辑自动聚焦，移除重复设置项。',
-      'rel-2': '彻底移除 QuickLook 预览/占位/编辑态、源码模式与 Spotlight 的深色底块，实现无缝就地编辑。',
-      'rel-3': '桌面卡片贴（文本/Markdown/代码/链接/文件/胶囊/贴边）统一升级为无硬顶栏 + 右上毛玻璃圆钮 + 底部居中药丸 Dock。',
-      'rel-4': '启用持久 Win32 Acrylic，解决打开空格预览导致主面板失焦后毛玻璃消失的问题。',
+      'rel-h': 'v2.4.2 核心更新内容',
+      'rel-1': '修复 Windows 11 浅/深色持久毛玻璃，支持 system 主题实时原生重涂并优化玻璃/磨砂文字对比度。',
+      'rel-2': 'Markdown 所见即所得遇到 GFM 表格与块级公式自动回退源码模式，收集箱保存失败保留未保存内容防丢字。',
+      'rel-3': 'ZIP 备份升级至 v2（完整导出/恢复贴图卡、富文本、OCR 版式、看板排序、原子写入与体积上限）。',
+      'rel-4': '新手引导升级为 6 步双语流程，设置与引导换用正式 Logo，统一面板尺寸锁并完成键盘/Win32/安全加固。',
       'rel-next': '下阶段计划（v2.5+）：借鉴 EcoPaste 推进模块化代码架构拆分与分组同步底座，并规划对标 Dropover 的桌面临时拖放暂存架（Drop Shelf）。',
       'k-faq': '常见疑问',
       'h2-faq': '开始前你可能想了解',
       'q1': '桌面便签、胶囊和边条在重启后还会保留吗？',
       'a1': '会的。所有桌面贴图的位置、尺寸、形态（卡片/胶囊/边条）、停靠边缘与底色均持久化在本地 SQLite 中，重启软件后自动恢复。',
       'q2': 'LikePaste 会上传我的剪贴板数据或联网吗？',
-      'a2': '不会。LikePaste 100% 本地离线运行，所有数据保存在 %APPDATA%\\com.likepaste.app。仅当你手动点击「检查更新」时才会查询 GitHub Releases。',
+      'a2': '不会上传任何剪贴板数据，所有历史与图片 100% 保存在 %APPDATA%\\com.likepaste.app。默认每日最多静默请求一次 GitHub Releases 检查新版本（无自动下载），可在「设置 → 帮助与更新」随时关闭。',
       'q3': '覆盖安装新版本会丢失设置或历史记录吗？',
       'a3': '不会。settings.json 作为第一真相源采用原子写入与容错合并，升级或降级均不会重置你的偏好设置。',
       'q4': '支持哪些 Windows 系统版本？',
@@ -230,8 +230,8 @@
       'foot-lic': 'MIT 开源协议'
     },
     en: {
-      'rr-tag': 'v2.4.1 OUT NOW',
-      'rr-text': 'Spotlight & cursor corner alignment, OCR i18n polish, Markdown QuickLook rendering & frosted-glass Pin/QA toolbars',
+      'rr-tag': 'v2.4.2 OUT NOW',
+      'rr-text': 'True light/dark Acrylic, Markdown table/math guard, full ZIP backup v2, 6-step bilingual onboarding & data-safety hardening',
       'rr-cta': 'See changelog →',
       'nav-layouts': 'Card UI',
       'nav-spatial': 'Spatial Forms',
@@ -240,17 +240,17 @@
       'nav-sc': 'Shortcuts',
       'nav-dl': 'Download',
       'nav-star': 'GitHub',
-      'nav-dl-btn': 'Get v2.4.1',
+      'nav-dl-btn': 'Get v2.4.2',
       'badge-1': 'Card UI × Spatial Forms',
       'badge-2': 'Windows 10 / 11',
-      'badge-3': 'Ultra-Light · 100% Local',
+      'badge-3': 'Ultra-Light (< 6 MB) · 100% Local',
       'h1a': 'Paste the way ',
       'h1b': 'you like',
       'h1c': '.',
       'sub-slogan': 'Every clip is a card—free to morph across your desktop space.',
       'lead': 'Browse history in a high-contrast card stream, then pin any card straight onto your desktop as a sticky note, collapse it into a floating capsule, or tuck it into an auto-peeking edge strip.',
       'hook': '<b>Card Shelf · Desktop Note · Floating Capsule · Edge Strip</b> · Fluidly convertible.',
-      'cta-dl': 'Download v2.4.1',
+      'cta-dl': 'Download v2.4.2',
       'cta-gh': 'View on GitHub',
       'works': 'Ultra-light Rust + Tauri v2 (< 6 MB installer) · 100% local SQLite, zero telemetry & lossless upgrades',
 
@@ -303,10 +303,10 @@
       'st-c2-t': 'Color',
       'st-c2-d': 'Sapphire Primary',
       'st-c3-t': 'Link',
-      'st-c3-d': 'v2.4.1 Releases',
+      'st-c3-d': 'v2.4.2 Releases',
       'st-c4-t': 'Markdown',
       'st-c4-h': 'Checklist',
-      'st-c4-d': '[x] Ship v2.4.1 Docs',
+      'st-c4-d': '[x] Ship v2.4.2 Docs',
 
       'k-2': 'Core Highlight 02 · Spatial Forms & 1 ⇄ 2 Conversion',
       'h2-2': 'One Card, Four States: Shelf ⇄ Sticky Note ⇄ Capsule ⇄ Edge Strip',
@@ -336,7 +336,7 @@
       'pin-topmost': 'Topmost',
       'pin-i1': '[x] cargo test --lib (15/15)',
       'pin-i2': '[x] pnpm.cmd tauri build',
-      'pin-i3': '[ ] Publish LikePaste v2.4.1',
+      'pin-i3': '[ ] Publish LikePaste v2.4.2',
 
       'k-pin': 'Core Highlight 03 · Screenshot Pin',
       'h2-pin': 'Snap, Preview, and Pin Right Beside Your Work',
@@ -418,10 +418,10 @@
       'sc-r14': 'Dock Auto-Peek Edge Strip',
       'sc-r15': '100% / 800% Zoom',
 
-      'k-dl': 'Get LikePaste v2.4.1',
+      'k-dl': 'Get LikePaste v2.4.2',
       'h2-dl': 'Ready in under a minute',
-      'p-dl': 'Native Rust core with tiny RAM footprint and instant launch. Includes a standalone 5-step interactive guide as NSIS setup or portable .exe.',
-      'dl1-tag': 'Recommended · Installer',
+      'p-dl': 'Native Rust core with a < 6 MB installer, tiny RAM footprint, and instant launch. Includes a standalone 6-step bilingual guide as NSIS setup or portable .exe.',
+      'dl1-tag': 'Recommended · < 6 MB Installer',
       'dl1-t': 'Windows Setup (x64)',
       'dl1-p': 'Standard NSIS installer. Upgrading in place preserves all history and settings.json.',
       'dl1-btn': 'Download Setup .exe',
@@ -429,18 +429,18 @@
       'dl2-t': 'Portable Executable',
       'dl2-p': 'Portable binary with zero install—uses Windows built-in WebView2 and shares %APPDATA%\\com.likepaste.app.',
       'dl2-btn': 'Open GitHub Releases',
-      'rel-h': 'What’s New in v2.4.1',
-      'rel-1': 'Unified Markdown preview & lazy-loaded TipTap WYSIWYG into a single default-ON toggle with auto-focus, removing duplicate settings.',
-      'rel-2': 'Removed dark/mismatched background boxes across QuickLook preview, Suspense fallback, source mode, and Spotlight for seamless editing.',
-      'rel-3': 'Redesigned non-image desktop pinned cards, capsules & edge strips with borderless headers, frosted Pin/Close orbs, and a bottom-center pill dock.',
-      'rel-4': 'Replaced Win11 focus-dependent System Acrylic with persistent Win32 Acrylic so the main panel keeps frosted glass when QuickLook opens.',
+      'rel-h': 'What’s New in v2.4.2',
+      'rel-1': 'Fixed Windows 11 persistent Acrylic for both light & dark themes with live system theme sync and improved glass/frost text contrast.',
+      'rel-2': 'Added Markdown WYSIWYG auto-fallback for GFM tables & LaTeX display math, plus Scratchpad save-failure protection to prevent data loss.',
+      'rel-3': 'Upgraded ZIP backup/restore to v2 (full pinned cards, rich text, OCR layouts, board sort order, atomic write & size limits).',
+      'rel-4': 'Added Step 0 language picker (6-step onboarding), official app logo in Settings/Onboarding, unified panel size lock, and keyboard/Win32 hardening.',
       'rel-next': 'Next Phase (v2.5+): EcoPaste-inspired modular Rust/React architecture split & grouping/sync groundwork, plus a Dropover-inspired temporary desktop Drop Shelf.',
       'k-faq': 'FAQ',
       'h2-faq': 'Good to know before you start',
       'q1': 'Do desktop sticky notes, capsules, and strips persist across restarts?',
       'a1': 'Yes. Every pinned card’s position, size, form (card/capsule/strip), docked edge, and color theme are saved in SQLite and restored automatically.',
       'q2': 'Does LikePaste upload my clipboard history?',
-      'a2': 'Never. LikePaste runs 100% offline inside %APPDATA%\\com.likepaste.app. Network access only happens on manual "Check for Updates".',
+      'a2': 'Never. All clipboard data stays 100% local inside %APPDATA%\\com.likepaste.app. By default, a lightweight daily check queries GitHub Releases for new versions (no auto-download) — toggleable anytime in Settings → Help & Updates.',
       'q3': 'Will upgrading overwrite my preferences or history?',
       'a3': 'No. settings.json is the primary source of truth with atomic writes and resilient merging across upgrades.',
       'q4': 'Which Windows versions are supported?',
@@ -503,14 +503,14 @@
     },
     {
       id: 2, app: 'Snipping', tagZh: '1920×1080', tagEn: '1920×1080', kind: 'ocr',
-      title: 'Release_Notes_v2.4.1.png',
+      title: 'Release_Notes_v2.4.2.png',
       subZh: '离线 OCR 已建索引', subEn: 'Offline OCR Indexed',
-      ocrZh: 'OCR: LikePaste v2.4.1 发布', ocrEn: 'OCR: LikePaste v2.4.1 Release'
+      ocrZh: 'OCR: LikePaste v2.4.2 发布', ocrEn: 'OCR: LikePaste v2.4.2 Release'
     },
     {
       id: 3, app: 'TipTap', tagZh: 'Markdown', tagEn: 'Markdown', kind: 'md',
       title: 'Weekly Sync & LaTeX',
-      subZh: 'E = mc^2 · [x] 发布 v2.4.1', subEn: 'E = mc^2 · [x] Ship v2.4.1',
+      subZh: 'E = mc^2 · [x] 发布 v2.4.2', subEn: 'E = mc^2 · [x] Ship v2.4.2',
       ocrZh: '', ocrEn: ''
     }
   ];
@@ -1134,12 +1134,12 @@
       resEn: '✓ https://github.com/Muyky/LikePaste'
     },
     json: {
-      raw: '{"app":"LikePaste","version":"2.4.1","offline":true}',
+      raw: '{"app":"LikePaste","version":"2.4.2","offline":true}',
       badgeZh: '开发调试 · JSON', badgeEn: 'Dev · Minified JSON',
       titleZh: '检测到单行压缩 JSON', titleEn: 'Minified JSON Detected',
       actZh: '格式化美化', actEn: 'Format JSON',
-      resZh: '{\n  "app": "LikePaste",\n  "version": "2.4.1",\n  "offline": true\n}',
-      resEn: '{\n  "app": "LikePaste",\n  "version": "2.4.1",\n  "offline": true\n}'
+      resZh: '{\n  "app": "LikePaste",\n  "version": "2.4.2",\n  "offline": true\n}',
+      resEn: '{\n  "app": "LikePaste",\n  "version": "2.4.2",\n  "offline": true\n}'
     }
   };
   var activeSmartKey = 'doi';
@@ -1335,7 +1335,7 @@
   var stackItems = [
     { keyEn: 'Name', keyZh: '姓名', val: 'Muyky' },
     { keyEn: 'Email', keyZh: '邮箱', val: 'dev@likepaste.app' },
-    { keyEn: 'Version', keyZh: '版本', val: 'v2.4.1' }
+    { keyEn: 'Version', keyZh: '版本', val: 'v2.4.2' }
   ];
   var stackCursor = 0;
 

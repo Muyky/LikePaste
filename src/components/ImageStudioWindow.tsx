@@ -809,7 +809,11 @@ export const ImageEditorPane: React.FC<ImageEditorPaneProps> = ({
       if (added.length === 0) {
         showToast('未检测到手机号、邮箱、链接或密钥');
       } else {
-        commitAnnotations([...annotations, ...added]);
+        setAnnotations((prev) => {
+          const next = [...prev, ...added];
+          commitAnnotations(next);
+          return next;
+        });
         showToast(`已自动打码 ${added.length} 处敏感信息（可撤销或点选删除）`);
       }
     } catch {
@@ -819,11 +823,15 @@ export const ImageEditorPane: React.FC<ImageEditorPaneProps> = ({
     }
   };
 
+  const exportingRef = useRef(false);
+
   const handleExport = useCallback(
     async (mode: 'copy' | 'save_file' | 'overwrite') => {
+      if (exportingRef.current) return;
       const canvas = canvasRef.current;
       const img = imgRef.current;
       if (!canvas || !img) return;
+      exportingRef.current = true;
       setBusyMsg(
         mode === 'overwrite'
           ? '正在覆盖原图并同步贴图...'
@@ -867,13 +875,14 @@ export const ImageEditorPane: React.FC<ImageEditorPaneProps> = ({
       } catch (err) {
         showToast(`导出失败：${String(err)}`);
       } finally {
+        exportingRef.current = false;
         setBusyMsg(null);
       }
     },
     [showToast, style, annotations, selectedId, onOverwriteDone, onCopiedDone, item?.id, item?.textContent, isProxyActive]
   );
 
-  // Keyboard shortcuts scoped to editor pane
+  // Keyboard shortcuts scoped to editor pane (stopPropagation prevents QuickLook conflicts)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (pendingTextPos) return;
@@ -887,27 +896,35 @@ export const ImageEditorPane: React.FC<ImageEditorPaneProps> = ({
         }
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
         e.preventDefault();
+        e.stopPropagation();
         handleDeleteSelected();
       } else if (e.key.toLowerCase() === 'v' && !e.ctrlKey && !e.metaKey) {
+        e.stopPropagation();
         setTool('none');
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
+        e.stopPropagation();
         if (e.shiftKey) handleRedo();
         else handleUndo();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
+        e.stopPropagation();
         handleRedo();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
+        e.stopPropagation();
         void handleExport(item ? 'overwrite' : 'save_file');
       } else if ((e.ctrlKey || e.metaKey) && (e.key === 'Enter' || e.key.toLowerCase() === 'c')) {
         e.preventDefault();
+        e.stopPropagation();
         void handleExport('copy');
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.stopPropagation();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [pendingTextPos, selectedId, handleDeleteSelected, handleUndo, handleRedo, handleExport, onExitEdit]);
+  }, [pendingTextPos, selectedId, handleDeleteSelected, handleUndo, handleRedo, handleExport, onExitEdit, item]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden select-none">

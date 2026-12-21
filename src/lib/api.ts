@@ -562,6 +562,11 @@ export async function saveSettings(settings: AppSettings): Promise<void> {
   mockSettings = { ...settings };
 }
 
+export function syncNativeSurfaces(): Promise<void> {
+  if (!isTauriRuntime()) return Promise.resolve();
+  return invoke<void>('sync_native_surfaces').catch(() => {});
+}
+
 export async function setKeepOpen(keepOpen: boolean): Promise<void> {
   if (isTauriRuntime()) {
     return invoke('set_keep_open', { keepOpen });

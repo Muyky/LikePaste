@@ -52,6 +52,16 @@ pub fn app_accent_color(process_exe: &str) -> String {
     }
 }
 
+pub fn normalize_win32_path(raw: &str) -> String {
+    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        raw.to_string()
+    }
+}
+
 pub fn build_dropfiles_bytes(paths: &[String]) -> Vec<u8> {
     // Win32 DROPFILES header: pFiles (u32=20), pt.x (i32=0), pt.y (i32=0), fNC (i32=0), fWide (i32=1)
     let mut buf = Vec::with_capacity(20 + paths.iter().map(|p| p.len() * 2 + 2).sum::<usize>() + 2);
@@ -61,7 +71,7 @@ pub fn build_dropfiles_bytes(paths: &[String]) -> Vec<u8> {
     buf.extend_from_slice(&0i32.to_le_bytes());
     buf.extend_from_slice(&1i32.to_le_bytes());
     for raw in paths {
-        let clean = raw.strip_prefix(r"\\?\").unwrap_or(raw);
+        let clean = normalize_win32_path(raw);
         for unit in clean.encode_utf16() {
             buf.extend_from_slice(&unit.to_le_bytes());
         }
@@ -314,15 +324,24 @@ pub mod platform {
 
     /// Applies Win32 Acrylic via SetWindowCompositionAttribute so the frosted glass
     /// remains active even when the window loses focus (e.g. when QuickLook opens).
-    pub fn apply_persistent_acrylic(hwnd_raw: isize, tint: (u8, u8, u8, u8)) {
+    pub fn apply_persistent_acrylic(hwnd_raw: isize, tint: (u8, u8, u8, u8), is_dark: bool) {
         unsafe {
             let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
-            // Disable Win11 DWMWA_SYSTEMBACKDROP_TYPE (38) = DWMSBT_NONE (1) so OS won't swap to solid on blur
-            let backdrop_none: u32 = 1;
+            // Sync DWMWA_USE_IMMERSIVE_DARK_MODE (20) so Win11 luminosity matches app theme
+            let dark_val: u32 = if is_dark { 1 } else { 0 };
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWINDOWATTRIBUTE(20),
+                &dark_val as *const u32 as *const core::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+            // Reset DWMWA_SYSTEMBACKDROP_TYPE (38) = DWMSBT_AUTO (0), NOT DISABLE (1),
+            // so Win11 22H2+ does not suppress SWCA Acrylic blur
+            let backdrop_auto: u32 = 0;
             let _ = DwmSetWindowAttribute(
                 hwnd,
                 DWMWINDOWATTRIBUTE(38),
-                &backdrop_none as *const u32 as *const core::ffi::c_void,
+                &backdrop_auto as *const u32 as *const core::ffi::c_void,
                 std::mem::size_of::<u32>() as u32,
             );
             let (r, g, b, a) = tint;
@@ -332,7 +351,7 @@ pub mod platform {
                 | (r as u32);
             let mut policy = AccentPolicy {
                 accent_state: 4, // ACCENT_ENABLE_ACRYLICBLURBEHIND
-                accent_flags: 2, // ACCENT_FLAG_DRAW_ALL_BORDERS
+                accent_flags: 0, // MUST be 0 for Acrylic (matches window-vibrancy 0.6)
                 gradient_color,
                 animation_id: 0,
             };
@@ -341,9 +360,23 @@ pub mod platform {
     }
 
     /// Clears persistent Win32 Acrylic applied via SetWindowCompositionAttribute.
-    pub fn clear_persistent_acrylic(hwnd_raw: isize) {
+    pub fn clear_persistent_acrylic(hwnd_raw: isize, is_dark: bool) {
         unsafe {
             let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+            let dark_val: u32 = if is_dark { 1 } else { 0 };
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWINDOWATTRIBUTE(20),
+                &dark_val as *const u32 as *const core::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+            let backdrop_disable: u32 = 1; // DWMSBT_DISABLE
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWINDOWATTRIBUTE(38),
+                &backdrop_disable as *const u32 as *const core::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
             let mut policy = AccentPolicy {
                 accent_state: 0, // ACCENT_DISABLED
                 accent_flags: 0,
@@ -351,6 +384,40 @@ pub mod platform {
                 animation_id: 0,
             };
             set_window_accent(hwnd, &mut policy);
+        }
+    }
+
+    /// Reads Windows HKCU AppsUseLightTheme DWORD; returns true when OS is in dark mode.
+    pub fn is_windows_dark_theme() -> bool {
+        unsafe {
+            let subkey: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize\0"
+                .encode_utf16()
+                .collect();
+            let val_name: Vec<u16> = "AppsUseLightTheme\0".encode_utf16().collect();
+            let mut hkey = HKEY::default();
+            if RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                windows::core::PCWSTR(subkey.as_ptr()),
+                0,
+                KEY_READ,
+                &mut hkey,
+            )
+            .is_err()
+            {
+                return false;
+            }
+            let mut data: u32 = 1;
+            let mut data_len: u32 = std::mem::size_of::<u32>() as u32;
+            let res = RegQueryValueExW(
+                hkey,
+                windows::core::PCWSTR(val_name.as_ptr()),
+                None,
+                None,
+                Some(&mut data as *mut u32 as *mut u8),
+                Some(&mut data_len),
+            );
+            let _ = RegCloseKey(hkey);
+            res.is_ok() && data == 0
         }
     }
 
@@ -1431,6 +1498,9 @@ pub mod platform {
     }
 
     pub fn write_clipboard_image_from_file(png_path: &Path) -> Result<(), String> {
+        if !crate::img_protocol::image_within_pixel_limit(png_path) {
+            return Err("Image exceeds 48MP safety limit".to_string());
+        }
         let img = image::open(png_path).map_err(|e| format!("Failed to open image: {e}"))?;
         let mut bmp_buf = std::io::Cursor::new(Vec::new());
         img.write_to(&mut bmp_buf, image::ImageFormat::Bmp)
@@ -1442,6 +1512,17 @@ pub mod platform {
         let dib_slice = &bmp_bytes[14..];
 
         unsafe {
+            // Pre-allocate HGLOBAL BEFORE calling EmptyClipboard so allocation failure never wipes clipboard
+            let hglobal = GlobalAlloc(GMEM_MOVEABLE, dib_slice.len())
+                .map_err(|e| format!("GlobalAlloc failed: {e}"))?;
+            let ptr = GlobalLock(hglobal) as *mut u8;
+            if ptr.is_null() {
+                let _ = GlobalFree(hglobal);
+                return Err("GlobalLock failed".to_string());
+            }
+            std::ptr::copy_nonoverlapping(dib_slice.as_ptr(), ptr, dib_slice.len());
+            let _ = GlobalUnlock(hglobal);
+
             let mut opened = false;
             for attempt in 0..5 {
                 if OpenClipboard(HWND::default()).is_ok() {
@@ -1453,22 +1534,10 @@ pub mod platform {
                 }
             }
             if !opened {
+                let _ = GlobalFree(hglobal);
                 return Err("OpenClipboard failed after retries".to_string());
             }
             let _ = EmptyClipboard();
-
-            let hglobal = GlobalAlloc(GMEM_MOVEABLE, dib_slice.len()).map_err(|e| {
-                let _ = CloseClipboard();
-                format!("GlobalAlloc failed: {e}")
-            })?;
-            let ptr = GlobalLock(hglobal) as *mut u8;
-            if ptr.is_null() {
-                let _ = GlobalFree(hglobal);
-                let _ = CloseClipboard();
-                return Err("GlobalLock failed".to_string());
-            }
-            std::ptr::copy_nonoverlapping(dib_slice.as_ptr(), ptr, dib_slice.len());
-            let _ = GlobalUnlock(hglobal);
 
             if SetClipboardData(CF_DIB.0 as u32, HANDLE(hglobal.0)).is_err() {
                 let _ = GlobalFree(hglobal);
@@ -2132,8 +2201,9 @@ pub mod platform {
     pub fn get_cursor_position() -> Option<(i32, i32)> { None }
     pub fn set_window_cloaked(_hwnd_raw: isize, _cloaked: bool) {}
     pub fn remove_window_border_artifacts(_hwnd_raw: isize, _round_corners: bool) {}
-    pub fn apply_persistent_acrylic(_hwnd_raw: isize, _tint: (u8, u8, u8, u8)) {}
-    pub fn clear_persistent_acrylic(_hwnd_raw: isize) {}
+    pub fn apply_persistent_acrylic(_hwnd_raw: isize, _tint: (u8, u8, u8, u8), _is_dark: bool) {}
+    pub fn clear_persistent_acrylic(_hwnd_raw: isize, _is_dark: bool) {}
+    pub fn is_windows_dark_theme() -> bool { false }
     pub fn is_launch_at_startup_enabled() -> bool { false }
     pub fn set_launch_at_startup(_enabled: bool) -> Result<(), String> { Ok(()) }
     pub fn trim_working_set() {}
@@ -2182,7 +2252,14 @@ pub mod platform {
 
 #[cfg(test)]
 mod tests {
-    use super::build_dropfiles_bytes;
+    use super::{build_dropfiles_bytes, normalize_win32_path};
+
+    #[test]
+    fn normalize_win32_path_handles_extended_and_unc_prefixes() {
+        assert_eq!(normalize_win32_path(r"\\?\C:\Temp\a.txt"), r"C:\Temp\a.txt");
+        assert_eq!(normalize_win32_path(r"\\?\UNC\server\share\a.txt"), r"\\server\share\a.txt");
+        assert_eq!(normalize_win32_path(r"C:\plain.png"), r"C:\plain.png");
+    }
 
     #[test]
     fn dropfiles_bytes_has_valid_header_and_double_null_utf16() {

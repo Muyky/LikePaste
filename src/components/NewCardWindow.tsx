@@ -95,22 +95,29 @@ export const NewCardWindow: React.FC = () => {
     };
   }, []);
 
+  const createdItemIdRef = React.useRef<number | null>(null);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!textContent.trim() || busy) return;
     setBusy(true);
     setErrMsg(null);
     try {
-      const created = await createManualItem(
-        contentType,
-        title.trim() || null,
-        textContent,
-        pinboardId
-      );
+      let itemId = createdItemIdRef.current;
+      if (itemId === null) {
+        const created = await createManualItem(
+          contentType,
+          title.trim() || null,
+          textContent,
+          pinboardId
+        );
+        itemId = created.id;
+        createdItemIdRef.current = itemId;
+      }
       if (pinMode === 'card') {
-        await openPinCard(created.id, false);
+        await openPinCard(itemId, false);
       } else if (pinMode === 'capsule') {
-        await openPinCard(created.id, true);
+        await openPinCard(itemId, true);
       }
       setBusy(false);
       await confirmWindowDestroy('newcard');

@@ -1161,50 +1161,140 @@ const SCRATCHPAD_LOGICAL_HEIGHT: f64 = 540.0;
 const SPOTLIGHT_LOGICAL_WIDTH: f64 = 780.0;
 const SPOTLIGHT_LOGICAL_HEIGHT: f64 = 500.0;
 
-fn shelf_acrylic_alpha(style: &str) -> u8 {
-    match style {
-        "glass" => 145,
-        "frost" => 105,
-        _ => 185,
+fn resolve_is_dark_theme(theme: &str) -> bool {
+    match theme {
+        "dark" => true,
+        "light" => false,
+        _ => platform::is_windows_dark_theme(),
     }
 }
 
-fn apply_quicklook_surface(window: &tauri::WebviewWindow, style: &str) {
+fn shelf_acrylic_tint(is_dark: bool, style: &str) -> Option<(u8, u8, u8, u8)> {
+    match style {
+        "glass" => Some(if is_dark { (18, 20, 26, 150) } else { (255, 255, 255, 165) }),
+        "frost" => Some(if is_dark { (16, 18, 24, 95) } else { (255, 255, 255, 115) }),
+        _ => None,
+    }
+}
+
+fn aux_acrylic_tint(is_dark: bool, style: &str) -> Option<(u8, u8, u8, u8)> {
+    match style {
+        "glass" => Some(if is_dark { (18, 20, 26, 155) } else { (255, 255, 255, 170) }),
+        "frost" => Some(if is_dark { (16, 18, 24, 100) } else { (255, 255, 255, 120) }),
+        _ => None,
+    }
+}
+
+fn pin_acrylic_tint(is_dark: bool, style: &str) -> Option<(u8, u8, u8, u8)> {
+    match style {
+        "glass" => Some(if is_dark { (18, 20, 26, 145) } else { (255, 255, 255, 160) }),
+        "frost" => Some(if is_dark { (16, 18, 24, 90) } else { (255, 255, 255, 110) }),
+        _ => None,
+    }
+}
+
+fn apply_quicklook_surface(window: &tauri::WebviewWindow, style: &str, is_dark: bool) {
     #[cfg(target_os = "windows")]
     {
         if let Ok(hwnd) = window.hwnd() {
             platform::remove_window_border_artifacts(hwnd.0 as isize, true);
-            match style {
-                "glass" => {
-                    platform::apply_persistent_acrylic(hwnd.0 as isize, (18, 20, 26, 165));
-                }
-                "frost" => {
-                    platform::apply_persistent_acrylic(hwnd.0 as isize, (18, 20, 26, 115));
-                }
-                _ => {
-                    platform::clear_persistent_acrylic(hwnd.0 as isize);
-                }
+            if let Some(tint) = aux_acrylic_tint(is_dark, style) {
+                platform::apply_persistent_acrylic(hwnd.0 as isize, tint, is_dark);
+            } else {
+                platform::clear_persistent_acrylic(hwnd.0 as isize, is_dark);
             }
         }
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (window, style);
+        let _ = (window, style, is_dark);
     }
 }
 
-fn apply_frameless_polish(window: &tauri::WebviewWindow, round_corners: bool, alpha: u8) {
+fn apply_frameless_polish(window: &tauri::WebviewWindow, round_corners: bool, style: &str, is_dark: bool) {
     #[cfg(target_os = "windows")]
     {
         if let Ok(hwnd) = window.hwnd() {
             platform::remove_window_border_artifacts(hwnd.0 as isize, round_corners);
-            platform::apply_persistent_acrylic(hwnd.0 as isize, (18, 20, 26, alpha));
+            if let Some(tint) = shelf_acrylic_tint(is_dark, style) {
+                platform::apply_persistent_acrylic(hwnd.0 as isize, tint, is_dark);
+            } else {
+                platform::clear_persistent_acrylic(hwnd.0 as isize, is_dark);
+            }
         }
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (window, round_corners, alpha);
+        let _ = (window, round_corners, style, is_dark);
     }
+}
+
+fn is_pinned_card_image(db: &Database, card: &models::PinnedCard) -> bool {
+    card.item_id
+        .and_then(|id| db.get_item_by_id(id).ok().flatten())
+        .map(|it| it.content_type == models::ContentType::Image)
+        .unwrap_or(false)
+}
+
+fn apply_pin_card_surface(
+    window: &tauri::WebviewWindow,
+    is_image: bool,
+    form: &str,
+    style: &str,
+    is_dark: bool,
+) {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(hwnd) = window.hwnd() {
+            let enable_blur = !is_image && form == "card" && matches!(style, "glass" | "frost");
+            platform::remove_window_border_artifacts(hwnd.0 as isize, enable_blur);
+            if enable_blur {
+                if let Some(tint) = pin_acrylic_tint(is_dark, style) {
+                    platform::apply_persistent_acrylic(hwnd.0 as isize, tint, is_dark);
+                }
+            } else {
+                platform::clear_persistent_acrylic(hwnd.0 as isize, is_dark);
+            }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (window, is_image, form, style, is_dark);
+    }
+}
+
+/// Re-applies native DWM dark mode & Acrylic surface across every currently open window
+/// using a single JOIN query for all pinned cards.
+fn reapply_all_window_surfaces(app: &AppHandle, db: &Database, settings: &models::AppSettings) {
+    let is_dark = resolve_is_dark_theme(&settings.theme);
+    if let Some(main) = app.get_webview_window("main") {
+        let round_corners = matches!(
+            settings.layout_mode.as_str(),
+            "center-spotlight" | "cursor-popover"
+        );
+        apply_frameless_polish(&main, round_corners, &settings.card_surface_style, is_dark);
+    }
+    for label in ["quicklook", "settings", "onboarding"] {
+        if let Some(win) = app.get_webview_window(label) {
+            apply_quicklook_surface(&win, &settings.card_surface_style, is_dark);
+        }
+    }
+    let pin_infos = db.list_pinned_card_surface_infos();
+    if !pin_infos.is_empty() {
+        let windows = app.webview_windows();
+        for (cid, form, is_image) in pin_infos {
+            let label = format!("pin_card_{cid}");
+            if let Some(win) = windows.get(&label) {
+                apply_pin_card_surface(win, is_image, &form, &settings.card_surface_style, is_dark);
+            }
+        }
+    }
+}
+
+#[tauri::command]
+fn sync_native_surfaces(app: AppHandle, state: State<'_, AppState>) {
+    let settings = state.db.get_settings();
+    reapply_all_window_surfaces(&app, &state.db, &settings);
 }
 
 fn compute_main_geometry(work: &win32_helper::MonitorRect, settings: &AppSettings) -> (i32, i32, i32, i32, bool) {
@@ -1589,14 +1679,17 @@ fn bring_normal_window_to_front(app: &AppHandle, win: &tauri::WebviewWindow) {
 }
 
 fn show_settings_window(app: &AppHandle) {
-    let surface_style = app
+    let (surface_style, is_dark) = app
         .try_state::<AppState>()
-        .map(|st| st.db.get_settings().card_surface_style)
-        .unwrap_or_else(|| "solid".to_string());
+        .map(|st| {
+            let s = st.db.get_settings();
+            (s.card_surface_style, resolve_is_dark_theme(&s.theme))
+        })
+        .unwrap_or_else(|| ("solid".to_string(), false));
     match get_window_status("settings") {
         Some(WindowStatus::Ready) => {
             if let Some(win) = app.get_webview_window("settings") {
-                apply_quicklook_surface(&win, &surface_style);
+                apply_quicklook_surface(&win, &surface_style, is_dark);
                 position_settings_window(&win);
                 bring_normal_window_to_front(app, &win);
                 position_settings_window(&win);
@@ -1640,7 +1733,7 @@ fn show_settings_window(app: &AppHandle) {
             .build();
             match res {
                 Ok(win) => {
-                    apply_quicklook_surface(&win, &style_c);
+                    apply_quicklook_surface(&win, &style_c, is_dark);
                     attach_flush_on_close(&app_c, &win, "settings", true);
                 }
                 Err(_) => clear_window_slot("settings"),
@@ -1665,14 +1758,17 @@ fn position_onboarding_window(win: &tauri::WebviewWindow) {
 }
 
 fn show_onboarding_window(app: &AppHandle) {
-    let surface_style = app
+    let (surface_style, is_dark) = app
         .try_state::<AppState>()
-        .map(|st| st.db.get_settings().card_surface_style)
-        .unwrap_or_else(|| "solid".to_string());
+        .map(|st| {
+            let s = st.db.get_settings();
+            (s.card_surface_style, resolve_is_dark_theme(&s.theme))
+        })
+        .unwrap_or_else(|| ("solid".to_string(), false));
     match get_window_status("onboarding") {
         Some(WindowStatus::Ready) => {
             if let Some(win) = app.get_webview_window("onboarding") {
-                apply_quicklook_surface(&win, &surface_style);
+                apply_quicklook_surface(&win, &surface_style, is_dark);
                 position_onboarding_window(&win);
                 bring_normal_window_to_front(app, &win);
                 position_onboarding_window(&win);
@@ -1716,7 +1812,7 @@ fn show_onboarding_window(app: &AppHandle) {
             .build();
             match res {
                 Ok(win) => {
-                    apply_quicklook_surface(&win, &style_c);
+                    apply_quicklook_surface(&win, &style_c, is_dark);
                     attach_flush_on_close(&app_c, &win, "onboarding", false);
                 }
                 Err(_) => clear_window_slot("onboarding"),
@@ -2494,18 +2590,9 @@ fn save_settings(
             }
         }
     }
+    let surface_changed = prev.card_surface_style != settings.card_surface_style
+        || prev.theme != settings.theme;
     if let Some(main) = app.get_webview_window("main") {
-        if prev.card_surface_style != settings.card_surface_style {
-            let round_corners = matches!(
-                settings.layout_mode.as_str(),
-                "center-spotlight" | "cursor-popover"
-            );
-            apply_frameless_polish(
-                &main,
-                round_corners,
-                shelf_acrylic_alpha(&settings.card_surface_style),
-            );
-        }
         if main.is_visible().unwrap_or(false) {
             let layout_changed = prev.layout_mode != settings.layout_mode;
             let size_changed = prev.shelf_height != settings.shelf_height
@@ -2529,16 +2616,8 @@ fn save_settings(
             }
         }
     }
-    if prev.card_surface_style != settings.card_surface_style {
-        if let Some(ql) = app.get_webview_window("quicklook") {
-            apply_quicklook_surface(&ql, &settings.card_surface_style);
-        }
-        if let Some(st_win) = app.get_webview_window("settings") {
-            apply_quicklook_surface(&st_win, &settings.card_surface_style);
-        }
-        if let Some(ob_win) = app.get_webview_window("onboarding") {
-            apply_quicklook_surface(&ob_win, &settings.card_surface_style);
-        }
+    if surface_changed {
+        reapply_all_window_surfaces(&app, &state.db, &settings);
     }
     if prev.language != settings.language {
         apply_language_to_native_ui(&app, &settings.language);
@@ -2880,12 +2959,14 @@ fn show_quicklook_for_item(
     if let Ok(mut mslot) = state.quicklook_mode.lock() {
         *mslot = mode_str.clone();
     }
-    let surface_style = state.db.get_settings().card_surface_style;
+    let s_ql = state.db.get_settings();
+    let surface_style = s_ql.card_surface_style;
+    let is_dark = resolve_is_dark_theme(&s_ql.theme);
     if is_window_ready("quicklook") {
         if let Some(ql) = app.get_webview_window("quicklook") {
             bump_window_gen("quicklook");
             set_webview_low_memory(&ql, false);
-            apply_quicklook_surface(&ql, &surface_style);
+            apply_quicklook_surface(&ql, &surface_style, is_dark);
             apply_quicklook_bounds(app, state, &item, &mode_str);
             let _ = ql.emit("quicklook-item", item.clone());
             let _ = ql.emit("quicklook-mode", mode_str.clone());
@@ -2918,7 +2999,7 @@ fn show_quicklook_for_item(
             .build();
             match res {
                 Ok(win) => {
-                    apply_quicklook_surface(&win, &style_c);
+                    apply_quicklook_surface(&win, &style_c, is_dark);
                     attach_flush_on_close(&app_c, &win, "quicklook", true);
                 }
                 Err(_) => clear_window_slot("quicklook"),
@@ -3109,6 +3190,7 @@ async fn import_backup_from_path(
     if !is_safe_local_path(&file_path) {
         return Err("无效的备份文件路径".to_string());
     }
+    let is_replace = mode == "replace";
     let db = state.db.clone();
     let res = tauri::async_runtime::spawn_blocking(move || {
         let _eco = EcoQosBusyGuard::new();
@@ -3143,6 +3225,19 @@ async fn import_backup_from_path(
     state.keep_open.store(settings.keep_open, Ordering::SeqCst);
     let _ = sync_global_shortcuts(&app, &settings);
     apply_language_to_native_ui(&app, &settings.language);
+    reapply_all_window_surfaces(&app, &state.db, &settings);
+    if is_replace {
+        for (label, win) in app.webview_windows() {
+            if label.starts_with("pin_card_") {
+                let _ = win.close();
+            }
+        }
+        if let Ok(cards) = state.db.list_pinned_cards() {
+            for card in cards.into_iter().take(MAX_PINNED_CARDS) {
+                let _ = spawn_pinned_card_window(&app, state.db.clone(), &card, None, None);
+            }
+        }
+    }
     let _ = app.emit("settings-updated", settings);
     emit_shelf_refresh(&app, "import");
     Ok(res)
@@ -3155,6 +3250,7 @@ async fn import_backup_from_json(
     json_content: String,
     mode: String,
 ) -> Result<models::BackupImportResult, String> {
+    let is_replace = mode == "replace";
     let db = state.db.clone();
     let res = tauri::async_runtime::spawn_blocking(move || {
         db.import_backup_json(&json_content, &mode)
@@ -3165,6 +3261,19 @@ async fn import_backup_from_json(
     state.keep_open.store(settings.keep_open, Ordering::SeqCst);
     let _ = sync_global_shortcuts(&app, &settings);
     apply_language_to_native_ui(&app, &settings.language);
+    reapply_all_window_surfaces(&app, &state.db, &settings);
+    if is_replace {
+        for (label, win) in app.webview_windows() {
+            if label.starts_with("pin_card_") {
+                let _ = win.close();
+            }
+        }
+        if let Ok(cards) = state.db.list_pinned_cards() {
+            for card in cards.into_iter().take(MAX_PINNED_CARDS) {
+                let _ = spawn_pinned_card_window(&app, state.db.clone(), &card, None, None);
+            }
+        }
+    }
     let _ = app.emit("settings-updated", settings);
     emit_shelf_refresh(&app, "import");
     Ok(res)
@@ -3767,7 +3876,14 @@ fn spawn_pinned_card_window(
             target_ph,
             card.always_on_top,
         );
-        platform::remove_window_border_artifacts(hwnd.0 as isize, false);
+        let pin_s = db.get_settings();
+        apply_pin_card_surface(
+            &win,
+            is_pinned_card_image(&db, card),
+            &card.form,
+            &pin_s.card_surface_style,
+            resolve_is_dark_theme(&pin_s.theme),
+        );
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -4531,12 +4647,27 @@ fn update_pinned_card(
     patch: models::PinnedCardPatch,
 ) -> Result<Option<models::PinnedCard>, String> {
     let next_topmost = patch.always_on_top;
+    let form_changed = patch.form.is_some();
     let title_changed = patch.title.is_some();
     let updated = state.db.update_pinned_card(card_id, patch)?;
+    let label = format!("pin_card_{card_id}");
     if let Some(topmost) = next_topmost {
-        let label = format!("pin_card_{card_id}");
         if let Some(win) = app.get_webview_window(&label) {
             let _ = win.set_always_on_top(topmost);
+        }
+    }
+    if form_changed {
+        if let Some(ref card) = updated {
+            if let Some(win) = app.get_webview_window(&label) {
+                let pin_s = state.db.get_settings();
+                apply_pin_card_surface(
+                    &win,
+                    is_pinned_card_image(&state.db, card),
+                    &card.form,
+                    &pin_s.card_surface_style,
+                    resolve_is_dark_theme(&pin_s.theme),
+                );
+            }
         }
     }
     if title_changed {
@@ -5104,7 +5235,8 @@ fn dock_pinned_card_strip(
         #[cfg(target_os = "windows")]
         if let Ok(hwnd) = w.hwnd() {
             platform::set_window_bounds_fast(hwnd.0 as isize, sx, sy, strip_w, strip_h);
-            platform::remove_window_border_artifacts(hwnd.0 as isize, false);
+            let is_dark = resolve_is_dark_theme(&state.db.get_settings().theme);
+            apply_pin_card_surface(&w, false, "strip", "solid", is_dark);
         }
         let _ = app.emit_to(
             &label,
@@ -5181,6 +5313,14 @@ fn undock_pinned_card(
         #[cfg(target_os = "windows")]
         if let Ok(hwnd) = win.hwnd() {
             platform::set_window_bounds_fast(hwnd.0 as isize, nx, ny, w, h);
+            let pin_s = state.db.get_settings();
+            apply_pin_card_surface(
+                &win,
+                is_pinned_card_image(&state.db, &card),
+                target_form,
+                &pin_s.card_surface_style,
+                resolve_is_dark_theme(&pin_s.theme),
+            );
         }
         let _ = app.emit_to(
             &label,
@@ -6344,7 +6484,8 @@ pub fn run() {
                 apply_frameless_polish(
                     &window,
                     initial_round,
-                    shelf_acrylic_alpha(&initial_settings.card_surface_style),
+                    &initial_settings.card_surface_style,
+                    resolve_is_dark_theme(&initial_settings.theme),
                 );
 
                 let app_handle = app.handle().clone();
@@ -6576,6 +6717,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            sync_native_surfaces,
             list_items,
             find_similar_images,
             update_item_content,

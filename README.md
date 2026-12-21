@@ -8,7 +8,7 @@
 
 *A lightweight (< 6 MB installer), 100% local clipboard manager for Windows.*
 
-[![Version](https://img.shields.io/badge/version-v2.4.1-3B82F6.svg)](https://github.com/Muyky/LikePaste/releases)
+[![Version](https://img.shields.io/badge/version-v2.4.2-3B82F6.svg)](https://github.com/Muyky/LikePaste/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6.svg)](#)
 [![License](https://img.shields.io/badge/license-MIT-10B981.svg)](LICENSE)
 [![Offline](https://img.shields.io/badge/privacy-100%25%20Local%20Offline-8B5CF6.svg)](#)
@@ -56,18 +56,19 @@ Built with **Rust + Tauri v2 + React 19**, LikePaste keeps your clipboard histor
 - **Office format cleanup**: Keep native Word/Excel formatting when pasting into Office, or auto-strip it to plain text in code editors.
 - **Safe & local**: Everything lives in SQLite and `%APPDATA%\com.likepaste.app\settings.json`. Single deletes are instant (no annoying confirmation dialogs), and `Ctrl+Z` brings deleted cards right back.
 
-### What’s New in v2.4.1 & Next Phase
+### What’s New in v2.4.2 & Next Phase
 
-- **Unified Markdown WYSIWYG & Borderless QuickLook**: Merged Markdown preview and lazy-loaded TipTap editing into a single default-ON toggle with auto-focus, and removed dark/mismatched background boxes across QuickLook preview, Suspense fallback, source mode, and Spotlight.
-- **Unified Frosted-Glass Desktop Pinned Cards**: Redesigned non-image sticky cards, capsules, and edge-strip peeks to share the Image Pin Card aesthetic — borderless header, top-right frosted Pin/Close orbs, bottom-center frosted pill dock, and synced `solid` / `glass` / `frost` surface styles.
-- **Persistent Win32 Acrylic**: Kept real-time frosted glass active on the main panel even when QuickLook opens and takes focus (`SetWindowCompositionAttribute`).
-- **v2.4.0 Foundation**: Native multi-file `CF_HDROP`, streaming `.zip` backup/restore, dynamic Windows EcoQoS, `1600px` proxy Image Studio, redesigned `780×600` Settings, and standalone 5-step onboarding.
+- **True Light/Dark Persistent Acrylic & Contrast**: Fixed Windows 11 persistent Acrylic blur (`accent_flags = 0`, `DWMSBT_AUTO`, theme-matched DWM dark mode), added live `system` theme native surface sync, and balanced `glass`/`frost` opacity for readable text.
+- **Data Safety & ZIP Backup v2**: Added Markdown WYSIWYG auto-fallback to source mode for GFM tables/LaTeX display math, upgraded ZIP backup/restore to v2 (full `pinned_cards`, rich text, OCR layouts, board sort order, atomic write & size limits), and protected Scratchpad against save-failure loss.
+- **6-Step Bilingual Onboarding & Unified Size Lock**: Added Step 0 language selection (`简体中文` / `English`), bundled the official app logo in Settings & Onboarding, and aligned the main-panel `Lock Panel Sizes` toggle across all 6 layouts' wheel/drag resize.
+- **Keyboard, Win32 & Security Hardening**: Isolated ImageStudio/QuickLook/QR shortcuts, prioritized delete-confirmation keys, pre-allocated clipboard `HGLOBAL` before `EmptyClipboard`, minimized Tauri capabilities & release permissions, added PR CI, and cleaned up dead code.
+- **v2.4.0–v2.4.1 Foundation**: Unified Markdown WYSIWYG & Proposal A desktop pinned cards, native multi-file `CF_HDROP`, dynamic Windows EcoQoS, `1600px` proxy Image Studio, and redesigned `780×600` Settings.
 - **Next Phase (`v2.5+`)**: EcoPaste-inspired modular Rust/React architecture split & grouping/sync groundwork, plus a Dropover-inspired temporary desktop Drop Shelf.
 
 ### Quick Start
 
-1. Download **`LikePaste_2.4.1_x64-setup.exe`** (installer) or **`LikePaste_portable.exe`** (portable, uses Windows built-in WebView2 and shares `%APPDATA%\com.likepaste.app`) from [GitHub Releases](https://github.com/Muyky/LikePaste/releases).
-2. Run it—a standalone **5-step interactive guide** walks you through layouts, QuickLook, floating capsules, modules, and startup.
+1. Download **`LikePaste_2.4.2_x64-setup.exe`** (installer) or **`LikePaste_portable.exe`** (portable, uses Windows built-in WebView2 and shares `%APPDATA%\com.likepaste.app`) from [GitHub Releases](https://github.com/Muyky/LikePaste/releases).
+2. Run it—a standalone **6-step interactive guide** walks you through language selection, layouts, QuickLook, floating capsules, modules, and startup.
 3. Press `Alt+V` anytime to open the panel, or `Ctrl+/` to view the full shortcut cheatsheet.
 
 ### Everyday Shortcuts
@@ -136,20 +137,21 @@ pnpm.cmd tauri build
 - **Office 格式自适配**：从 Word / Excel 复制的内容，贴回 Office 时保留原格式，贴进代码编辑器自动变纯文本。
 - **误删秒撤回**：删单条卡片不用反复弹窗确认，删错了按 `Ctrl+Z` 立刻恢复；API Key 等敏感内容会自动打码并支持定时自毁。
 
-### v2.4.1 更新亮点与下阶段计划
+### v2.4.2 更新亮点与下阶段计划
 
-- **Markdown 所见即所得统一生效 & 无黑框编辑**：将 Markdown 预览与懒加载 TipTap 富文本合并为单一默认开启开关（进入编辑自动聚焦），并彻底移除 QuickLook 预览/占位/编辑态与源码模式的深色底块。
-- **桌面卡片贴 UI 统一（方案 A）**：重构文本/Markdown/代码/链接/文件贴卡片、胶囊与贴边态——无硬顶栏分割线、右上独立毛玻璃置顶/关闭圆钮、底部居中毛玻璃药丸 Dock，并与「实色/轻透/重透」材质联动。
-- **失焦持久毛玻璃（Win32 Acrylic）**：改用 `SetWindowCompositionAttribute` 持久 Acrylic，打开空格预览导致主面板失焦时依然保持实时毛玻璃。
-- **v2.4.0 核心底座**：原生多文件 `CF_HDROP`、流式 `.zip` 备份恢复、动态 EcoQoS、`1600px` 代理 Image Studio、新版 `780×600` 设置窗与独立 5 步新手引导。
+- **浅/深色持久毛玻璃与对比度优化**：修复 Windows 11 持久 Acrylic（`accent_flags = 0`、`DWMSBT_AUTO`、同步 DWM 深浅色），新增 `system` 主题实时原生重涂，并平衡 `glass`/`frost` 透明度与文字可读性。
+- **数据安全与全量 ZIP 备份 v2**：检测到 GFM 表格或 LaTeX 块级公式时自动回退源码模式避免静默丢失；ZIP 备份升级至 v2（完整导出/恢复贴图卡、富文本、OCR 版式、看板排序、原子写入与体积上限）；收集箱保存失败时保留未保存内容。
+- **6 步双语引导与统一尺寸锁**：新手引导新增第 0 步语言选择（`简体中文` / `English`），设置页与引导页换用正式软件 Logo，统一「锁定面板尺寸」保护全部 6 种主面板形态的滚轮与边缘拖拽。
+- **键盘、Win32 与安全加固**：隔离 ImageStudio / QuickLook / 二维码弹窗快捷键，前置删除确认键序，写剪贴板图片前先校验 48MP 并预分配 `HGLOBAL`，最小化权限与发布工作流，补齐 PR CI 并清理死代码。
+- **v2.4.0–v2.4.1 核心底座**：统一 Markdown 所见即所得与方案 A 桌面卡片贴 UI、原生多文件 `CF_HDROP`、动态 EcoQoS、`1600px` 代理 Image Studio 与新版 `780×600` 设置窗。
 - **下阶段计划（`v2.5+`）**：借鉴 EcoPaste 推进模块化代码架构拆分与分组同步底座，并规划对标 Dropover 的桌面临时拖放暂存架（Drop Shelf）。
 
 ### 快速上手
 
 1. 前往 [GitHub Releases](https://github.com/Muyky/LikePaste/releases) 下载：
-   - 安装版：`LikePaste_2.4.1_x64-setup.exe`（覆盖安装会保留全部历史与设置）
+   - 安装版：`LikePaste_2.4.2_x64-setup.exe`（覆盖安装会保留全部历史与设置）
    - 绿色版：`LikePaste_portable.exe`（免安装便携版，依赖系统内置 WebView2，与安装版共用 `%APPDATA%\com.likepaste.app` 数据目录）
-2. 打开后会弹出独立 **5 步交互式新手引导**（实操体验复制预览与动态胶囊），随时按 `Alt+V` 呼出主界面，按 `Ctrl+/` 查看完整快捷键速查卡。
+2. 打开后会弹出独立 **6 步交互式新手引导**（先选语言，再实操体验复制预览与动态胶囊），随时按 `Alt+V` 呼出主界面，按 `Ctrl+/` 查看完整快捷键速查卡。
 
 ### 常用快捷键
 

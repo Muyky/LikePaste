@@ -2,6 +2,28 @@
 
 All notable changes to **LikePaste** will be documented in this file.
 
+## [2.4.2] - 2026-12-21
+
+### Added
+- **Onboarding Step 0 Language Selector**: Expanded the standalone onboarding window to 6 steps, adding an initial `简体中文` / `English` language picker card step plus a header quick-switch pill.
+- **Official App Logo in System Windows**: Replaced the placeholder `L` badge in Settings and Onboarding headers with the bundled `LikePaste` app icon.
+- **PR CI Workflow**: Added `.github/workflows/ci.yml` to run `check:i18n`, Vitest, `tsc && vite build`, and `cargo test --lib` on pushes and pull requests to `main`.
+- **Live System Theme Native Sync**: Added `sync_native_surfaces` command so switching Windows light/dark theme under `system` mode repaints native Acrylic and DWM attributes immediately.
+
+### Improved
+- **True Windows 11 Persistent Acrylic (Light & Dark)**: Fixed `ACCENT_ENABLE_ACRYLICBLURBEHIND` (`accent_flags = 0`, `DWMWA_SYSTEMBACKDROP_TYPE = DWMSBT_AUTO`, theme-matched `DWMWA_USE_IMMERSIVE_DARK_MODE`) for crisp blur without gray wash, balanced `glass`/`frost` opacity & text contrast, and unified non-image pin card corner radius (`rounded-[8px]` when Acrylic is active).
+- **Unified Panel Size Lock Scope**: Consolidated the Settings header lock toggle to protect all 6 main-panel layouts' `Ctrl+Wheel`, `Ctrl+Shift+Wheel`, and edge/popover drag resizing while keeping QuickLook & Capsule sliders independently adjustable.
+- **Full ZIP Backup v2**: Upgraded streaming `.zip` backup/restore to include `pinned_cards`, `html_content`, `rtf_content`, `item_ocr_layouts`, and `item_pinboards.sort_order`, with atomic `.zip.tmp` rename, strict manifest/JSON validation, resource limits, staging-dir restore, duplicate-hash extraction skip on merge, and auto-backup pruning to the 5 latest snapshots.
+- **Win32 Image & Path Hardening**: Applied 48MP pixel-limit guards and pre-allocated `HGLOBAL` before `EmptyClipboard()` when writing clipboard images, and unified `\\?\UNC\` / extended-length path normalization.
+- **Security & Dead-Code Cleanup**: Minimized Tauri window capabilities and GitHub release workflow permissions (`contents: read` default, `persist-credentials: false`), updated privacy FAQ copy for the optional daily update check, deleted unused `OnboardingModal.tsx`, removed unused direct `window-vibrancy` dependency, and removed dead Rust helpers (`export_backup_json`, `count_pinned_cards`, `b64_encode`, `OverlayMode::as_str`).
+
+### Fixed
+- **Markdown Table & Math Data-Loss Guard**: Automatically falls back to source mode with a toast when GFM tables or LaTeX display math (`$$`, `\[`, `\begin{`) are detected in QuickLook, Spotlight, and Pinned Cards before TipTap WYSIWYG re-serializes them.
+- **ImageStudio & QuickLook Key Isolation**: Stopped event propagation in `ImageStudioWindow`, early-returned from QuickLook keydown when `imageEditMode` or `qrOpen` is active (Esc closes QR only).
+- **Scratchpad Save-Failure Safety**: Kept `dirtyRef = true` and blocked window close on save failure with inline error feedback, and prevented external reloads from overwriting unsaved edits.
+- **Delete Confirmation Key Order & Selection Consistency**: Prioritized `pendingDeleteConfirm` at the top of `onKeyDown`, cleared `selectedIds` on unmodified arrow navigation, and aligned single-selection `Delete` target with the visual selection.
+- **Race Conditions & Polish**: Fixed wheel-sizing debounce stale-settings overwrite (now merges into `settingsRef.current` with unmount cleanup), `hasExtraImageFilter` guard in `itemListReducer`, `similarSourceItem` reset on board/type change, `dock_pinned_card_strip` dark-mode surface flag, ImageStudio auto-redact functional state & export re-entrancy guard, NewCard retry deduplication, keyboard `focus-within`/`focus-visible` visibility on hover toolbars, and SQLite `ALTER TABLE` error filtering.
+
 ## [2.4.1] - 2026-12-21
 
 ### Improved

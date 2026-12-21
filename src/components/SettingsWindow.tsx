@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import pkg from '../../package.json';
+import appIcon from '../assets/app-icon.png';
 import {
   AppWindow,
   BarChart3,
@@ -367,9 +368,11 @@ export const SettingsWindow: React.FC = () => {
       <aside className="flex w-[204px] shrink-0 flex-col gap-3 border-r border-slate-900/8 bg-slate-900/[0.025] px-2.5 pt-3.5 pb-2.5 dark:border-white/8 dark:bg-white/[0.025]">
         {/* Brand Header (Draggable) */}
         <div data-tauri-drag-region className="flex cursor-move items-center gap-2 px-1.5 select-none">
-          <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-blue-500 to-indigo-500 text-[11px] font-extrabold text-white shadow-xs">
-            L
-          </div>
+          <img
+            src={appIcon}
+            alt="LikePaste"
+            className="h-6 w-6 shrink-0 rounded-lg object-contain shadow-xs"
+          />
           <span className="truncate text-[13px] font-bold tracking-tight">LikePaste</span>
           <span className="ml-auto rounded-md bg-slate-900/6 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500 dark:bg-white/10 dark:text-slate-400">
             v{pkg.version}
@@ -1986,12 +1989,39 @@ export const SettingsWindow: React.FC = () => {
 
             <div className="space-y-3 rounded-xl border border-slate-900/8 bg-white/70 p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
-                  当前布局尺寸
-                </span>
-                <span className="text-[10.5px] text-slate-400">
-                  也可直接拖拽面板边缘调整
-                </span>
+                <div className="min-w-0">
+                  <div className="text-[11.5px] font-semibold text-slate-700 dark:text-slate-200">
+                    当前布局尺寸
+                  </div>
+                  <div className="text-[10.5px] text-slate-400">
+                    {draft.cardWidthLocked
+                      ? '已锁定：禁止拖拽主面板边缘、滚轮及上方滑块改尺寸（仍自动适配多分辨率屏幕）'
+                      : '也可直接拖拽面板边缘或 Ctrl+滚轮调整'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void persist(
+                      { ...draft, cardWidthLocked: !draft.cardWidthLocked },
+                      !draft.cardWidthLocked ? '已锁定面板尺寸' : '已解锁面板尺寸'
+                    )
+                  }
+                  title={
+                    draft.cardWidthLocked
+                      ? '点击解锁主面板与卡片尺寸'
+                      : '点击锁定主面板与卡片尺寸'
+                  }
+                  className={[
+                    'inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors',
+                    draft.cardWidthLocked
+                      ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                      : 'bg-slate-900/6 text-slate-600 hover:bg-slate-900/10 dark:bg-white/8 dark:text-slate-300 dark:hover:bg-white/14',
+                  ].join(' ')}
+                >
+                  <Lock className="h-3 w-3" />
+                  {draft.cardWidthLocked ? '已锁定面板尺寸' : '锁定面板尺寸'}
+                </button>
               </div>
 
               {[
@@ -2070,11 +2100,7 @@ export const SettingsWindow: React.FC = () => {
               ]
                 .filter((s) => s.modes.includes(draft.layoutMode))
                 .map((s) => {
-                  const isWidthLockable =
-                    s.key === 'cardWidth' ||
-                    s.key === 'drawerCardHeight' ||
-                    s.key === 'listRowHeight';
-                  const locked = isWidthLockable && Boolean(draft.cardWidthLocked);
+                  const locked = Boolean(draft.cardWidthLocked);
                   const curVal = Number(draft[s.key] ?? s.min);
                   return (
                     <div key={s.key} className="space-y-1">
@@ -2083,27 +2109,6 @@ export const SettingsWindow: React.FC = () => {
                           {s.label}
                         </span>
                         <div className="flex items-center gap-1.5">
-                          {isWidthLockable && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void persist(
-                                  { ...draft, cardWidthLocked: !draft.cardWidthLocked },
-                                  !draft.cardWidthLocked ? '已锁定卡片尺寸' : '已解锁卡片尺寸'
-                                )
-                              }
-                              title={locked ? '点击解锁卡片尺寸' : '点击锁定当前卡片尺寸'}
-                              className={[
-                                'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-medium transition-colors',
-                                locked
-                                  ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                                  : 'bg-slate-900/5 text-slate-500 hover:bg-slate-900/10 dark:bg-white/8 dark:text-slate-400',
-                              ].join(' ')}
-                            >
-                              <Lock className="h-2.5 w-2.5" />
-                              {locked ? '已锁定' : '锁定'}
-                            </button>
-                          )}
                           <div className="flex items-center gap-1 rounded-md bg-slate-900/6 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-blue-600 dark:bg-white/10 dark:text-blue-400">
                             <input
                               type="number"

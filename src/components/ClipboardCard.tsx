@@ -197,7 +197,7 @@ const CardHeaderMetaControls: React.FC<{
           e.stopPropagation();
           onEditTitle();
         }}
-        className={`${compact ? 'rounded p-0.5' : 'rounded-md p-0.5'} text-white/65 opacity-0 transition-all hover:text-white group-hover:opacity-100`}
+        className={`${compact ? 'rounded p-0.5' : 'rounded-md p-0.5'} text-white/65 opacity-0 transition-all hover:text-white group-hover:opacity-100 group-focus-within:opacity-100`}
       >
         <Pencil className="h-3 w-3" />
       </button>
@@ -764,7 +764,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
           </div>
 
           <div
-            className="flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100"
+            className="flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
             onClick={(e) => e.stopPropagation()}
           >
             {onToggleStack && (
