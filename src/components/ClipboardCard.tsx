@@ -724,7 +724,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
             >
               <React.Suspense
                 fallback={
-                  <p style={clampStyle} className="w-full whitespace-pre-wrap break-words text-[12px] leading-snug text-slate-700 dark:text-slate-200">
+                  <p style={clampStyle} className="w-full whitespace-pre-wrap break-words text-[length:var(--app-card-compact-size)] leading-snug text-slate-700 dark:text-slate-200">
                     {item.textContent}
                   </p>
                 }
@@ -736,7 +736,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
             <p
               data-user-content="1"
               style={clampStyle}
-              className="w-full whitespace-pre-wrap break-words text-[12px] leading-snug text-slate-700 dark:text-slate-200"
+              className="w-full whitespace-pre-wrap break-words text-[length:var(--app-card-compact-size)] leading-snug text-slate-700 dark:text-slate-200"
             >
               {item.textContent}
             </p>
@@ -1006,7 +1006,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
           {item.contentType === 'code' && (
             <pre
               data-user-content="1"
-              className="flex-1 overflow-hidden whitespace-pre-wrap break-all rounded-xl bg-slate-900/[0.04] p-2 font-mono text-[11.5px] leading-[1.48] text-slate-800 dark:bg-black/30 dark:text-slate-200"
+              className="flex-1 overflow-hidden whitespace-pre-wrap break-all rounded-xl bg-slate-900/[0.04] p-2 font-mono text-[length:var(--app-card-code-size)] leading-[1.48] text-slate-800 dark:bg-black/30 dark:text-slate-200"
             >
               {item.textContent}
             </pre>
@@ -1067,7 +1067,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
               >
                 <React.Suspense
                   fallback={
-                    <p className="line-clamp-6 whitespace-pre-wrap break-words text-[12.5px] leading-[1.55] text-slate-700 dark:text-slate-200">
+                    <p className="line-clamp-6 whitespace-pre-wrap break-words text-[length:var(--app-card-text-size)] leading-[1.55] text-slate-700 dark:text-slate-200">
                       {item.textContent}
                     </p>
                   }
@@ -1078,7 +1078,7 @@ const ClipboardCardInner: React.FC<ClipboardCardProps> = ({
             ) : (
               <p
                 data-user-content="1"
-                className="line-clamp-6 whitespace-pre-wrap break-words text-[12.5px] leading-[1.55] text-slate-700 dark:text-slate-200"
+                className="line-clamp-6 whitespace-pre-wrap break-words text-[length:var(--app-card-text-size)] leading-[1.55] text-slate-700 dark:text-slate-200"
               >
                 {item.textContent}
               </p>

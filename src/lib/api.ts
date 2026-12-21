@@ -1511,3 +1511,16 @@ export async function closeOnboardingWindow(): Promise<void> {
     return invoke('close_onboarding_window');
   }
 }
+
+export async function syncSmartActionSurface(logicalW: number, logicalH: number): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke('sync_smart_action_surface', { logicalW, logicalH });
+  }
+}
+
+export async function listSystemFonts(): Promise<string[]> {
+  if (isTauriRuntime()) {
+    return invoke<string[]>('list_system_fonts');
+  }
+  return ['Microsoft YaHei UI', 'Segoe UI', 'Consolas', 'JetBrains Mono', 'Cascadia Code'];
+}

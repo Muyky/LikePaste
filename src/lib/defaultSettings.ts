@@ -7,6 +7,9 @@ import type { AppSettings } from '../types';
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   theme: 'system',
   cardSurfaceStyle: 'solid',
+  fontFamily: '',
+  codeFontFamily: '',
+  fontSize: 13,
   language: 'zh-CN',
   cardColorMode: 'app',
   layoutMode: 'bottom',

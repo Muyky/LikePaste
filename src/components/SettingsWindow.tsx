@@ -42,6 +42,7 @@ import {
   isTauriRuntime,
   listPinboards,
   listRunningApps,
+  listSystemFonts,
   notifyWindowReady,
   pickBackupFile,
   resolveImageSrc,
@@ -53,6 +54,15 @@ import {
   testSmartAction,
 } from '../lib/api';
 import { DEFAULT_APP_SETTINGS } from '../lib/defaultSettings';
+import {
+  applyFontPreferences,
+  CODE_FONT_PRESETS,
+  DEFAULT_FONT_SIZE,
+  FONT_SIZE_MAX,
+  FONT_SIZE_MIN,
+  FONT_SIZE_PRESETS,
+  UI_FONT_PRESETS,
+} from '../lib/fontPreferences';
 import {
   FULL_FEATURE_PRESET,
   MINIMAL_FEATURE_PRESET,
@@ -106,8 +116,17 @@ export const SettingsWindow: React.FC = () => {
   useEffect(() => {
     document.documentElement.dataset.cardSurface = draft.cardSurfaceStyle || 'solid';
   }, [draft.cardSurfaceStyle]);
+  useEffect(() => {
+    applyFontPreferences(draft.fontFamily, draft.codeFontFamily, draft.fontSize);
+  }, [draft.fontFamily, draft.codeFontFamily, draft.fontSize]);
+  useEffect(() => {
+    void listSystemFonts()
+      .then((fonts) => setSystemFonts(fonts))
+      .catch(() => {});
+  }, []);
   const [newIgnoreInput, setNewIgnoreInput] = useState('');
   const [runningApps, setRunningApps] = useState<RunningAppInfo[]>([]);
+  const [systemFonts, setSystemFonts] = useState<string[]>([]);
   const [runningLoading, setRunningLoading] = useState(false);
   const [runningFilter, setRunningFilter] = useState('');
   const [pinboards, setPinboards] = useState<Pinboard[]>([]);
@@ -628,7 +647,7 @@ export const SettingsWindow: React.FC = () => {
                         卡片质感
                       </div>
                       <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
-                        覆盖 6 种主面板形态卡片与空格预览
+                        覆盖 6 种主面板形态卡片、空格预览与桌面/动作胶囊
                       </div>
                     </div>
                     <div className="inline-flex shrink-0 rounded-lg bg-slate-900/[0.055] p-0.5 dark:bg-white/[0.08]">
@@ -661,6 +680,211 @@ export const SettingsWindow: React.FC = () => {
                           </button>
                         );
                       })}
+                    </div>
+                  </div>
+
+                  {/* Display Font & Code Monospace Font */}
+                  <div className="space-y-2.5 px-3.5 py-2.5">
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="min-w-0">
+                        <div className="text-[12.5px] font-medium text-slate-800 dark:text-slate-100">
+                          显示字体
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                          全局界面、卡片正文与预览阅读字体
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <select
+                          aria-label="显示字体"
+                          value={draft.fontFamily || ''}
+                          onChange={(e) => {
+                            const nextFont = e.target.value;
+                            applyFontPreferences(nextFont, draft.codeFontFamily, draft.fontSize);
+                            void persist(
+                              { ...draft, fontFamily: nextFont },
+                              nextFont ? `已切换字体为 ${nextFont}` : '已恢复系统默认字体'
+                            );
+                          }}
+                          className="h-7 w-[190px] rounded-lg border border-slate-900/12 bg-white px-2 text-[11.5px] text-slate-800 outline-none transition-colors focus:border-blue-500 dark:border-white/14 dark:bg-zinc-900 dark:text-slate-100"
+                        >
+                          <optgroup label="推荐预设">
+                            {UI_FONT_PRESETS.map((p) => (
+                              <option key={p.id} value={p.family}>
+                                {p.label}
+                              </option>
+                            ))}
+                          </optgroup>
+                          {systemFonts.length > 0 && (
+                            <optgroup label="本机已安装字体">
+                              {systemFonts
+                                .filter((f) => !UI_FONT_PRESETS.some((p) => p.family === f))
+                                .map((f) => (
+                                  <option key={f} value={f}>
+                                    {f}
+                                  </option>
+                                ))}
+                            </optgroup>
+                          )}
+                        </select>
+                        {draft.fontFamily ? (
+                          <button
+                            type="button"
+                            title="恢复默认字体"
+                            onClick={() => {
+                              applyFontPreferences('', draft.codeFontFamily, draft.fontSize);
+                              void persist({ ...draft, fontFamily: '' }, '已恢复系统默认字体');
+                            }}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-900/6 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-slate-200"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="min-w-0">
+                        <div className="text-[12.5px] font-medium text-slate-800 dark:text-slate-100">
+                          代码等宽字体
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                          可选，用于代码片段与快捷键等宽显示
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <select
+                          aria-label="代码等宽字体"
+                          value={draft.codeFontFamily || ''}
+                          onChange={(e) => {
+                            const nextCode = e.target.value;
+                            applyFontPreferences(draft.fontFamily, nextCode, draft.fontSize);
+                            void persist(
+                              { ...draft, codeFontFamily: nextCode },
+                              nextCode ? `已切换代码字体为 ${nextCode}` : '已恢复默认等宽字体'
+                            );
+                          }}
+                          className="h-7 w-[190px] rounded-lg border border-slate-900/12 bg-white px-2 text-[11.5px] text-slate-800 outline-none transition-colors focus:border-blue-500 dark:border-white/14 dark:bg-zinc-900 dark:text-slate-100"
+                        >
+                          <optgroup label="推荐预设">
+                            {CODE_FONT_PRESETS.map((p) => (
+                              <option key={p.id} value={p.family}>
+                                {p.label}
+                              </option>
+                            ))}
+                          </optgroup>
+                          {systemFonts.length > 0 && (
+                            <optgroup label="本机已安装字体">
+                              {systemFonts
+                                .filter((f) => !CODE_FONT_PRESETS.some((p) => p.family === f))
+                                .map((f) => (
+                                  <option key={`code-${f}`} value={f}>
+                                    {f}
+                                  </option>
+                                ))}
+                            </optgroup>
+                          )}
+                        </select>
+                        {draft.codeFontFamily ? (
+                          <button
+                            type="button"
+                            title="恢复默认等宽字体"
+                            onClick={() => {
+                              applyFontPreferences(draft.fontFamily, '', draft.fontSize);
+                              void persist({ ...draft, codeFontFamily: '' }, '已恢复默认等宽字体');
+                            }}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-900/6 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-slate-200"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-[12.5px] font-medium text-slate-800 dark:text-slate-100">
+                          显示字号
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                          正文与预览完整缩放，UI 温和联动并按屏幕分辨率自动收敛
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <div className="inline-flex rounded-lg bg-slate-900/[0.055] p-0.5 dark:bg-white/[0.08]">
+                          {FONT_SIZE_PRESETS.map((p) => {
+                            const cur = draft.fontSize ?? DEFAULT_FONT_SIZE;
+                            const active = cur === p.size;
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => {
+                                  applyFontPreferences(draft.fontFamily, draft.codeFontFamily, p.size);
+                                  void persist(
+                                    { ...draft, fontSize: p.size },
+                                    `已切换字号为 ${p.size}px`
+                                  );
+                                }}
+                                className={[
+                                  'rounded-md px-2 py-1 text-[10.5px] font-medium transition-all',
+                                  active
+                                    ? 'bg-white font-semibold text-slate-900 shadow-xs dark:bg-white/16 dark:text-white'
+                                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white',
+                                ].join(' ')}
+                              >
+                                {p.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <input
+                          type="range"
+                          aria-label="显示字号"
+                          min={FONT_SIZE_MIN}
+                          max={FONT_SIZE_MAX}
+                          step={1}
+                          value={draft.fontSize ?? DEFAULT_FONT_SIZE}
+                          onChange={(e) => {
+                            const nextSize = Number(e.target.value);
+                            applyFontPreferences(draft.fontFamily, draft.codeFontFamily, nextSize);
+                            void persist({ ...draft, fontSize: nextSize });
+                          }}
+                          className="h-1.5 w-20 cursor-pointer accent-blue-500"
+                        />
+                        <span className="w-9 text-right font-mono text-[11px] tabular-nums text-slate-600 dark:text-slate-300">
+                          {draft.fontSize ?? DEFAULT_FONT_SIZE}px
+                        </span>
+                        {(draft.fontSize ?? DEFAULT_FONT_SIZE) !== DEFAULT_FONT_SIZE ? (
+                          <button
+                            type="button"
+                            title="恢复默认字号"
+                            onClick={() => {
+                              applyFontPreferences(
+                                draft.fontFamily,
+                                draft.codeFontFamily,
+                                DEFAULT_FONT_SIZE
+                              );
+                              void persist(
+                                { ...draft, fontSize: DEFAULT_FONT_SIZE },
+                                '已恢复默认字号'
+                              );
+                            }}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-900/6 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-slate-200"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg border border-slate-900/8 bg-slate-900/[0.025] px-3 py-2 dark:border-white/10 dark:bg-white/[0.03]">
+                      <div className="text-[length:var(--app-card-text-size)] text-slate-700 dark:text-slate-200">
+                        LikePaste 剪贴板 · 0123456789 · Paste the way you like.
+                      </div>
+                      <div className="font-mono mt-0.5 text-[length:var(--app-card-code-size)] text-slate-500 dark:text-slate-400">
+                        {'const clip = await paste("hello");'}
+                      </div>
                     </div>
                   </div>
 

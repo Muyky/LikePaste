@@ -147,12 +147,22 @@ fn default_card_surface_style() -> String {
     "solid".to_string()
 }
 
+fn default_font_size() -> u32 {
+    13
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
     pub theme: String,
     #[serde(default = "default_card_surface_style")]
     pub card_surface_style: String, // "solid" | "glass" | "frost"
+    #[serde(default)]
+    pub font_family: String,
+    #[serde(default)]
+    pub code_font_family: String,
+    #[serde(default = "default_font_size")]
+    pub font_size: u32,
     #[serde(default = "default_language")]
     pub language: String, // "system" | "dark" | "light"
     pub card_color_mode: String, // "app" | "type"
@@ -252,6 +262,9 @@ impl Default for AppSettings {
         Self {
             theme: "system".to_string(),
             card_surface_style: default_card_surface_style(),
+            font_family: String::new(),
+            code_font_family: String::new(),
+            font_size: default_font_size(),
             language: default_language(),
             card_color_mode: "app".to_string(),
             layout_mode: "bottom".to_string(),

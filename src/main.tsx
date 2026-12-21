@@ -2,8 +2,10 @@ import React, { Suspense, lazy } from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
 import { initGlobalI18nBridge } from './lib/i18nDomBridge';
+import { initGlobalFontSync } from './lib/fontPreferences';
 
 initGlobalI18nBridge();
+initGlobalFontSync();
 
 const App = lazy(() => import('./App'));
 const QuickLookWindow = lazy(() =>

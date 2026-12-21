@@ -181,7 +181,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       className="animate-menu-pop shelf-scroll-y fixed z-50 overflow-y-auto rounded-xl border border-slate-900/12 bg-white/96 p-1.5 text-xs text-slate-700 shadow-2xl backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/96 dark:text-slate-200"
     >
       {/* Top Compact Icon Action Strip */}
-      <div className="mb-1 grid grid-cols-5 gap-1 rounded-lg bg-slate-900/[0.04] p-1 dark:bg-white/[0.05]">
+      <div className="mb-1 grid grid-flow-col auto-cols-fr gap-1 rounded-lg bg-slate-900/[0.04] p-1 dark:bg-white/[0.05]">
         <button
           type="button"
           title="仅复制到剪贴板"
@@ -342,7 +342,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       )}
 
       {/* Compact 2-Column Row: Preview | Inbox */}
-      <div className="my-0.5 grid grid-cols-2 gap-1 px-0.5">
+      <div className="my-0.5 grid grid-flow-col auto-cols-fr gap-1 px-0.5">
         <button
           type="button"
           onClick={() => {
@@ -370,7 +370,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       </div>
 
       {(onPinImage || onPinCapsule) && (
-        <div className="my-0.5 grid grid-cols-2 gap-1 px-0.5">
+        <div className="my-0.5 grid grid-flow-col auto-cols-fr gap-1 px-0.5">
           {onPinImage && (
             <button
               type="button"

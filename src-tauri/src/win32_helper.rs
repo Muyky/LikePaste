@@ -421,6 +421,80 @@ pub mod platform {
         }
     }
 
+    /// Clips a window to a full-pill rounded rectangle matching its physical pixel bounds.
+    pub fn apply_window_pill_region(hwnd_raw: isize, width: i32, height: i32) {
+        if width <= 0 || height <= 0 {
+            return;
+        }
+        unsafe {
+            use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+            let hrgn = CreateRoundRectRgn(0, 0, width + 1, height + 1, height, height);
+            if !hrgn.is_invalid() {
+                let res = SetWindowRgn(HWND(hwnd_raw as *mut _), hrgn, true);
+                if res == 0 {
+                    let _ = DeleteObject(hrgn);
+                }
+            }
+        }
+    }
+
+    /// Clears any custom window region, restoring the default rectangular/DWM frame.
+    pub fn clear_window_pill_region(hwnd_raw: isize) {
+        unsafe {
+            use windows::Win32::Graphics::Gdi::{SetWindowRgn, HRGN};
+            let _ = SetWindowRgn(HWND(hwnd_raw as *mut _), HRGN::default(), true);
+        }
+    }
+
+    pub fn list_system_fonts() -> Vec<String> {
+        use std::collections::HashSet;
+        use windows::Win32::Graphics::Gdi::{
+            EnumFontFamiliesExW, GetDC, ReleaseDC, DEFAULT_CHARSET, LOGFONTW, TEXTMETRICW,
+        };
+
+        unsafe extern "system" fn enum_font_proc(
+            lpelfe: *const LOGFONTW,
+            _lpntme: *const TEXTMETRICW,
+            _font_type: u32,
+            lparam: LPARAM,
+        ) -> i32 {
+            if lpelfe.is_null() || lparam.0 == 0 {
+                return 1;
+            }
+            let set = &mut *(lparam.0 as *mut HashSet<String>);
+            let face = &(*lpelfe).lfFaceName;
+            let len = face.iter().position(|&c| c == 0).unwrap_or(face.len());
+            if len == 0 {
+                return 1;
+            }
+            let name = String::from_utf16_lossy(&face[..len]).trim().to_string();
+            if !name.is_empty() && !name.starts_with('@') {
+                set.insert(name);
+            }
+            1
+        }
+
+        let mut names: HashSet<String> = HashSet::new();
+        unsafe {
+            let hdc = GetDC(HWND::default());
+            if !hdc.is_invalid() {
+                let mut lf = LOGFONTW::default();
+                lf.lfCharSet = DEFAULT_CHARSET;
+                let _ = EnumFontFamiliesExW(
+                    hdc,
+                    &lf,
+                    Some(enum_font_proc),
+                    LPARAM(&mut names as *mut HashSet<String> as isize),
+                    0,
+                );
+                let _ = ReleaseDC(HWND::default(), hdc);
+            }
+        }
+        let mut sorted: Vec<String> = names.into_iter().collect();
+        sorted.sort_by_key(|a| a.to_lowercase());
+        sorted
+    }
+
     pub fn is_launch_at_startup_enabled() -> bool {
         unsafe {
             let subkey: Vec<u16> = RUN_REG_PATH.encode_utf16().collect();
@@ -2204,6 +2278,9 @@ pub mod platform {
     pub fn apply_persistent_acrylic(_hwnd_raw: isize, _tint: (u8, u8, u8, u8), _is_dark: bool) {}
     pub fn clear_persistent_acrylic(_hwnd_raw: isize, _is_dark: bool) {}
     pub fn is_windows_dark_theme() -> bool { false }
+    pub fn apply_window_pill_region(_hwnd_raw: isize, _width: i32, _height: i32) {}
+    pub fn clear_window_pill_region(_hwnd_raw: isize) {}
+    pub fn list_system_fonts() -> Vec<String> { Vec::new() }
     pub fn is_launch_at_startup_enabled() -> bool { false }
     pub fn set_launch_at_startup(_enabled: bool) -> Result<(), String> { Ok(()) }
     pub fn trim_working_set() {}
@@ -2282,5 +2359,16 @@ mod tests {
             .encode_utf16()
             .collect();
         assert_eq!(payload_u16, expected);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn list_system_fonts_returns_sorted_non_empty_without_at_prefix() {
+        let fonts = super::platform::list_system_fonts();
+        assert!(!fonts.is_empty(), "expected at least one system font on Windows");
+        assert!(fonts.iter().all(|f| !f.is_empty() && !f.starts_with('@')));
+        let mut sorted = fonts.clone();
+        sorted.sort_by_key(|a| a.to_lowercase());
+        assert_eq!(fonts, sorted);
     }
 }

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronLeft,
@@ -16,9 +16,10 @@ import {
   notifyWindowReady,
   subscribeSettingsUpdated,
   subscribeSmartActionShow,
+  syncSmartActionSurface,
   takePendingSmartAction,
 } from '../lib/api';
-import type { SmartActionButton, SmartActionPayload, ThemeMode } from '../types';
+import type { CardSurfaceStyle, SmartActionButton, SmartActionPayload, ThemeMode } from '../types';
 
 interface QueuedSmartAction extends SmartActionPayload {
   uid: string;
@@ -34,7 +35,10 @@ export const SmartActionWindow: React.FC<{ embedded?: boolean }> = ({ embedded =
   const [hovered, setHovered] = useState(false);
   const [barDraining, setBarDraining] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>('dark');
+  const [cardSurfaceStyle, setCardSurfaceStyle] = useState<CardSurfaceStyle>('solid');
   const [position, setPosition] = useState<string>('bottom-right');
+  const pillContentRef = useRef<HTMLDivElement | null>(null);
+  const lastSyncKeyRef = useRef<string>('');
 
   const timerRef = useRef<number | null>(null);
   const hideTimerRef = useRef<number | null>(null);
@@ -100,6 +104,7 @@ export const SmartActionWindow: React.FC<{ embedded?: boolean }> = ({ embedded =
   useEffect(() => {
     void getSettings().then((s) => {
       setTheme(s.theme);
+      setCardSurfaceStyle(s.cardSurfaceStyle || 'solid');
       setPosition(s.smartActionPosition || 'bottom-right');
     });
     let unSettings: (() => void) | undefined;
@@ -107,6 +112,7 @@ export const SmartActionWindow: React.FC<{ embedded?: boolean }> = ({ embedded =
 
     void subscribeSettingsUpdated((s) => {
       setTheme(s.theme);
+      setCardSurfaceStyle(s.cardSurfaceStyle || 'solid');
       setPosition(s.smartActionPosition || 'bottom-right');
     }).then((fn) => {
       unSettings = fn;
@@ -175,6 +181,32 @@ export const SmartActionWindow: React.FC<{ embedded?: boolean }> = ({ embedded =
     }
   };
 
+  const acrylicActive = cardSurfaceStyle === 'glass' || cardSurfaceStyle === 'frost';
+
+  useLayoutEffect(() => {
+    if (!payload) {
+      lastSyncKeyRef.current = '';
+      return;
+    }
+    if (!acrylicActive) {
+      const key = `solid:${position}`;
+      if (lastSyncKeyRef.current !== key) {
+        lastSyncKeyRef.current = key;
+        void syncSmartActionSurface(440, 56);
+      }
+      return;
+    }
+    const el = pillContentRef.current;
+    if (!el) return;
+    const measuredW = Math.min(440, Math.max(220, Math.ceil(el.scrollWidth) + 20));
+    const measuredH = 44;
+    const key = `${cardSurfaceStyle}:${theme}:${position}:${measuredW}x${measuredH}`;
+    if (lastSyncKeyRef.current !== key) {
+      lastSyncKeyRef.current = key;
+      void syncSmartActionSurface(measuredW, measuredH);
+    }
+  }, [payload, doneText, queue.length, cardSurfaceStyle, theme, position, acrylicActive]);
+
   if (!payload) {
     return <div className="h-screen w-screen bg-transparent" />;
   }
@@ -195,7 +227,13 @@ export const SmartActionWindow: React.FC<{ embedded?: boolean }> = ({ embedded =
         : 'justify-center';
 
   return (
-    <div className={`flex h-screen w-screen items-center bg-transparent px-1.5 py-1 ${alignClass}`}>
+    <div
+      className={
+        acrylicActive
+          ? 'h-screen w-screen bg-transparent'
+          : `flex h-screen w-screen items-center bg-transparent px-1.5 py-1 ${alignClass}`
+      }
+    >
       <div
         onMouseEnter={() => {
           setHovered(true);
@@ -217,12 +255,21 @@ export const SmartActionWindow: React.FC<{ embedded?: boolean }> = ({ embedded =
           );
         }}
         className={[
-          'relative flex h-[42px] max-w-full items-center gap-2 rounded-full border border-slate-900/10 bg-white/88 pl-2.5 pr-1.5 text-slate-800 shadow-[0_4px_12px_rgba(15,23,42,0.16)] backdrop-blur-2xl transition-all duration-180 dark:border-white/14 dark:bg-zinc-900/88 dark:text-slate-100 dark:shadow-[0_4px_14px_rgba(0,0,0,0.42)]',
+          'relative flex items-center gap-2 border pl-2.5 pr-1.5 transition-all duration-180',
+          acrylicActive
+            ? cardSurfaceStyle === 'frost'
+              ? 'h-screen w-screen justify-between rounded-full border-white/65 bg-white/52 text-slate-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),inset_0_-1px_0_rgba(15,23,42,0.08)] backdrop-blur-3xl backdrop-saturate-150 dark:border-white/24 dark:bg-zinc-900/48 dark:text-slate-100 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-1px_0_rgba(0,0,0,0.35)]'
+              : 'h-screen w-screen justify-between rounded-full border-white/65 bg-white/52 text-slate-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),inset_0_-1px_0_rgba(15,23,42,0.08)] backdrop-blur-2xl backdrop-saturate-125 dark:border-white/24 dark:bg-zinc-900/46 dark:text-slate-100 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-1px_0_rgba(0,0,0,0.35)]'
+            : 'h-[42px] max-w-full rounded-full border-slate-900/10 bg-white/88 text-slate-800 shadow-[0_4px_12px_rgba(15,23,42,0.16)] backdrop-blur-2xl dark:border-white/14 dark:bg-zinc-900/88 dark:text-slate-100 dark:shadow-[0_4px_14px_rgba(0,0,0,0.42)]',
           phase === 'out'
             ? 'translate-y-1 scale-[0.97] opacity-0'
             : 'translate-y-0 scale-100 opacity-100',
         ].join(' ')}
       >
+        <div
+          ref={pillContentRef}
+          className={acrylicActive ? 'flex min-w-0 flex-1 items-center justify-between gap-2' : 'contents'}
+        >
         {/* Left: Queue pager or soft category icon + truncated title */}
         {queue.length > 1 ? (
           <div className="flex h-6 shrink-0 items-center rounded-full bg-slate-900/6 px-1 text-[10px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300">
@@ -331,6 +378,7 @@ export const SmartActionWindow: React.FC<{ embedded?: boolean }> = ({ embedded =
           </svg>
           <X className="relative h-3 w-3" />
         </button>
+        </div>
       </div>
     </div>
   );

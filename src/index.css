@@ -15,6 +15,15 @@
     --card-shadow: 0 8px 24px -6px rgba(15, 23, 42, 0.10), 0 2px 6px -1px rgba(15, 23, 42, 0.05);
     --card-selected-shadow: 0 0 0 1.5px rgba(59, 130, 246, 0.82), 0 0 0 4px rgba(59, 130, 246, 0.14), 0 12px 28px -8px rgba(59, 130, 246, 0.22);
     --card-multi-shadow: 0 0 0 1.5px rgba(37, 99, 235, 0.92), 0 0 0 4px rgba(37, 99, 235, 0.18), 0 12px 28px -8px rgba(37, 99, 235, 0.28);
+    --app-font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable", "Microsoft YaHei UI", sans-serif;
+    --app-font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", "SF Mono", "Consolas", "Microsoft YaHei UI", monospace;
+    --app-font-size: 13px;
+    --app-ui-scale: 1;
+    --app-card-text-size: 12.5px;
+    --app-card-compact-size: 12px;
+    --app-card-code-size: 11.5px;
+    --app-ql-text-size: 13.5px;
+    --app-ql-code-size: 12.5px;
   }
 
   .dark {
@@ -68,6 +77,10 @@
     -webkit-backdrop-filter: var(--card-backdrop);
   }
 
+  html {
+    font-size: calc(16px * var(--app-ui-scale, 1));
+  }
+
   html,
   body,
   #root {
@@ -75,7 +88,7 @@
     width: 100%;
     margin: 0;
     padding: 0;
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable", "Microsoft YaHei UI", sans-serif;
+    font-family: var(--app-font-ui);
     background: transparent;
   }
 }
@@ -316,15 +329,19 @@
 
 /* Modern Markdown & Code Typography */
 .font-md-editor {
-  font-family: "Inter", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", system-ui, sans-serif;
+  font-family: var(--app-font-ui);
   line-height: 1.75;
   letter-spacing: 0.01em;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
 }
 
+.font-code-modern,
+.font-mono {
+  font-family: var(--app-font-mono);
+}
+
 .font-code-modern {
-  font-family: "JetBrains Mono", "Cascadia Code", "Fira Code", "SF Mono", "Consolas", "Microsoft YaHei UI", monospace;
   line-height: 1.65;
   font-variant-ligatures: contextual;
 }
@@ -332,7 +349,7 @@
 /* TipTap WYSIWYG Markdown Typography */
 .tiptap-md-editor {
   min-height: 100%;
-  font-size: 13.5px;
+  font-size: var(--app-ql-text-size, 13.5px);
   color: #1e293b;
   word-break: break-word;
 }
@@ -340,7 +357,7 @@
   color: #e2e8f0;
 }
 .tiptap-md-editor.compact {
-  font-size: 12.5px;
+  font-size: var(--app-card-text-size, 12.5px);
   line-height: 1.55;
 }
 .tiptap-md-editor p {
@@ -428,7 +445,7 @@
   background: rgba(59, 130, 246, 0.09);
 }
 .tiptap-md-editor code {
-  font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  font-family: var(--app-font-mono);
   font-size: 0.88em;
   background: rgba(15, 23, 42, 0.07);
   padding: 0.12em 0.35em;
@@ -440,7 +457,7 @@
   color: #f472b6;
 }
 .tiptap-md-editor pre.tiptap-code-block {
-  font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  font-family: var(--app-font-mono);
   font-size: 0.86em;
   line-height: 1.55;
   background: rgba(15, 23, 42, 0.05);
@@ -478,7 +495,7 @@
 
 /* Compact Markdown Card Preview */
 .md-view-compact {
-  font-size: 12px;
+  font-size: var(--app-card-compact-size, 12px);
   line-height: 1.48;
 }
 .md-view-compact h1,
@@ -487,28 +504,28 @@
 .md-view-compact h4,
 .md-view-compact h5,
 .md-view-compact h6 {
-  font-size: 12.5px !important;
+  font-size: calc(var(--app-card-compact-size, 12px) + 0.5px) !important;
   font-weight: 600 !important;
   margin-top: 0.2em !important;
   margin-bottom: 0.15em !important;
   line-height: 1.35 !important;
 }
 .md-view-compact p {
-  font-size: 12px !important;
+  font-size: var(--app-card-compact-size, 12px) !important;
   line-height: 1.48 !important;
   margin-top: 0.15em !important;
   margin-bottom: 0.15em !important;
 }
 .md-view-compact ul,
 .md-view-compact ol {
-  font-size: 12px !important;
+  font-size: var(--app-card-compact-size, 12px) !important;
   line-height: 1.45 !important;
   margin-top: 0.15em !important;
   margin-bottom: 0.15em !important;
   padding-left: 1.15em !important;
 }
 .md-view-compact pre {
-  font-size: 11px !important;
+  font-size: calc(var(--app-card-code-size, 11.5px) - 0.5px) !important;
   padding: 0.35em 0.5em !important;
   margin: 0.2em 0 !important;
 }

@@ -1558,8 +1558,8 @@ export const QuickLookWindow: React.FC = () => {
             placeholder="可直接在此实时编辑文本，修改将自动保存（按 Esc 退出编辑）..."
             className={`shelf-scroll-y h-full min-h-[260px] w-full resize-none bg-transparent text-slate-800 outline-none dark:text-slate-100 ${
               item.contentType === 'text'
-                ? 'font-md-editor text-[13.5px] leading-relaxed'
-                : 'font-code-modern text-[12.5px] leading-relaxed'
+                ? 'font-md-editor text-[length:var(--app-ql-text-size)] leading-relaxed'
+                : 'font-code-modern text-[length:var(--app-ql-code-size)] leading-relaxed'
             }`}
           />
         ) : item.contentType === 'code' ? (
@@ -1604,7 +1604,7 @@ export const QuickLookWindow: React.FC = () => {
           >
             <React.Suspense
               fallback={
-                <div className="min-h-full whitespace-pre-wrap break-words font-md-editor text-[13.5px] leading-relaxed text-slate-700 dark:text-slate-200">
+                <div className="min-h-full whitespace-pre-wrap break-words font-md-editor text-[length:var(--app-ql-text-size)] leading-relaxed text-slate-700 dark:text-slate-200">
                   {draftText}
                 </div>
               }

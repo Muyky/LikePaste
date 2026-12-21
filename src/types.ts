@@ -240,6 +240,9 @@ export interface SmartActionPayload {
 export interface AppSettings {
   theme: ThemeMode;
   cardSurfaceStyle: CardSurfaceStyle;
+  fontFamily?: string;
+  codeFontFamily?: string;
+  fontSize?: number;
   language: AppLanguage;
   cardColorMode: CardColorMode;
   layoutMode: LayoutMode;

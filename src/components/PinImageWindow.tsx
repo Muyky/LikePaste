@@ -231,6 +231,7 @@ export const PinImageWindow: React.FC = () => {
       setMarkdownPreviewEnabled(s.markdownPreviewEnabled !== false);
       setImageEditorEnabled(s.imageEditorEnabled === true);
       setOcrEnabled(s.ocrEnabled !== false);
+      if (typeof s.fontSize === 'number') setNoteFontSize(s.fontSize);
     });
     let unsub: (() => void) | null = null;
     void subscribeSettingsUpdated((s) => {
@@ -240,6 +241,7 @@ export const PinImageWindow: React.FC = () => {
       setMarkdownPreviewEnabled(s.markdownPreviewEnabled !== false);
       setImageEditorEnabled(s.imageEditorEnabled === true);
       setOcrEnabled(s.ocrEnabled !== false);
+      if (typeof s.fontSize === 'number') setNoteFontSize(s.fontSize);
     }).then((fn) => {
       unsub = fn;
     });
@@ -1156,6 +1158,8 @@ export const PinImageWindow: React.FC = () => {
   // ---------- 1. Capsule Mode (all card types, TYPE_META icon + color dot, Ctrl+Hover preview & Ctrl+Drag) ----------
   if (collapsed) {
     const canHtml5CtrlDrag = !isImage && item.contentType !== 'files' && !renamingCapsule;
+    const capsuleAcrylicActive =
+      !ctrlPreviewPos && (cardSurfaceStyle === 'glass' || cardSurfaceStyle === 'frost');
     const capsulePill = (
       <div
         style={
@@ -1195,6 +1199,9 @@ export const PinImageWindow: React.FC = () => {
         title="按住 Ctrl 预览并拖拽到其他应用 · 滚轮调大小 · 双击展开"
         className={[
           'flex items-center justify-between gap-2 rounded-full border px-3 text-[11.5px] font-medium select-none',
+          capsuleAcrylicActive
+            ? 'border-white/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.85),inset_0_-1px_0_rgba(15,23,42,0.08)] dark:border-white/24 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-1px_0_rgba(0,0,0,0.35)]'
+            : '',
           ctrlPreviewPos ? 'shrink-0' : 'h-screen w-screen',
           ctrlHeld ? 'cursor-grab ring-2 ring-blue-500/70' : 'cursor-move',
           activeSurfaceCls,

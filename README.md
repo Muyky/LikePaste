@@ -8,7 +8,7 @@
 
 *A lightweight (< 6 MB installer), 100% local clipboard manager for Windows.*
 
-[![Version](https://img.shields.io/badge/version-v2.4.2-3B82F6.svg)](https://github.com/Muyky/LikePaste/releases)
+[![Version](https://img.shields.io/badge/version-v2.4.3-3B82F6.svg)](https://github.com/Muyky/LikePaste/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6.svg)](#)
 [![License](https://img.shields.io/badge/license-MIT-10B981.svg)](LICENSE)
 [![Offline](https://img.shields.io/badge/privacy-100%25%20Local%20Offline-8B5CF6.svg)](#)
@@ -56,18 +56,17 @@ Built with **Rust + Tauri v2 + React 19**, LikePaste keeps your clipboard histor
 - **Office format cleanup**: Keep native Word/Excel formatting when pasting into Office, or auto-strip it to plain text in code editors.
 - **Safe & local**: Everything lives in SQLite and `%APPDATA%\com.likepaste.app\settings.json`. Single deletes are instant (no annoying confirmation dialogs), and `Ctrl+Z` brings deleted cards right back.
 
-### What’s New in v2.4.2 & Next Phase
+### What’s New in v2.4.3 & Next Phase
 
-- **True Light/Dark Persistent Acrylic & Contrast**: Fixed Windows 11 persistent Acrylic blur (`accent_flags = 0`, `DWMSBT_AUTO`, theme-matched DWM dark mode), added live `system` theme native surface sync, and balanced `glass`/`frost` opacity for readable text.
-- **Data Safety & ZIP Backup v2**: Added Markdown WYSIWYG auto-fallback to source mode for GFM tables/LaTeX display math, upgraded ZIP backup/restore to v2 (full `pinned_cards`, rich text, OCR layouts, board sort order, atomic write & size limits), and protected Scratchpad against save-failure loss.
-- **6-Step Bilingual Onboarding & Unified Size Lock**: Added Step 0 language selection (`简体中文` / `English`), bundled the official app logo in Settings & Onboarding, and aligned the main-panel `Lock Panel Sizes` toggle across all 6 layouts' wheel/drag resize.
-- **Keyboard, Win32 & Security Hardening**: Isolated ImageStudio/QuickLook/QR shortcuts, prioritized delete-confirmation keys, pre-allocated clipboard `HGLOBAL` before `EmptyClipboard`, minimized Tauri capabilities & release permissions, added PR CI, and cleaned up dead code.
-- **v2.4.0–v2.4.1 Foundation**: Unified Markdown WYSIWYG & Proposal A desktop pinned cards, native multi-file `CF_HDROP`, dynamic Windows EcoQoS, `1600px` proxy Image Studio, and redesigned `780×600` Settings.
+- **Full-Pill Acrylic Capsules**: Desktop Pinned Capsules and Smart Action Capsules now render with true Win32 full-pill rounded clipping, persistent Acrylic blur (`glass`/`frost`), and a subtle 1px inner specular highlight.
+- **Custom Fonts & Multi-Resolution Font Sizing**: Pick a global Display Font and optional Code Monospace Font from curated presets or Windows installed fonts, and adjust Display Font Size (`11–18px`, 4 quick presets) with automatic clamping for compact vs. hi-res displays.
+- **Adaptive Context Menu**: Disabled optional modules (Paste Stack, Scratchpad, OCR) no longer leave empty columns in card right-click menus.
+- **v2.4.0–v2.4.2 Foundation**: True light/dark persistent Acrylic, Markdown table/math WYSIWYG safety guard, full ZIP backup v2, 6-step bilingual onboarding, native multi-file `CF_HDROP`, and dynamic Windows EcoQoS.
 - **Next Phase (`v2.5+`)**: EcoPaste-inspired modular Rust/React architecture split & grouping/sync groundwork, plus a Dropover-inspired temporary desktop Drop Shelf.
 
 ### Quick Start
 
-1. Download **`LikePaste_2.4.2_x64-setup.exe`** (installer) or **`LikePaste_portable.exe`** (portable, uses Windows built-in WebView2 and shares `%APPDATA%\com.likepaste.app`) from [GitHub Releases](https://github.com/Muyky/LikePaste/releases).
+1. Download **`LikePaste_2.4.3_x64-setup.exe`** (installer) or **`LikePaste_portable.exe`** (portable, uses Windows built-in WebView2 and shares `%APPDATA%\com.likepaste.app`) from [GitHub Releases](https://github.com/Muyky/LikePaste/releases).
 2. Run it—a standalone **6-step interactive guide** walks you through language selection, layouts, QuickLook, floating capsules, modules, and startup.
 3. Press `Alt+V` anytime to open the panel, or `Ctrl+/` to view the full shortcut cheatsheet.
 
@@ -137,19 +136,18 @@ pnpm.cmd tauri build
 - **Office 格式自适配**：从 Word / Excel 复制的内容，贴回 Office 时保留原格式，贴进代码编辑器自动变纯文本。
 - **误删秒撤回**：删单条卡片不用反复弹窗确认，删错了按 `Ctrl+Z` 立刻恢复；API Key 等敏感内容会自动打码并支持定时自毁。
 
-### v2.4.2 更新亮点与下阶段计划
+### v2.4.3 更新亮点与下阶段计划
 
-- **浅/深色持久毛玻璃与对比度优化**：修复 Windows 11 持久 Acrylic（`accent_flags = 0`、`DWMSBT_AUTO`、同步 DWM 深浅色），新增 `system` 主题实时原生重涂，并平衡 `glass`/`frost` 透明度与文字可读性。
-- **数据安全与全量 ZIP 备份 v2**：检测到 GFM 表格或 LaTeX 块级公式时自动回退源码模式避免静默丢失；ZIP 备份升级至 v2（完整导出/恢复贴图卡、富文本、OCR 版式、看板排序、原子写入与体积上限）；收集箱保存失败时保留未保存内容。
-- **6 步双语引导与统一尺寸锁**：新手引导新增第 0 步语言选择（`简体中文` / `English`），设置页与引导页换用正式软件 Logo，统一「锁定面板尺寸」保护全部 6 种主面板形态的滚轮与边缘拖拽。
-- **键盘、Win32 与安全加固**：隔离 ImageStudio / QuickLook / 二维码弹窗快捷键，前置删除确认键序，写剪贴板图片前先校验 48MP 并预分配 `HGLOBAL`，最小化权限与发布工作流，补齐 PR CI 并清理死代码。
-- **v2.4.0–v2.4.1 核心底座**：统一 Markdown 所见即所得与方案 A 桌面卡片贴 UI、原生多文件 `CF_HDROP`、动态 EcoQoS、`1600px` 代理 Image Studio 与新版 `780×600` 设置窗。
+- **全圆角药丸毛玻璃胶囊**：桌面悬浮胶囊与快捷动作胶囊在 `glass`/`frost` 模式下接入 Win32 全圆角区域裁剪 + 持久 Acrylic 真模糊 + 1px 柔和内高光描边，展开预览或切换实色时自动恢复。
+- **自定义字体与多分辨率字号适配**：支持从推荐预设或 Windows 本机已安装字体中选择全局「显示字体」与可选「代码等宽字体」；新增「显示字号」4 档快捷（紧凑/标准/舒适/大号）+ `11–18px` 微调，并针对小屏与高分屏自动收敛防溢出。
+- **右键菜单自适应等分**：关闭部分可选模块（顺序粘贴栈/收集箱/OCR）后自动均分铺满，不再出现空列。
+- **v2.4.0–v2.4.2 核心底座**：浅/深色持久毛玻璃、Markdown 表格/公式防丢失保护、全量 ZIP 备份 v2、6 步双语引导、原生多文件 `CF_HDROP` 与动态 EcoQoS。
 - **下阶段计划（`v2.5+`）**：借鉴 EcoPaste 推进模块化代码架构拆分与分组同步底座，并规划对标 Dropover 的桌面临时拖放暂存架（Drop Shelf）。
 
 ### 快速上手
 
 1. 前往 [GitHub Releases](https://github.com/Muyky/LikePaste/releases) 下载：
-   - 安装版：`LikePaste_2.4.2_x64-setup.exe`（覆盖安装会保留全部历史与设置）
+   - 安装版：`LikePaste_2.4.3_x64-setup.exe`（覆盖安装会保留全部历史与设置）
    - 绿色版：`LikePaste_portable.exe`（免安装便携版，依赖系统内置 WebView2，与安装版共用 `%APPDATA%\com.likepaste.app` 数据目录）
 2. 打开后会弹出独立 **6 步交互式新手引导**（先选语言，再实操体验复制预览与动态胶囊），随时按 `Alt+V` 呼出主界面，按 `Ctrl+/` 查看完整快捷键速查卡。
 

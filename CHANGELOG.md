@@ -2,6 +2,16 @@
 
 All notable changes to **LikePaste** will be documented in this file.
 
+## [2.4.3] - 2026-12-21
+
+### Added
+- **Global Display Font & Optional Code Monospace Font**: Added curated font presets plus automatic Windows installed-font enumeration (via GDI `EnumFontFamiliesExW`), live dual-line preview, instant reset, and live cross-window sync (`--app-font-ui` / `--app-font-mono`).
+- **Display Font Size with Multi-Resolution Adaptation**: Added 4 quick presets (`Compact` / `Standard` / `Comfortable` / `Large`) plus an `11–18px` slider in Settings → General → Appearance. Scales card/preview/sticky-note content cleanly while gently scaling UI and applying tighter clamps on compact displays (`< 1400px` wide or `< 820px` tall).
+
+### Improved
+- **Full-Pill Acrylic Capsules**: Desktop Pinned Capsules and Smart Action Capsules now use Win32 `CreateRoundRectRgn` / `SetWindowRgn` full-pill clipping with persistent Acrylic blur (`glass`/`frost`) and a soft 1px inner specular highlight border, automatically clearing the region when expanding previews, switching to `solid`, or reusing the unified overlay window.
+- **Adaptive Context Menu Layout**: Replaced fixed `grid-cols-5` / `grid-cols-2` rows in `ContextMenu` with `grid-flow-col auto-cols-fr` so disabling optional modules never leaves empty gaps.
+
 ## [2.4.2] - 2026-12-21
 
 ### Added
