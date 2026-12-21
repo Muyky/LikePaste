@@ -2,23 +2,26 @@
 
 All notable changes to **LikePaste** will be documented in this file.
 
-## [2.4.0] - 2026-12-20
+## [2.4.0] - 2026-12-21
 
 ### Added
-- **Update Notification Toggle**: Added opt-in/out `updateNotifyEnabled` (default ON) with a 4.5s startup delay, 24-hour throttle, and a restrained frosted-glass top banner (Download / Skip / Dismiss — no silent auto-download).
+- **Standalone 5-Step Interactive Onboarding Window**: Replaced the cramped in-shelf modal with a centered `660×520` standalone window (`I. Layout & Appearance` with `Alt+V` callout, `II. Core Features & QuickLook Demo` with selectable Markdown sample and desktop multi-form guidance, `III. Quick Capsule & Overlays` with fresh dynamic URL demo & `New Link` button, `IV. Advanced Modules & Shortcuts`, `V. Updates & Startup`). Smart Action & Image Quick-Access are now enabled by default for new installs.
+- **Update Notification Toggle**: Added opt-in/out `updateNotifyEnabled` (default ON) inside `Help & Updates`, with a 4.5s startup delay, 24-hour throttle, and a restrained frosted-glass top banner (Download / Skip / Dismiss — no silent auto-download).
 - **Native Multi-File Copy, Paste & Drag (`CF_HDROP`)**: Full Windows `CF_HDROP` + `Preferred DropEffect` clipboard write and OLE/Shell drag-out across `row`, `drawer`, `card`, and preview panes, with file/folder/total-size metadata and missing-path warning badges.
 - **Dynamic Windows Efficiency Mode (EcoQoS)**: Added `ecoModeEnabled` (default ON), automatically entering EcoQoS 15s after the shelf/QuickLook hides when idle and waking instantly on summon or active tasks.
 - **Streaming ZIP Backup & Restore**: Default backup exports now stream `.zip` archives (`settings.json`, `pinboards.json`, `items.jsonl`, `manifest.json`, and raw `Stored` images) with a native Windows file picker that supports both `.zip` and legacy `.json` restores.
 - **Image Studio Proxy Resolution**: Large images (`>1600px`) edit smoothly at a `<=1600px` proxy resolution with a subtle `代理预览 · 导出原图` indicator and lossless native-resolution export.
-- **3-Tier Card Surface Style**: Added `cardSurfaceStyle` (`solid` / `glass` / `frost`, default `solid`) in Settings → General across all 6 main shelf layouts and QuickLook, synced with native Windows Acrylic opacity.
+- **3-Tier Card Surface Style**: Added `cardSurfaceStyle` (`solid` / `glass` / `frost`, default `solid`) in Settings → General across all 6 main shelf layouts, QuickLook, Settings, and Onboarding, synced with native Windows Acrylic opacity.
 - **Stack & Scratchpad Topmost Pin Toggle**: Added compact `Pin` / `PinOff` header buttons to `PasteStackWindow` and `ScratchpadWindow` via `set_window_always_on_top`.
 
 ### Improved
-- **CleanShot X-Inspired QuickLook & PopClip Capsule**: Simplified QuickLook header with a neutral frosted bar, `···` overflow menu, edge-to-edge native Windows 11 `DWMWCP_ROUND` corners (no outer gutter/rim); refined Smart Action into a `42px` single-row frosted-glass capsule with tighter URL detection and unclipped borderless shadow.
+- **Redesigned Settings Window & Cleaner IA**: Rebuilt as an edge-to-edge `780×600` native rounded window with a full-height side-rail nav, restrained neutral-pill active states, hairline grouped cards, instant auto-save pill, cleaner naming (`常规` / `形态与尺寸` / `浮窗与提醒` / `帮助与更新`), Update Notifications moved to `Help & Updates`, Keep Open moved to `Layouts & Size`, Unified Overlay moved to `Overlays & Alerts`, and layout-scoped size sliders.
+- **CleanShot X-Inspired QuickLook & PopClip Capsule**: Simplified QuickLook header with a neutral frosted bar, `···` overflow menu, edge-to-edge native Windows 11 `DWMWCP_ROUND` corners (no outer gutter/rim); refined Smart Action into a `42px` single-row frosted-glass capsule with tighter URL detection, unclipped borderless shadow, and corner-hugging alignment (`10px` margin).
 - **Unified 6-Layout Focus & Code Detection**: Unified card selection/multi-selection glow and search box focus ring across all 6 layouts, and improved multi-language code vs Markdown/CJK prose classification.
-- **Tiered Window Z-Order Hierarchy**: `settings` and `newcard` now open as normal foreground windows instead of forcing `always_on_top(true)`.
+- **Tiered Window Z-Order Hierarchy**: `settings`, `newcard`, and `onboarding` now open as normal foreground windows (forced cleanly to the front on open without staying permanently topmost).
 
 ### Fixed
+- **Settings Layout Reset Bug**: Emitted `settings-updated` from `apply_layout_mode` and synced runtime/layout/size fields on window focus so editing other settings never reverts the active layout.
 - **Spotlight & Cursor Popover Native Image Drag**: Fixed image file drag-out from Spotlight and Cursor Popover modes.
 - **QuickLook Edit Sync & Office QA Guard**: Kept the system clipboard in sync after QuickLook edits while stripping stale rich formats, and suppressed false Image Quick-Access popups on Office OLE shape copies.
 - **Transparent Pinned Images**: Preserved `CF_DIBV5` alpha transparency when pasting/pinning transparent PNGs.

@@ -1,7 +1,7 @@
 {
   "name": "likepaste",
   "private": true,
-  "version": "2.3.4",
+  "version": "2.4.0",
   "description": "LikePaste - Local-first, modern Windows clipboard manager & desktop sticky cards workspace",
   "type": "module",
   "scripts": {

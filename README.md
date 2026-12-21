@@ -59,14 +59,14 @@ Built with **Rust + Tauri v2 + React 19**, LikePaste keeps your clipboard histor
 ### What’s New in v2.4.0 & Next Phase
 
 - **Native Multi-File `CF_HDROP`, Streaming ZIP & EcoQoS**: Full multi-file paste/drag with size & missing-path badges, streaming `.zip` backup/restore (legacy `.json` compatible), dynamic Windows Efficiency Mode (15s idle delay + instant wake), and `1600px` proxy-resolution editing in Image Studio.
-- **3-Tier Card Surface, CleanShot QuickLook & PopClip Capsule**: Added `Solid Clear / Light Glass / Deep Frost` card surfaces (default Solid Clear), edge-to-edge native DWM rounded QuickLook with `···` overflow menu, borderless `42px` Smart Action capsule, unified 6-layout selection glow, and tiered window Z-order (`settings`/`newcard` no longer force always-on-top; `stack`/`scratchpad` add header pin toggles).
+- **Redesigned Settings & 5-Step Standalone Onboarding**: Rebuilt Settings (`780×600`, side-rail nav, hairline grouped cards, instant auto-save, layout-scoped size sliders, cleaner IA) and added a standalone 5-step interactive onboarding window with copyable Markdown & dynamic-URL demos (Smart Action & Image Quick-Access default ON).
 - **Precision Clipboard Fixes**: Suppressed phantom image recopies on desktop/app switches, treated `≥2` copied image files as a single `Files` card, fixed Spotlight/Popover native image drag, QuickLook edit clipboard sync, Office shape copy QA suppression, and `CF_DIBV5` alpha transparency on pinned images.
 - **Next Phase (`v2.5+`)**: EcoPaste-inspired modular Rust/React architecture split & grouping/sync groundwork, plus a Dropover-inspired temporary desktop Drop Shelf.
 
 ### Quick Start
 
 1. Download **`LikePaste_2.4.0_x64-setup.exe`** (installer) or **`LikePaste_portable.exe`** (portable, uses Windows built-in WebView2 and shares `%APPDATA%\com.likepaste.app`) from [GitHub Releases](https://github.com/Muyky/LikePaste/releases).
-2. Run it—a quick 3-step welcome guide walks you through the basics.
+2. Run it—a standalone **5-step interactive guide** walks you through layouts, QuickLook, floating capsules, modules, and startup.
 3. Press `Alt+V` anytime to open the panel, or `Ctrl+/` to view the full shortcut cheatsheet.
 
 ### Everyday Shortcuts
@@ -138,7 +138,7 @@ pnpm.cmd tauri build
 ### v2.4.0 更新亮点与下阶段计划
 
 - **原生多文件 `CF_HDROP`、流式 ZIP 与 EcoQoS 效率模式**：打通多文件粘贴/拖出与缺失文件提示；默认备份升级为流式 `.zip`（兼容旧版 `.json` 恢复）；空闲 15 秒自动进入 Windows 效率模式（呼出即唤醒）；Image Studio 大图采用 `1600px` 代理编辑并无损导出原图。
-- **三档卡片质感、QuickLook 与动态胶囊精修**：新增「实色清晰 / 轻盈毛玻璃 / 深度磨砂」（默认实色清晰），消除空格预览与动态胶囊边缘多余背景；优化 6 种形态统一选中光晕；完善窗口顶置层级（设置/新建卡片不再强制顶置，粘贴栈/草稿本提供标题栏图钉切换）。
+- **全新设置界面与独立 5 步交互式引导**：重设计 `780×600` 通顶侧边栏设置窗（细线分组卡片、即时自动保存、按形态动态显示尺寸滑块、信息架构修正）；新增独立 5 步欢迎引导窗口（含可复制 Markdown 与防重复链接演示，快捷浮窗与胶囊默认开启）。
 - **剪贴板精度修复**：精准拦截切桌面/开软件后的图片幽灵重复制，≥2 张图片文件统一归为「文件」卡片不弹贴图浮窗；修复 Spotlight/浮窗原生图片拖出、QuickLook 编辑后剪贴板同步、Office 形状复制误触及透明贴图黑底问题。
 - **下阶段计划（`v2.5+`）**：借鉴 EcoPaste 推进模块化代码架构拆分与分组同步底座，并规划对标 Dropover 的桌面临时拖放暂存架（Drop Shelf）。
 
@@ -147,7 +147,7 @@ pnpm.cmd tauri build
 1. 前往 [GitHub Releases](https://github.com/Muyky/LikePaste/releases) 下载：
    - 安装版：`LikePaste_2.4.0_x64-setup.exe`（覆盖安装会保留全部历史与设置）
    - 绿色版：`LikePaste_portable.exe`（免安装便携版，依赖系统内置 WebView2，与安装版共用 `%APPDATA%\com.likepaste.app` 数据目录）
-2. 打开后会有一个简单的 3 步引导，随时按 `Alt+V` 呼出主界面，按 `Ctrl+/` 查看完整快捷键速查卡。
+2. 打开后会弹出独立 **5 步交互式新手引导**（实操体验复制预览与动态胶囊），随时按 `Alt+V` 呼出主界面，按 `Ctrl+/` 查看完整快捷键速查卡。
 
 ### 常用快捷键
 
