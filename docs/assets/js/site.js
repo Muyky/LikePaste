@@ -23,7 +23,7 @@
       'hook': '<b>卡片流 · 桌面便签 · 悬浮胶囊 · 贴边微条</b> · 全部实时联动持久化。',
       'cta-dl': '下载 v2.4.1 安装包',
       'cta-gh': '浏览 GitHub 仓库',
-      'works': 'Rust + Tauri v2 极致轻量（安装包不到 7 MB）· 100% 本地 SQLite 离线存储，零上传零遥测，覆盖升级不丢配置',
+      'works': 'Rust + Tauri v2 极致轻量（安装包不到 6 MB）· 100% 本地 SQLite 离线存储，零上传零遥测，覆盖升级不丢配置',
 
       'hero-mode-cinema': '● 实机演示',
       'hero-mode-sim': '⚡ 交互模拟',
@@ -252,7 +252,7 @@
       'hook': '<b>Card Shelf · Desktop Note · Floating Capsule · Edge Strip</b> · Fluidly convertible.',
       'cta-dl': 'Download v2.4.1',
       'cta-gh': 'View on GitHub',
-      'works': 'Ultra-light Rust + Tauri v2 (< 7 MB installer) · 100% local SQLite, zero telemetry & lossless upgrades',
+      'works': 'Ultra-light Rust + Tauri v2 (< 6 MB installer) · 100% local SQLite, zero telemetry & lossless upgrades',
 
       'hero-mode-cinema': '● Real Capture',
       'hero-mode-sim': '⚡ Interactive Sim',
