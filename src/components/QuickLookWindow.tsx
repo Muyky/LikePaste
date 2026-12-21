@@ -511,17 +511,7 @@ export const QuickLookWindow: React.FC = () => {
   }, [cardSurfaceStyle]);
 
   useEffect(() => {
-    let cancelled = false;
-    const initialDataPromise = Promise.all([
-      getSettings(),
-      getQuickLookItem(),
-      getQuickLookMode(),
-    ]).then(async ([s, initialItem, mode]) => {
-      if (cancelled) return;
-      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      const isDark = s.theme === 'dark' || (s.theme === 'system' && prefersDark);
-      document.documentElement.classList.toggle('dark', isDark);
-      document.documentElement.dataset.cardSurface = s.cardSurfaceStyle ?? 'solid';
+    void getSettings().then((s) => {
       setTheme(s.theme);
       setCardSurfaceStyle(s.cardSurfaceStyle ?? 'solid');
       setLanguage(s.language === 'en-US' ? 'en-US' : 'zh-CN');
@@ -532,17 +522,14 @@ export const QuickLookWindow: React.FC = () => {
       setQrCodeEnabled(s.qrCodeEnabled === true);
       setOcrEnabled(s.ocrEnabled !== false);
       setPinCardsEnabled(s.pinCardsEnabled !== false);
+    });
+    void getQuickLookItem().then(setItem);
+    void getQuickLookMode().then((mode) => {
       setImageEditMode(mode === 'edit');
       if (mode === 'edit') setExtractOpen(false);
-      // Preload MarkdownView (and KaTeX CSS) before first reveal to prevent dark-mode black flash
-      if (initialItem?.contentType === 'text' && s.markdownPreviewEnabled !== false) {
-        await import('./MarkdownView').catch(() => undefined);
-      }
-      if (!cancelled) {
-        setItem(initialItem);
-      }
     });
 
+    let cancelled = false;
     let unItem: (() => void) | undefined;
     let unMode: (() => void) | undefined;
     let unSettings: (() => void) | undefined;
@@ -638,13 +625,6 @@ export const QuickLookWindow: React.FC = () => {
       unDel = fDel;
       unMode = fMode;
       unSettings = fSettings;
-      await initialDataPromise;
-      if (cancelled) return;
-      // Wait 2 animation frames so React + WebView2 paint the themed surface before DWM reveal
-      await new Promise<void>((resolve) =>
-        window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()))
-      );
-      if (cancelled) return;
       await notifyWindowReady('quicklook');
     })();
 

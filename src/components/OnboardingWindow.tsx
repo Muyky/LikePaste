@@ -36,8 +36,8 @@ export const OnboardingWindow: React.FC = () => {
   const [draft, setDraft] = useState<AppSettings>(() => ({ ...DEFAULT_APP_SETTINGS }));
   const [step, setStep] = useState(0);
   const [preset, setPreset] = useState<'minimal' | 'full'>('minimal');
-  const [previewOpen, setPreviewOpen] = useState(false);
-  const [triedPreview, setTriedPreview] = useState(false);
+  const [copiedMd, setCopiedMd] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
 
   useTheme(draft.theme);
 
@@ -88,22 +88,6 @@ export const OnboardingWindow: React.FC = () => {
       unFlush?.();
     };
   }, []);
-
-  useEffect(() => {
-    if (step !== 1) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (
-        e.key === ' ' &&
-        !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
-      ) {
-        e.preventDefault();
-        setTriedPreview(true);
-        setPreviewOpen((v) => !v);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [step]);
 
   const isEn = draft.language?.startsWith('en');
   const summonKey = draft.shortcut || 'Alt+V';
@@ -166,7 +150,7 @@ export const OnboardingWindow: React.FC = () => {
 
   return (
     <div
-      className="card-surface-glass flex h-screen w-screen flex-col overflow-hidden rounded-[8px] border text-slate-800 dark:text-slate-100"
+      className="card-surface-glass flex h-screen w-screen select-none flex-col overflow-hidden rounded-[8px] border text-slate-800 dark:text-slate-100"
       style={{ backgroundColor: 'var(--ql-bg)', borderColor: 'var(--ql-border)' }}
     >
       {/* Draggable Header */}
@@ -212,6 +196,23 @@ export const OnboardingWindow: React.FC = () => {
       <main className="flex-1 overflow-y-auto px-6 py-5 text-xs">
         {step === 0 && (
           <div className="space-y-4">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-blue-500/25 bg-blue-500/[0.06] px-4 py-2.5 dark:border-blue-400/25 dark:bg-blue-500/[0.10]">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-semibold text-slate-900 dark:text-white">
+                  <span>{isEn ? 'Press' : '随时按'}</span>
+                  <kbd className="rounded-md border border-blue-500/35 bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-blue-600 shadow-xs dark:bg-zinc-900 dark:text-blue-300">
+                    {summonKey}
+                  </kbd>
+                  <span>{isEn ? 'to open or hide LikePaste' : '呼出 / 隐藏主面板'}</span>
+                </div>
+                <div className="mt-0.5 text-[10.5px] text-slate-500 dark:text-slate-400">
+                  {isEn
+                    ? 'Remember this hotkey first, then pick your preferred layout and surface.'
+                    : '先记住这个快捷键，再挑选顺手的形态与质感。'}
+                </div>
+              </div>
+            </div>
+
             <div className="grid grid-cols-3 gap-2.5">
               {layoutOptions.map((opt) => {
                 const active = draft.layoutMode === opt.id;
@@ -337,50 +338,40 @@ export const OnboardingWindow: React.FC = () => {
             </div>
 
             <div className="overflow-hidden rounded-xl border border-slate-900/8 bg-white/70 dark:border-white/10 dark:bg-white/[0.03]">
-              <div className="flex items-center justify-between gap-3 px-4 py-3">
-                <div>
-                  <div className="flex items-center gap-2 text-[12px] font-semibold">
-                    <Eye className="h-4 w-4 text-blue-500" />
-                    <span>{isEn ? 'Interactive QuickLook Demo' : '空格预览演示'}</span>
-                    {triedPreview && (
-                      <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                        <Check className="h-2.5 w-2.5" />
-                        {isEn ? 'Tried' : '已体验'}
-                      </span>
-                    )}
-                  </div>
-                  <div className="mt-0.5 text-[10.5px] text-slate-500 dark:text-slate-400">
-                    {isEn
-                      ? 'Press Space or click the button to preview a sample Markdown note.'
-                      : '按一下空格键（Space）或点击按钮，体验预览效果。'}
-                  </div>
+              <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-2">
+                <div className="flex items-center gap-2 text-[12px] font-semibold">
+                  <Eye className="h-4 w-4 text-blue-500" />
+                  <span>{isEn ? 'Copy Sample & Try QuickLook' : '实操体验：复制示例并预览'}</span>
+                  {copiedMd && (
+                    <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      <Check className="h-2.5 w-2.5" />
+                      {isEn ? 'Copied!' : '已复制'}
+                    </span>
+                  )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTriedPreview(true);
-                    setPreviewOpen((v) => !v);
-                  }}
-                  className="shrink-0 rounded-lg border border-slate-900/12 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 shadow-xs hover:border-blue-500/50 hover:text-blue-600 dark:border-white/14 dark:bg-white/10 dark:text-slate-100"
-                >
-                  {previewOpen ? (isEn ? 'Close' : '收起预览') : isEn ? 'Try Space' : '体验空格预览'}
-                </button>
+                <span className="text-[10.5px] text-slate-400">
+                  {isEn ? 'Selectable sample only' : '仅下方区域可选中复制'}
+                </span>
               </div>
-              {previewOpen && (
-                <div className="border-t border-slate-900/6 bg-slate-900/[0.025] px-4 py-3 dark:border-white/8 dark:bg-white/[0.02]">
-                  <div className="text-[13px] font-bold text-slate-900 dark:text-white">
-                    LikePaste · Paste the way you like.
-                  </div>
-                  <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
-                    {isEn
-                      ? 'Cards stay compact in plain source text. Hit Space anytime to read rendered Markdown, zoom images up to 800%, or extract text offline.'
-                      : '主列表卡片保持简洁源码，按 Space 随时打开渲染视图、最高 800% 缩放看图或离线划选文字。'}
-                  </p>
-                  <div className="mt-2 rounded-lg bg-slate-900/[0.06] px-2.5 py-1.5 font-mono text-[10.5px] text-slate-700 dark:bg-black/35 dark:text-slate-200">
-                    Alt+V → Enter (Paste) · Space (QuickLook) · Ctrl+L (Layouts)
-                  </div>
+              <div className="px-4 pb-3">
+                <div
+                  onCopy={() => setCopiedMd(true)}
+                  className="cursor-text select-text rounded-lg border border-blue-500/25 bg-blue-500/[0.04] px-3 py-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-slate-700 dark:border-blue-400/25 dark:bg-blue-500/[0.07] dark:text-slate-200"
+                >
+                  {isEn
+                    ? '# LikePaste Quick Demo\n- Press Alt+V to open your clipboard\n- Select this card and press Space to preview Markdown'
+                    : '# LikePaste 快速体验\n- 按 Alt+V 呼出剪贴板面板\n- 选中本卡片按 Space 预览 Markdown 渲染'}
                 </div>
-              )}
+                <div className="mt-1.5 text-[10.5px] text-slate-500 dark:text-slate-400">
+                  {copiedMd
+                    ? isEn
+                      ? `Great! Now press ${summonKey}, select this card, and press Space.`
+                      : `太棒了！现在按 ${summonKey} 呼出面板，选中该卡片按 Space 查看效果。`
+                    : isEn
+                      ? `Select the box above and press Ctrl+C, then press ${summonKey} and Space.`
+                      : `选中上方示例按 Ctrl+C 复制，再按 ${summonKey} 呼出面板并按 Space 预览。`}
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -458,6 +449,28 @@ export const OnboardingWindow: React.FC = () => {
                   </button>
                 </div>
               ))}
+            </div>
+
+            <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/[0.04] px-4 py-2.5 dark:border-indigo-400/25 dark:bg-indigo-500/[0.07]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+                  {isEn
+                    ? 'Try selecting & copying this link to see the Smart Action capsule:'
+                    : '选中下方链接按 Ctrl+C，体验角落弹出的动态动作胶囊：'}
+                </span>
+                {copiedUrl && (
+                  <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    <Check className="h-2.5 w-2.5" />
+                    {isEn ? 'Copied!' : '已触发'}
+                  </span>
+                )}
+              </div>
+              <div
+                onCopy={() => setCopiedUrl(true)}
+                className="mt-1.5 cursor-text select-text truncate rounded-lg border border-indigo-500/20 bg-white/80 px-2.5 py-1.5 font-mono text-[11px] text-slate-700 dark:border-white/10 dark:bg-zinc-900/70 dark:text-slate-200"
+              >
+                https://github.com/Muyky/LikePaste?utm_source=onboarding
+              </div>
             </div>
           </div>
         )}

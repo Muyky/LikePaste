@@ -2867,39 +2867,6 @@ fn apply_quicklook_bounds(app: &AppHandle, state: &State<AppState>, item: &Clipb
     }
 }
 
-fn reveal_quicklook_anti_flash(
-    app: &AppHandle,
-    state: &State<AppState>,
-    ql: &tauri::WebviewWindow,
-    item: &ClipboardItem,
-    mode_str: &str,
-) {
-    #[cfg(target_os = "windows")]
-    let hwnd_opt = ql.hwnd().ok().map(|h| h.0 as isize);
-    #[cfg(target_os = "windows")]
-    let was_hidden = !ql.is_visible().unwrap_or(false);
-    #[cfg(target_os = "windows")]
-    if was_hidden {
-        if let Some(hwnd_raw) = hwnd_opt {
-            platform::set_window_cloaked(hwnd_raw, true);
-        }
-    }
-    apply_quicklook_bounds(app, state, item, mode_str);
-    let _ = ql.show();
-    // Re-apply after show() to guarantee crisp cross-DPI bounds
-    apply_quicklook_bounds(app, state, item, mode_str);
-    let _ = ql.set_focus();
-    #[cfg(target_os = "windows")]
-    if was_hidden {
-        if let Some(hwnd_raw) = hwnd_opt {
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-                platform::set_window_cloaked(hwnd_raw, false);
-            });
-        }
-    }
-}
-
 fn show_quicklook_for_item(
     app: &AppHandle,
     state: &State<AppState>,
@@ -2919,9 +2886,13 @@ fn show_quicklook_for_item(
             bump_window_gen("quicklook");
             set_webview_low_memory(&ql, false);
             apply_quicklook_surface(&ql, &surface_style);
+            apply_quicklook_bounds(app, state, &item, &mode_str);
             let _ = ql.emit("quicklook-item", item.clone());
             let _ = ql.emit("quicklook-mode", mode_str.clone());
-            reveal_quicklook_anti_flash(app, state, &ql, &item, &mode_str);
+            let _ = ql.show();
+            // Re-apply after show() to guarantee crisp cross-DPI bounds
+            apply_quicklook_bounds(app, state, &item, &mode_str);
+            let _ = ql.set_focus();
             return Ok(());
         }
     }
@@ -6012,7 +5983,10 @@ fn window_ready(app: AppHandle, label: String) {
                     .map(|g| g.clone())
                     .unwrap_or_else(|| "preview".to_string());
                 if let Some(item) = item_opt {
-                    reveal_quicklook_anti_flash(&app, &state, &win, &item, &mode_str);
+                    apply_quicklook_bounds(&app, &state, &item, &mode_str);
+                    let _ = win.show();
+                    apply_quicklook_bounds(&app, &state, &item, &mode_str);
+                    let _ = win.set_focus();
                 }
             }
         }
