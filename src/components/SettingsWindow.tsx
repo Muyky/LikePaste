@@ -1052,12 +1052,6 @@ export const SettingsWindow: React.FC = () => {
                   title: '视觉相似图搜索 (dHash)',
                   desc: '计算图片感知哈希以查找相似图片（关闭可省去后台哈希计算）',
                 },
-                {
-                  key: 'wysiwygMarkdownEnabled',
-                  checked: flags.wysiwygMarkdown,
-                  title: 'Markdown 富文本所见即所得',
-                  desc: '在编辑态加载 TipTap 富文本编辑器（约 614KB，默认使用轻量预览）',
-                },
               ],
             },
             {

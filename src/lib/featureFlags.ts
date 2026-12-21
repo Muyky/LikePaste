@@ -32,7 +32,7 @@ export function resolveFeatureFlags(settings: Partial<AppSettings>): ResolvedFea
     ocr: settings.ocrEnabled !== false,
     autoOcr: settings.ocrEnabled !== false && settings.autoOcrEnabled === true,
     markdownPreview: settings.markdownPreviewEnabled !== false,
-    wysiwygMarkdown: settings.wysiwygMarkdownEnabled === true,
+    wysiwygMarkdown: settings.markdownPreviewEnabled !== false,
     smartAction: settings.smartActionEnabled === true,
     imageQuickAccess: settings.imageQuickAccessEnabled === true,
   };
@@ -70,7 +70,7 @@ export const MINIMAL_FEATURE_PRESET: FeatureFlagSettingsPatch = {
   ocrEnabled: true,
   autoOcrEnabled: false,
   markdownPreviewEnabled: true,
-  wysiwygMarkdownEnabled: false,
+  wysiwygMarkdownEnabled: true,
   smartActionEnabled: true,
   imageQuickAccessEnabled: true,
 };

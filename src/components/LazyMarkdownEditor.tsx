@@ -6,6 +6,7 @@ export interface LazyMarkdownEditorProps {
   compact?: boolean;
   fontSize?: number;
   placeholder?: string;
+  autoFocus?: boolean;
   onChange: (next: string) => void;
   onBlurFlush?: () => void;
 }
@@ -19,10 +20,12 @@ export const FallbackTextarea: React.FC<{
   compact?: boolean;
   fontSize?: number;
   placeholder?: string;
+  autoFocus?: boolean;
   onChange: (next: string) => void;
   onBlurFlush?: () => void;
-}> = ({ value, compact, fontSize, placeholder, onChange, onBlurFlush }) => (
+}> = ({ value, compact, fontSize, placeholder, autoFocus, onChange, onBlurFlush }) => (
   <textarea
+    autoFocus={autoFocus}
     value={value}
     placeholder={placeholder}
     onChange={(e) => onChange(e.target.value)}
@@ -48,6 +51,10 @@ export class MarkdownEditorErrorBoundary extends React.Component<
     return { hasError: true };
   }
 
+  componentDidCatch(error: Error) {
+    console.error('[WysiwygMarkdownEditor]', error);
+  }
+
   render() {
     if (this.state.hasError) {
       return this.props.fallback;
@@ -62,6 +69,7 @@ export const LazyMarkdownEditor: React.FC<LazyMarkdownEditorProps> = ({
   compact,
   fontSize,
   placeholder,
+  autoFocus,
   onChange,
   onBlurFlush,
 }) => {
@@ -71,6 +79,7 @@ export const LazyMarkdownEditor: React.FC<LazyMarkdownEditorProps> = ({
       compact={compact}
       fontSize={fontSize}
       placeholder={placeholder}
+      autoFocus={autoFocus}
       onChange={onChange}
       onBlurFlush={onBlurFlush}
     />
@@ -85,6 +94,7 @@ export const LazyMarkdownEditor: React.FC<LazyMarkdownEditorProps> = ({
           compact={compact}
           fontSize={fontSize}
           placeholder={placeholder}
+          autoFocus={autoFocus}
           onChange={onChange}
           onBlurFlush={onBlurFlush}
         />

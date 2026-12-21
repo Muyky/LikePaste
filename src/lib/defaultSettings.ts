@@ -66,7 +66,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   pinCardsEnabled: true,
   unifiedOverlayEnabled: true,
   statsEnabled: false,
-  wysiwygMarkdownEnabled: false,
+  wysiwygMarkdownEnabled: true,
   sensitiveProtectEnabled: true,
   sensitiveTtlSeconds: 60,
   smartRules: [],

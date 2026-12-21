@@ -72,7 +72,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
   colorMode,
   language,
   markdownPreviewEnabled = true,
-  wysiwygMarkdownEnabled = false,
+  wysiwygMarkdownEnabled,
   pinCardsEnabled = true,
   imageEditorEnabled = false,
   pinboards,
@@ -293,7 +293,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
           >
             <Star className={`h-3.5 w-3.5 ${item.isFavorite ? 'fill-current' : ''}`} />
           </button>
-          {markdownPreviewEnabled && wysiwygMarkdownEnabled && (item.contentType === 'text' || item.contentType === 'code') && (
+          {markdownPreviewEnabled && (wysiwygMarkdownEnabled ?? markdownPreviewEnabled) && (item.contentType === 'text' || item.contentType === 'code') && (
             <button
               type="button"
               title={
@@ -595,13 +595,14 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
             </div>
             <FilesPreviewCard rawText={item.textContent} />
           </div>
-        ) : mdMode && markdownPreviewEnabled && wysiwygMarkdownEnabled ? (
-          <div className="min-h-full rounded-xl bg-slate-900/[0.03] p-3 dark:bg-black/25">
+        ) : mdMode && markdownPreviewEnabled && (wysiwygMarkdownEnabled ?? markdownPreviewEnabled) ? (
+          <div className="min-h-full p-1">
             <LazyMarkdownEditor
               key={item.id}
               value={draftText}
               sourceMode={mdSourceMode}
               compact
+              autoFocus={true}
               onChange={handleDraftChange}
               onBlurFlush={() => void flushInlineSave(item.id, item.textContent, draftText)}
             />
@@ -611,7 +612,7 @@ export const SpotlightPreviewPane: React.FC<SpotlightPreviewPaneProps> = ({
             data-user-content="1"
             onDoubleClick={() => setMdMode(true)}
             title="双击进入 Markdown 编辑"
-            className="min-h-full cursor-text rounded-xl bg-slate-900/[0.03] p-3 text-slate-700 dark:bg-black/25 dark:text-slate-200"
+            className="min-h-full cursor-text p-1 text-slate-700 dark:text-slate-200"
           >
             <React.Suspense
               fallback={

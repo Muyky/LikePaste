@@ -159,8 +159,8 @@ export const WysiwygMarkdownEditor: React.FC<WysiwygMarkdownEditorProps> = ({
         spellCheck={false}
         style={fontSize ? { fontSize: `${fontSize}px` } : undefined}
         placeholder={placeholder}
-        className={`font-md-editor h-full w-full resize-none rounded-xl border border-slate-900/10 bg-white/85 text-slate-800 outline-none focus:border-blue-500/50 dark:border-white/10 dark:bg-zinc-900/75 dark:text-slate-100 ${
-          compact ? 'min-h-[140px] p-2.5 text-[12.5px]' : 'min-h-[260px] p-3.5 text-[13.5px]'
+        className={`font-md-editor h-full w-full resize-none bg-transparent text-slate-800 outline-none dark:text-slate-100 ${
+          compact ? 'min-h-[140px] text-[12.5px] leading-relaxed' : 'min-h-[260px] text-[13.5px] leading-relaxed'
         }`}
       />
     );

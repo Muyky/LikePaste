@@ -4063,7 +4063,7 @@ mod tests {
         assert!(!d.auto_ocr_enabled);
         assert!(d.ocr_enabled);
         assert!(d.markdown_preview_enabled);
-        assert!(!d.wysiwyg_markdown_enabled);
+        assert!(d.wysiwyg_markdown_enabled);
         assert!(d.pin_cards_enabled);
         assert!(!d.image_editor_enabled);
         assert!(!d.qr_code_enabled);

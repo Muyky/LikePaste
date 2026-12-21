@@ -691,6 +691,7 @@ const ZH_TO_EN_EXACT: Record<string, string> = {
   '视觉相似图搜索 (dHash)': 'Similar Image Search (dHash)',
   '计算图片感知哈希以查找相似图片（关闭可省去后台哈希计算）': 'Compute perceptual dHash for similarity search',
   'Markdown 富文本所见即所得': 'WYSIWYG Markdown Editor',
+  'Markdown 所见即所得': 'Markdown WYSIWYG',
   '在编辑态加载 TipTap 富文本编辑器（约 614KB，默认使用轻量预览）': 'Load TipTap WYSIWYG editor (~614KB; read-only preview stays active)',
   '连续粘贴队列 (Paste Stack)': 'Paste Stack (Alt+Shift+V)',
   '按复制顺序逐条粘贴队列与全局热键': 'Sequential paste queue and global paste-next hotkey',

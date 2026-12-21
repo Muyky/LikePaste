@@ -317,7 +317,7 @@ impl Default for AppSettings {
             pin_cards_enabled: true,
             unified_overlay_enabled: true,
             stats_enabled: false,
-            wysiwyg_markdown_enabled: false,
+            wysiwyg_markdown_enabled: true,
             sensitive_protect_enabled: true,
             sensitive_ttl_seconds: 60,
             smart_rules: Vec::new(),

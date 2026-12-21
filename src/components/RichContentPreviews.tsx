@@ -85,7 +85,7 @@ export const ReadOnlyTextPreview: React.FC<ReadOnlyTextPreviewProps> = ({
       data-user-content="1"
       onDoubleClick={onDoubleClickEdit}
       title="双击进入实时编辑模式"
-      className="min-h-full cursor-text rounded-xl bg-slate-900/[0.03] p-5 font-sans text-[14px] leading-[1.78] whitespace-pre-wrap break-words text-slate-800 select-text dark:bg-black/30 dark:text-slate-100"
+      className="min-h-full cursor-text font-sans text-[14px] leading-[1.78] whitespace-pre-wrap break-words text-slate-800 select-text dark:text-slate-100"
     >
       {parts
         ? parts.map((part, idx) => {

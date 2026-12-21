@@ -162,7 +162,7 @@ export const QuickLookWindow: React.FC = () => {
   const [language, setLanguage] = useState<'zh-CN' | 'en-US'>('zh-CN');
   const [noviceMode, setNoviceMode] = useState<boolean>(true);
   const [markdownPreviewEnabled, setMarkdownPreviewEnabled] = useState<boolean>(true);
-  const [wysiwygMarkdownEnabled, setWysiwygMarkdownEnabled] = useState<boolean>(false);
+  const wysiwygMarkdownEnabled = markdownPreviewEnabled;
   const [imageEditorEnabled, setImageEditorEnabled] = useState<boolean>(false);
   const [qrCodeEnabled, setQrCodeEnabled] = useState<boolean>(false);
   const [ocrEnabled, setOcrEnabled] = useState<boolean>(true);
@@ -517,7 +517,6 @@ export const QuickLookWindow: React.FC = () => {
       setLanguage(s.language === 'en-US' ? 'en-US' : 'zh-CN');
       setNoviceMode(s.noviceMode !== false);
       setMarkdownPreviewEnabled(s.markdownPreviewEnabled !== false);
-      setWysiwygMarkdownEnabled(s.wysiwygMarkdownEnabled === true);
       setImageEditorEnabled(s.imageEditorEnabled === true);
       setQrCodeEnabled(s.qrCodeEnabled === true);
       setOcrEnabled(s.ocrEnabled !== false);
@@ -599,7 +598,6 @@ export const QuickLookWindow: React.FC = () => {
           setLanguage(e.payload.language === 'en-US' ? 'en-US' : 'zh-CN');
           setNoviceMode(e.payload.noviceMode !== false);
           setMarkdownPreviewEnabled(e.payload.markdownPreviewEnabled !== false);
-          setWysiwygMarkdownEnabled(e.payload.wysiwygMarkdownEnabled === true);
           setImageEditorEnabled(e.payload.imageEditorEnabled === true);
           setQrCodeEnabled(e.payload.qrCodeEnabled === true);
           setOcrEnabled(e.payload.ocrEnabled !== false);
@@ -1513,6 +1511,7 @@ export const QuickLookWindow: React.FC = () => {
             key={item.id}
             value={draftText}
             sourceMode={mdSourceMode}
+            autoFocus={true}
             placeholder={
               language === 'en-US'
                 ? 'Type Markdown here — live WYSIWYG formatting...'
@@ -1537,10 +1536,10 @@ export const QuickLookWindow: React.FC = () => {
             }}
             spellCheck={false}
             placeholder="可直接在此实时编辑文本，修改将自动保存（按 Esc 退出编辑）..."
-            className={`shelf-scroll-y h-full min-h-[260px] w-full resize-none rounded-xl border border-blue-500/45 bg-white/85 p-4 text-slate-800 outline-none dark:bg-black/50 dark:text-slate-100 ${
+            className={`shelf-scroll-y h-full min-h-[260px] w-full resize-none bg-transparent text-slate-800 outline-none dark:text-slate-100 ${
               item.contentType === 'text'
-                ? 'font-md-editor text-[13.5px]'
-                : 'font-code-modern text-[12.5px]'
+                ? 'font-md-editor text-[13.5px] leading-relaxed'
+                : 'font-code-modern text-[12.5px] leading-relaxed'
             }`}
           />
         ) : item.contentType === 'code' ? (
@@ -1581,12 +1580,9 @@ export const QuickLookWindow: React.FC = () => {
           >
             <React.Suspense
               fallback={
-                <ReadOnlyTextPreview
-                  text={draftText}
-                  findQuery={findQuery}
-                  activeMatchIndex={0}
-                  onDoubleClickEdit={enterTextEditMode}
-                />
+                <div className="min-h-full whitespace-pre-wrap break-words font-md-editor text-[13.5px] leading-relaxed text-slate-700 dark:text-slate-200">
+                  {draftText}
+                </div>
               }
             >
               <LazyMarkdownView content={draftText} />

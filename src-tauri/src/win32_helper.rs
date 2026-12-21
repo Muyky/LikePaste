@@ -84,7 +84,7 @@ pub mod platform {
     };
     use windows::Win32::Graphics::Dwm::{
         DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CLOAK, DWMWA_COLOR_NONE,
-        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND, DWMWINDOWATTRIBUTE,
     };
     use windows::Win32::Graphics::Gdi::{
         CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetMonitorInfoW,
@@ -264,6 +264,93 @@ pub mod platform {
                 &corner_pref as *const u32 as *const core::ffi::c_void,
                 std::mem::size_of::<u32>() as u32,
             );
+        }
+    }
+
+    #[repr(C)]
+    struct AccentPolicy {
+        accent_state: u32,
+        accent_flags: u32,
+        gradient_color: u32,
+        animation_id: u32,
+    }
+
+    #[repr(C)]
+    struct WindowCompositionAttribData {
+        attrib: u32,
+        pv_data: *mut core::ffi::c_void,
+        cb_data: usize,
+    }
+
+    type SetWindowCompositionAttributeFn =
+        unsafe extern "system" fn(HWND, *mut WindowCompositionAttribData) -> BOOL;
+
+    extern "system" {
+        fn GetModuleHandleW(lp_module_name: *const u16) -> *mut core::ffi::c_void;
+        fn GetProcAddress(
+            h_module: *mut core::ffi::c_void,
+            lp_proc_name: *const u8,
+        ) -> *mut core::ffi::c_void;
+    }
+
+    unsafe fn set_window_accent(hwnd: HWND, policy: &mut AccentPolicy) {
+        let user32: Vec<u16> = "user32.dll\0".encode_utf16().collect();
+        let hmod = GetModuleHandleW(user32.as_ptr());
+        if hmod.is_null() {
+            return;
+        }
+        let proc = GetProcAddress(hmod, b"SetWindowCompositionAttribute\0".as_ptr());
+        if proc.is_null() {
+            return;
+        }
+        let func: SetWindowCompositionAttributeFn = std::mem::transmute(proc);
+        let mut data = WindowCompositionAttribData {
+            attrib: 19, // WCA_ACCENT_POLICY
+            pv_data: policy as *mut AccentPolicy as *mut core::ffi::c_void,
+            cb_data: std::mem::size_of::<AccentPolicy>(),
+        };
+        let _ = func(hwnd, &mut data);
+    }
+
+    /// Applies Win32 Acrylic via SetWindowCompositionAttribute so the frosted glass
+    /// remains active even when the window loses focus (e.g. when QuickLook opens).
+    pub fn apply_persistent_acrylic(hwnd_raw: isize, tint: (u8, u8, u8, u8)) {
+        unsafe {
+            let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+            // Disable Win11 DWMWA_SYSTEMBACKDROP_TYPE (38) = DWMSBT_NONE (1) so OS won't swap to solid on blur
+            let backdrop_none: u32 = 1;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWINDOWATTRIBUTE(38),
+                &backdrop_none as *const u32 as *const core::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+            let (r, g, b, a) = tint;
+            let gradient_color = ((a.max(1) as u32) << 24)
+                | ((b as u32) << 16)
+                | ((g as u32) << 8)
+                | (r as u32);
+            let mut policy = AccentPolicy {
+                accent_state: 4, // ACCENT_ENABLE_ACRYLICBLURBEHIND
+                accent_flags: 2, // ACCENT_FLAG_DRAW_ALL_BORDERS
+                gradient_color,
+                animation_id: 0,
+            };
+            set_window_accent(hwnd, &mut policy);
+        }
+    }
+
+    /// Clears persistent Win32 Acrylic applied via SetWindowCompositionAttribute.
+    pub fn clear_persistent_acrylic(hwnd_raw: isize) {
+        unsafe {
+            let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+            let mut policy = AccentPolicy {
+                accent_state: 0, // ACCENT_DISABLED
+                accent_flags: 0,
+                gradient_color: 0,
+                animation_id: 0,
+            };
+            set_window_accent(hwnd, &mut policy);
         }
     }
 
@@ -2045,6 +2132,8 @@ pub mod platform {
     pub fn get_cursor_position() -> Option<(i32, i32)> { None }
     pub fn set_window_cloaked(_hwnd_raw: isize, _cloaked: bool) {}
     pub fn remove_window_border_artifacts(_hwnd_raw: isize, _round_corners: bool) {}
+    pub fn apply_persistent_acrylic(_hwnd_raw: isize, _tint: (u8, u8, u8, u8)) {}
+    pub fn clear_persistent_acrylic(_hwnd_raw: isize) {}
     pub fn is_launch_at_startup_enabled() -> bool { false }
     pub fn set_launch_at_startup(_enabled: bool) -> Result<(), String> { Ok(()) }
     pub fn trim_working_set() {}

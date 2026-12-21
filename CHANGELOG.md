@@ -2,6 +2,16 @@
 
 All notable changes to **LikePaste** will be documented in this file.
 
+## [2.4.1] - 2026-12-21
+
+### Improved
+- **Unified Markdown WYSIWYG Editing**: Consolidated Markdown preview and TipTap WYSIWYG into the single `markdownPreviewEnabled` toggle (default ON, TipTap still lazy-loaded only on edit), auto-focused inline WYSIWYG in QuickLook, Spotlight, and Pinned Cards, and removed the duplicate module toggle from Settings.
+- **Desktop Pinned Card UI Unification (Proposal A)**: Redesigned non-image desktop sticky cards (Text / Markdown / Code / Link / Files), capsules, and edge-strip peeks to match Image Pin Cards — borderless minimal header, top-right standalone frosted-glass Pin & Close orbs, bottom-center frosted-glass pill dock (`Copy / Capsule / Dock / Markdown WYSIWYG / More`), and synced `solid` / `glass` / `frost` surface styles.
+
+### Fixed
+- **QuickLook & Edit Mode Dark Boxes**: Removed dark/mismatched background boxes from `ReadOnlyTextPreview`, `LazyMarkdownView` Suspense fallback, pure-text edit `textarea`, Markdown source editor, and Spotlight preview pane for seamless view-to-edit transitions.
+- **Main Panel Frosted Glass on QuickLook Focus**: Replaced Windows 11 focus-dependent System Acrylic with persistent Win32 `SetWindowCompositionAttribute` (`ACCENT_ENABLE_ACRYLICBLURBEHIND`) so the main panel keeps its frosted glass when QuickLook opens and takes focus.
+
 ## [2.4.0] - 2026-12-21
 
 ### Added

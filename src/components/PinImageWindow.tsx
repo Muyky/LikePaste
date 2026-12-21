@@ -53,13 +53,58 @@ import { LiveTextImage } from './LiveTextImage';
 import { LazyMarkdownEditor } from './LazyMarkdownEditor';
 
 const STICKY_THEMES = [
-  { id: 'default', dot: '#64748B', light: 'bg-white/94 text-slate-800 border-slate-900/12', dark: 'dark:bg-zinc-900/94 dark:text-slate-100 dark:border-white/14' },
-  { id: 'yellow', dot: '#F59E0B', light: 'bg-amber-50/96 text-amber-950 border-amber-400/35', dark: 'dark:bg-amber-950/92 dark:text-amber-50 dark:border-amber-400/30' },
-  { id: 'blue', dot: '#3B82F6', light: 'bg-sky-50/96 text-sky-950 border-sky-400/35', dark: 'dark:bg-slate-900/94 dark:text-sky-50 dark:border-sky-400/30' },
-  { id: 'green', dot: '#10B981', light: 'bg-emerald-50/96 text-emerald-950 border-emerald-400/35', dark: 'dark:bg-emerald-950/92 dark:text-emerald-50 dark:border-emerald-400/30' },
-  { id: 'pink', dot: '#EC4899', light: 'bg-rose-50/96 text-rose-950 border-rose-400/35', dark: 'dark:bg-rose-950/92 dark:text-rose-50 dark:border-rose-400/30' },
-  { id: 'purple', dot: '#8B5CF6', light: 'bg-violet-50/96 text-violet-950 border-violet-400/35', dark: 'dark:bg-violet-950/92 dark:text-violet-50 dark:border-violet-400/30' },
+  {
+    id: 'default',
+    dot: '#64748B',
+    solid: 'bg-white/97 text-slate-800 border-slate-900/10 dark:bg-zinc-900/96 dark:text-slate-100 dark:border-white/12',
+    glass: 'bg-white/76 text-slate-800 border-white/72 dark:bg-zinc-900/74 dark:text-slate-100 dark:border-white/18',
+    frost: 'bg-white/54 text-slate-900 border-white/80 dark:bg-zinc-900/52 dark:text-slate-100 dark:border-white/22',
+  },
+  {
+    id: 'yellow',
+    dot: '#F59E0B',
+    solid: 'bg-amber-50/97 text-amber-950 border-amber-400/32 dark:bg-amber-950/94 dark:text-amber-50 dark:border-amber-400/28',
+    glass: 'bg-amber-50/78 text-amber-950 border-amber-300/48 dark:bg-amber-950/74 dark:text-amber-50 dark:border-amber-400/30',
+    frost: 'bg-amber-50/58 text-amber-950 border-amber-200/62 dark:bg-amber-950/54 dark:text-amber-50 dark:border-amber-400/32',
+  },
+  {
+    id: 'blue',
+    dot: '#3B82F6',
+    solid: 'bg-sky-50/97 text-sky-950 border-sky-400/32 dark:bg-slate-900/95 dark:text-sky-50 dark:border-sky-400/28',
+    glass: 'bg-sky-50/78 text-sky-950 border-sky-300/48 dark:bg-slate-900/74 dark:text-sky-50 dark:border-sky-400/30',
+    frost: 'bg-sky-50/58 text-sky-950 border-sky-200/62 dark:bg-slate-900/54 dark:text-sky-50 dark:border-sky-400/32',
+  },
+  {
+    id: 'green',
+    dot: '#10B981',
+    solid: 'bg-emerald-50/97 text-emerald-950 border-emerald-400/32 dark:bg-emerald-950/94 dark:text-emerald-50 dark:border-emerald-400/28',
+    glass: 'bg-emerald-50/78 text-emerald-950 border-emerald-300/48 dark:bg-emerald-950/74 dark:text-emerald-50 dark:border-emerald-400/30',
+    frost: 'bg-emerald-50/58 text-emerald-950 border-emerald-200/62 dark:bg-emerald-950/54 dark:text-emerald-50 dark:border-emerald-400/32',
+  },
+  {
+    id: 'pink',
+    dot: '#EC4899',
+    solid: 'bg-rose-50/97 text-rose-950 border-rose-400/32 dark:bg-rose-950/94 dark:text-rose-50 dark:border-rose-400/28',
+    glass: 'bg-rose-50/78 text-rose-950 border-rose-300/48 dark:bg-rose-950/74 dark:text-rose-50 dark:border-rose-400/30',
+    frost: 'bg-rose-50/58 text-rose-950 border-rose-200/62 dark:bg-rose-950/54 dark:text-rose-50 dark:border-rose-400/32',
+  },
+  {
+    id: 'purple',
+    dot: '#8B5CF6',
+    solid: 'bg-violet-50/97 text-violet-950 border-violet-400/32 dark:bg-violet-950/94 dark:text-violet-50 dark:border-violet-400/28',
+    glass: 'bg-violet-50/78 text-violet-950 border-violet-300/48 dark:bg-violet-950/74 dark:text-violet-50 dark:border-violet-400/30',
+    frost: 'bg-violet-50/58 text-violet-950 border-violet-200/62 dark:bg-violet-950/54 dark:text-violet-50 dark:border-violet-400/32',
+  },
 ] as const;
+
+const GLASS_ORB_CLS =
+  'flex h-[26px] w-[26px] items-center justify-center rounded-full border border-slate-900/12 bg-white/78 text-slate-600 shadow-[0_6px_16px_-4px_rgba(15,23,42,0.16),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-xl backdrop-saturate-150 transition-all duration-150 hover:scale-105 dark:border-white/24 dark:bg-zinc-950/42 dark:text-white/80 dark:shadow-[0_6px_16px_-3px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.24)]';
+
+const GLASS_DOCK_CLS =
+  'relative flex cursor-move items-center gap-0.5 rounded-full border border-slate-900/12 bg-white/80 px-1.5 py-1 text-slate-700 shadow-[0_8px_22px_-4px_rgba(15,23,42,0.16),inset_0_1px_0_rgba(255,255,255,0.92)] backdrop-blur-2xl backdrop-saturate-150 dark:border-white/24 dark:bg-zinc-950/48 dark:text-white/90 dark:shadow-[0_8px_24px_-4px_rgba(0,0,0,0.36),inset_0_1px_0_rgba(255,255,255,0.24)]';
+
+const SURFACE_SHADOW_CLS =
+  'shadow-[0_18px_40px_-10px_rgba(15,23,42,0.16),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_18px_40px_-10px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.16)]';
 
 function getCapsuleFallbackLabel(card: PinnedCard | null, item: ClipboardItem | null): string {
   if (card?.title?.trim()) return card.title.trim();
@@ -100,6 +145,7 @@ export const PinImageWindow: React.FC = () => {
   const itemRef = useRef<ClipboardItem | null>(null);
   itemRef.current = item;
   const [theme, setTheme] = useState<ThemeMode>('system');
+  const [cardSurfaceStyle, setCardSurfaceStyle] = useState<'solid' | 'glass' | 'frost'>('solid');
   const [language, setLanguage] = useState<AppLanguage>('zh-CN');
   const [ratio, setRatio] = useState<number>(1.33);
   const [naturalPx, setNaturalPx] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
@@ -126,7 +172,6 @@ export const PinImageWindow: React.FC = () => {
   editingNoteRef.current = editingNote;
   const [noteDraft, setNoteDraft] = useState('');
   const [markdownPreviewEnabled, setMarkdownPreviewEnabled] = useState(true);
-  const [wysiwygMarkdownEnabled, setWysiwygMarkdownEnabled] = useState(false);
   const [imageEditorEnabled, setImageEditorEnabled] = useState(false);
   const [ocrEnabled, setOcrEnabled] = useState(true);
   const [mdRender, setMdRender] = useState(false);
@@ -180,18 +225,18 @@ export const PinImageWindow: React.FC = () => {
   useEffect(() => {
     void getSettings().then((s) => {
       setTheme(s.theme);
+      setCardSurfaceStyle(s.cardSurfaceStyle ?? 'solid');
       setLanguage(s.language || 'zh-CN');
       setMarkdownPreviewEnabled(s.markdownPreviewEnabled !== false);
-      setWysiwygMarkdownEnabled(s.wysiwygMarkdownEnabled === true);
       setImageEditorEnabled(s.imageEditorEnabled === true);
       setOcrEnabled(s.ocrEnabled !== false);
     });
     let unsub: (() => void) | null = null;
     void subscribeSettingsUpdated((s) => {
       setTheme(s.theme);
+      setCardSurfaceStyle(s.cardSurfaceStyle ?? 'solid');
       setLanguage(s.language || 'zh-CN');
       setMarkdownPreviewEnabled(s.markdownPreviewEnabled !== false);
-      setWysiwygMarkdownEnabled(s.wysiwygMarkdownEnabled === true);
       setImageEditorEnabled(s.imageEditorEnabled === true);
       setOcrEnabled(s.ocrEnabled !== false);
     }).then((fn) => {
@@ -992,6 +1037,13 @@ export const PinImageWindow: React.FC = () => {
   };
 
   const activeTheme = STICKY_THEMES.find((c) => c.id === stickyColor) ?? STICKY_THEMES[0];
+  const activeSurfaceCls = `${activeTheme[cardSurfaceStyle]} ${SURFACE_SHADOW_CLS} ${
+    cardSurfaceStyle === 'frost'
+      ? 'backdrop-blur-3xl backdrop-saturate-150'
+      : cardSurfaceStyle === 'glass'
+        ? 'backdrop-blur-2xl backdrop-saturate-125'
+        : ''
+  }`;
   const contentDotColor =
     item?.contentType === 'color'
       ? item.textContent.trim()
@@ -1067,7 +1119,7 @@ export const PinImageWindow: React.FC = () => {
           }
           onDoubleClick={() => void undockToForm('card')}
           onContextMenu={handleContextMenu}
-          className={`flex h-[38px] w-full cursor-grab items-center justify-between gap-1.5 rounded-full border px-2.5 text-[11px] font-medium shadow-md select-none active:cursor-grabbing ${activeTheme.light} ${activeTheme.dark}`}
+          className={`flex h-[38px] w-full cursor-grab items-center justify-between gap-1.5 rounded-full border px-2.5 text-[11px] font-medium select-none active:cursor-grabbing ${activeSurfaceCls}`}
         >
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <span
@@ -1082,7 +1134,7 @@ export const PinImageWindow: React.FC = () => {
             type="button"
             title={t('pin.expand')}
             onClick={() => void undockToForm('card')}
-            className="rounded-full p-0.5 opacity-80 hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/15"
+            className="flex h-5 w-5 items-center justify-center rounded-full opacity-80 transition-colors hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/15"
           >
             <Maximize2 className="h-2.5 w-2.5" />
           </button>
@@ -1090,7 +1142,7 @@ export const PinImageWindow: React.FC = () => {
             type="button"
             title={t('pin.close')}
             onClick={closeWindow}
-            className="rounded-full p-0.5 opacity-75 hover:bg-red-500/80 hover:text-white hover:opacity-100"
+            className="flex h-5 w-5 items-center justify-center rounded-full opacity-75 transition-colors hover:bg-red-500/85 hover:text-white hover:opacity-100"
           >
             <X className="h-2.5 w-2.5" />
           </button>
@@ -1141,11 +1193,10 @@ export const PinImageWindow: React.FC = () => {
         onContextMenu={handleContextMenu}
         title="按住 Ctrl 预览并拖拽到其他应用 · 滚轮调大小 · 双击展开"
         className={[
-          'flex items-center justify-between gap-2 rounded-full border px-3 text-[11.5px] font-medium shadow-lg backdrop-blur-2xl select-none',
+          'flex items-center justify-between gap-2 rounded-full border px-3 text-[11.5px] font-medium select-none',
           ctrlPreviewPos ? 'shrink-0' : 'h-screen w-screen',
           ctrlHeld ? 'cursor-grab ring-2 ring-blue-500/70' : 'cursor-move',
-          activeTheme.light,
-          activeTheme.dark,
+          activeSurfaceCls,
         ].join(' ')}
       >
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -1193,7 +1244,7 @@ export const PinImageWindow: React.FC = () => {
               type="button"
               title="贴边隐藏（自动就近贴靠左/右边缘）"
               onClick={() => void dockToScreenEdge('auto')}
-              className="rounded-full p-1 opacity-70 hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/15"
+              className="flex h-6 w-6 items-center justify-center rounded-full opacity-70 transition-colors hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/15"
             >
               <PanelRightClose className="h-3 w-3" />
             </button>
@@ -1202,7 +1253,7 @@ export const PinImageWindow: React.FC = () => {
             type="button"
             title={t('pin.expand')}
             onClick={() => void toggleCollapse()}
-            className="rounded-full p-1 opacity-75 hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/15"
+            className="flex h-6 w-6 items-center justify-center rounded-full opacity-75 transition-colors hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/15"
           >
             <Maximize2 className="h-3 w-3" />
           </button>
@@ -1210,7 +1261,7 @@ export const PinImageWindow: React.FC = () => {
             type="button"
             title={t('pin.close')}
             onClick={closeWindow}
-            className="rounded-full p-1 opacity-75 hover:bg-red-500/80 hover:text-white hover:opacity-100"
+            className="flex h-6 w-6 items-center justify-center rounded-full opacity-75 transition-colors hover:bg-red-500/85 hover:text-white hover:opacity-100"
           >
             <X className="h-3 w-3" />
           </button>
@@ -1247,7 +1298,7 @@ export const PinImageWindow: React.FC = () => {
           onDragStart={handleExternalDragStart}
           onDragEnd={handleExternalDragEnd}
           onMouseDown={(e) => startDrag(e, true)}
-          className={`flex h-[200px] w-[300px] shrink-0 cursor-grab flex-col overflow-hidden rounded-2xl border shadow-2xl backdrop-blur-2xl active:cursor-grabbing ${activeTheme.light} ${activeTheme.dark}`}
+          className={`flex h-[200px] w-[300px] shrink-0 cursor-grab flex-col overflow-hidden rounded-2xl border active:cursor-grabbing ${activeSurfaceCls}`}
         >
           <div className="min-h-0 flex-1 overflow-hidden p-2.5">
             {isImage ? (
@@ -1559,9 +1610,10 @@ export const PinImageWindow: React.FC = () => {
     );
   }
 
-  // ---------- 3. General Desktop Sticky Card Mode (Text / Markdown / Code / Link / Color / Files) ----------
+  // ---------- 3. General Desktop Sticky Card Mode (Proposal A: Borderless Header + Top-Right Glass Orbs + Bottom Pill Dock) ----------
   const isEditable = item.contentType === 'text' || item.contentType === 'code' || item.contentType === 'link';
   const canCardCtrlDrag = item.contentType !== 'files' && !editingNote;
+  const stickyControlsVisible = hovered || editingNote || colorPickerOpen;
 
   return (
     <div
@@ -1589,15 +1641,15 @@ export const PinImageWindow: React.FC = () => {
       onDragEnd={handleExternalDragEnd}
       onWheel={handleWheel}
       onContextMenu={handleContextMenu}
-      className={`relative flex h-screen w-screen flex-col overflow-hidden rounded-2xl border shadow-2xl backdrop-blur-2xl ${ctrlHeld && hovered ? 'ring-2 ring-blue-500/75' : ''} ${activeTheme.light} ${activeTheme.dark}`}
+      className={`relative flex h-screen w-screen flex-col overflow-hidden rounded-2xl border ${ctrlHeld && hovered ? 'ring-2 ring-blue-500/75' : ''} ${activeSurfaceCls}`}
     >
-      {/* Draggable Sticky Header */}
+      {/* Borderless Minimal Draggable Header */}
       <header
         onMouseDown={(e) => startDrag(e, true)}
         onDoubleClick={(e) => {
           if (!(e.target as HTMLElement).closest('button')) void toggleCollapse();
         }}
-        className="relative flex h-8 shrink-0 cursor-move items-center justify-between gap-2 border-b border-black/8 px-2.5 select-none dark:border-white/10"
+        className="relative flex h-8 shrink-0 cursor-move items-center gap-1.5 px-3 pt-1 pr-20 select-none"
       >
         <div className="relative flex min-w-0 items-center gap-1.5">
           <button
@@ -1660,7 +1712,7 @@ export const PinImageWindow: React.FC = () => {
                   e.stopPropagation();
                   startCapsuleRename();
                 }}
-                className="cursor-text truncate text-[11.5px] font-semibold"
+                className="cursor-text truncate text-[11.5px] font-semibold opacity-88"
               >
                 {getCapsuleFallbackLabel(card, item)}
               </span>
@@ -1681,38 +1733,63 @@ export const PinImageWindow: React.FC = () => {
             </div>
           )}
         </div>
+      </header>
 
-        <div
-          className={[
-            'flex shrink-0 items-center gap-0.5 transition-opacity duration-150',
-            hovered || editingNote || colorPickerOpen
-              ? 'opacity-100'
-              : 'pointer-events-none opacity-0',
-          ].join(' ')}
-        >
-          {isEditable && editingNote && (
-            <button
-              type="button"
-              title={t('pin.done')}
-              onClick={() => void commitNoteEdit()}
-              className="rounded-md bg-blue-500 p-1 text-white transition-colors hover:bg-blue-600"
-            >
-              <Check className="h-3 w-3" />
-            </button>
-          )}
+      {/* Top-Right Standalone Frosted-Glass Orbs */}
+      <div
+        className={[
+          'absolute top-2 right-2 z-30 flex items-center gap-1.5 transition-all duration-150',
+          stickyControlsVisible
+            ? 'translate-y-0 opacity-100'
+            : 'pointer-events-none -translate-y-1 opacity-0',
+        ].join(' ')}
+      >
+        {isEditable && editingNote && (
           <button
             type="button"
-            title={alwaysOnTop ? t('pin.topmost') : t('pin.normalLayer')}
-            onClick={toggleAlwaysOnTop}
-            className={[
-              'rounded-md p-1 transition-colors',
-              alwaysOnTop
-                ? 'text-sky-500 hover:bg-black/8 dark:text-sky-400 dark:hover:bg-white/12'
-                : 'opacity-55 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/12',
-            ].join(' ')}
+            title={t('pin.done')}
+            onClick={() => void commitNoteEdit()}
+            className={`${GLASS_ORB_CLS} border-blue-400/50 bg-blue-500 text-white hover:bg-blue-600 dark:border-blue-300/50 dark:bg-blue-500 dark:text-white`}
           >
-            {alwaysOnTop ? <Pin className="h-3 w-3" /> : <PinOff className="h-3 w-3" />}
+            <Check className="h-3.5 w-3.5" />
           </button>
+        )}
+        <button
+          type="button"
+          title={alwaysOnTop ? t('pin.topmost') : t('pin.normalLayer')}
+          onClick={toggleAlwaysOnTop}
+          className={[
+            GLASS_ORB_CLS,
+            alwaysOnTop
+              ? 'text-sky-500 dark:text-sky-300'
+              : 'opacity-70 hover:opacity-100',
+          ].join(' ')}
+        >
+          {alwaysOnTop ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
+        </button>
+        <button
+          type="button"
+          title={t('pin.close')}
+          onClick={closeWindow}
+          className={`${GLASS_ORB_CLS} hover:border-red-300/60 hover:bg-red-500/85 hover:text-white dark:hover:border-red-300/60 dark:hover:bg-red-500/85 dark:hover:text-white`}
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {/* Bottom-Center Frosted-Glass Pill Dock */}
+      <div
+        className={[
+          'absolute bottom-2.5 left-1/2 z-30 -translate-x-1/2 transition-all duration-150',
+          stickyControlsVisible
+            ? 'translate-y-0 opacity-100'
+            : 'pointer-events-none translate-y-1 opacity-0',
+        ].join(' ')}
+      >
+        <div
+          onMouseDown={(e) => startDrag(e, true)}
+          className={GLASS_DOCK_CLS}
+        >
           <button
             type="button"
             title={t('pin.copy')}
@@ -1720,20 +1797,49 @@ export const PinImageWindow: React.FC = () => {
               await copyTextOnly(noteDraft || item.textContent);
               flashHint('已复制');
             }}
-            className="rounded-md p-1 opacity-75 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/12"
+            className="flex h-6 w-6 items-center justify-center rounded-full transition-colors hover:bg-black/8 dark:hover:bg-white/20"
           >
-            <Copy className="h-3 w-3" />
+            <Copy className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title={t('pin.toCapsule')}
+            onClick={() => void toggleCollapse()}
+            className="flex h-6 w-6 items-center justify-center rounded-full transition-colors hover:bg-black/8 dark:hover:bg-white/20"
+          >
+            <Minimize2 className="h-3.5 w-3.5" />
           </button>
           {cardId > 0 && (
             <button
               type="button"
               title="贴边隐藏（一键就近贴靠左/右边缘）"
               onClick={() => void dockToScreenEdge('auto')}
-              className="rounded-md p-1 opacity-75 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/12"
+              className="flex h-6 w-6 items-center justify-center rounded-full transition-colors hover:bg-black/8 dark:hover:bg-white/20"
             >
-              <PanelRightClose className="h-3 w-3" />
+              <PanelRightClose className="h-3.5 w-3.5" />
             </button>
           )}
+          {markdownPreviewEnabled &&
+            (item.contentType === 'text' || item.contentType === 'code') && (
+              <button
+                type="button"
+                title={
+                  language.startsWith('en') ? 'Markdown WYSIWYG' : 'Markdown 所见即所得'
+                }
+                onClick={() => {
+                  if (editingNote) setEditingNote(false);
+                  setMdRender((v) => !v);
+                }}
+                className={[
+                  'flex h-6 w-6 items-center justify-center rounded-full transition-colors',
+                  mdRender
+                    ? 'bg-blue-500/85 text-white shadow-xs'
+                    : 'hover:bg-black/8 dark:hover:bg-white/20',
+                ].join(' ')}
+              >
+                <Code2 className="h-3.5 w-3.5" />
+              </button>
+            )}
           <button
             type="button"
             title="更多操作（胶囊 / 置顶 / Markdown / 贴边）"
@@ -1741,25 +1847,17 @@ export const PinImageWindow: React.FC = () => {
               e.stopPropagation();
               openNativeMenu();
             }}
-            className="rounded-md p-1 opacity-75 hover:bg-black/8 hover:opacity-100 dark:hover:bg-white/12"
+            className="flex h-6 w-6 items-center justify-center rounded-full transition-colors hover:bg-black/8 dark:hover:bg-white/20"
           >
-            <MoreHorizontal className="h-3 w-3" />
-          </button>
-          <button
-            type="button"
-            title={t('pin.close')}
-            onClick={closeWindow}
-            className="rounded-md p-1 opacity-75 hover:bg-red-500/80 hover:text-white hover:opacity-100"
-          >
-            <X className="h-3 w-3" />
+            <MoreHorizontal className="h-3.5 w-3.5" />
           </button>
         </div>
-      </header>
+      </div>
 
       {/* Sticky Card Body */}
       <div
         style={{ fontSize: `${noteFontSize}px` }}
-        className="shelf-scroll-y min-h-0 flex-1 overflow-auto p-3.5"
+        className="shelf-scroll-y min-h-0 flex-1 overflow-auto px-3.5 pt-1.5 pb-11"
       >
         {item.contentType === 'color' ? (
           <div
@@ -1829,11 +1927,12 @@ export const PinImageWindow: React.FC = () => {
               item.contentType === 'text' ? 'font-md-editor' : 'font-code-modern'
             }`}
           />
-        ) : mdRender && markdownPreviewEnabled && wysiwygMarkdownEnabled ? (
+        ) : mdRender && markdownPreviewEnabled ? (
           <LazyMarkdownEditor
             key={item.id}
             value={noteDraft}
             compact
+            autoFocus={true}
             fontSize={noteFontSize}
             onChange={handleWysiwygNoteChange}
             onBlurFlush={() => void commitNoteEdit()}
@@ -1841,7 +1940,14 @@ export const PinImageWindow: React.FC = () => {
         ) : (
           <div
             data-user-content="1"
-            onDoubleClick={() => isEditable && setEditingNote(true)}
+            onDoubleClick={() => {
+              if (!isEditable) return;
+              if (item.contentType === 'text' && markdownPreviewEnabled) {
+                setMdRender(true);
+              } else {
+                setEditingNote(true);
+              }
+            }}
             className="whitespace-pre-wrap break-words font-sans leading-relaxed select-text"
           >
             {noteDraft}

@@ -22,10 +22,20 @@ describe('featureFlags', () => {
       ocr: true,
       autoOcr: false,
       markdownPreview: true,
-      wysiwygMarkdown: false,
+      wysiwygMarkdown: true,
       smartAction: true,
       imageQuickAccess: true,
     });
+  });
+
+  it('disables wysiwygMarkdown automatically when markdownPreviewEnabled is false', () => {
+    const flags = resolveFeatureFlags({
+      ...DEFAULT_APP_SETTINGS,
+      markdownPreviewEnabled: false,
+      wysiwygMarkdownEnabled: true,
+    });
+    expect(flags.markdownPreview).toBe(false);
+    expect(flags.wysiwygMarkdown).toBe(false);
   });
 
   it('disables autoOcr automatically when ocrEnabled is false', () => {

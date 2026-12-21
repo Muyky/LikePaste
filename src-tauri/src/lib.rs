@@ -1174,16 +1174,16 @@ fn apply_quicklook_surface(window: &tauri::WebviewWindow, style: &str) {
     {
         if let Ok(hwnd) = window.hwnd() {
             platform::remove_window_border_artifacts(hwnd.0 as isize, true);
-        }
-        match style {
-            "glass" => {
-                let _ = window_vibrancy::apply_acrylic(window, Some((18, 20, 26, 165)));
-            }
-            "frost" => {
-                let _ = window_vibrancy::apply_acrylic(window, Some((18, 20, 26, 115)));
-            }
-            _ => {
-                let _ = window_vibrancy::clear_acrylic(window);
+            match style {
+                "glass" => {
+                    platform::apply_persistent_acrylic(hwnd.0 as isize, (18, 20, 26, 165));
+                }
+                "frost" => {
+                    platform::apply_persistent_acrylic(hwnd.0 as isize, (18, 20, 26, 115));
+                }
+                _ => {
+                    platform::clear_persistent_acrylic(hwnd.0 as isize);
+                }
             }
         }
     }
@@ -1198,8 +1198,8 @@ fn apply_frameless_polish(window: &tauri::WebviewWindow, round_corners: bool, al
     {
         if let Ok(hwnd) = window.hwnd() {
             platform::remove_window_border_artifacts(hwnd.0 as isize, round_corners);
+            platform::apply_persistent_acrylic(hwnd.0 as isize, (18, 20, 26, alpha));
         }
-        let _ = window_vibrancy::apply_acrylic(window, Some((18, 20, 26, alpha)));
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -4847,7 +4847,7 @@ async fn show_pin_context_menu(
             next_sep,
         ));
         next_sep = false;
-    } else if is_editable_md && pin_settings.wysiwyg_markdown_enabled {
+    } else if is_editable_md && pin_settings.markdown_preview_enabled {
         items.push(mk(
             "md_render",
             if is_en { "Markdown WYSIWYG" } else { "Markdown 所见即所得" },
