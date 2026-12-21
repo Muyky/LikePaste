@@ -6,7 +6,7 @@
 
 **Paste the way you like.**
 
-*A lightweight (~9 MB), 100% local clipboard manager for Windows.*
+*A lightweight (< 7 MB installer), 100% local clipboard manager for Windows.*
 
 [![Version](https://img.shields.io/badge/version-v2.4.1-3B82F6.svg)](https://github.com/Muyky/LikePaste/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%2F%2011-0078D6.svg)](#)
@@ -113,7 +113,7 @@ pnpm.cmd tauri build
 
 ## 中文说明
 
-**LikePaste** 是一个只有 **~9 MB**、基于 **Rust + Tauri v2** 开发的 Windows 本地剪贴板工具。没有账号体系、不联网同步、不占多余内存——所有复制过的文字、图片、代码、链接和文件都只保存在你自己的电脑里。
+**LikePaste** 是一个安装包**不到 7 MB**、基于 **Rust + Tauri v2** 开发的 Windows 本地剪贴板工具。没有账号体系、不联网同步、不占多余内存——所有复制过的文字、图片、代码、链接和文件都只保存在你自己的电脑里。
 
 ### 它能帮你解决什么问题？
 
